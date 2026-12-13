@@ -59,9 +59,15 @@ namespace PereNoelDash
         /// <summary>Construit l'écran dans le RectTransform fourni (plein écran, safe area).</summary>
         public void Build(RectTransform screen)
         {
-            UiFactory.TopGradient(screen, 620f, 0.80f);
-            UiFactory.BottomGradient(screen, 1080f, 0.94f);
+            // Présentation cinématographique : golden hour, néons,
+            // rayons + aura derrière le héros, étincelles.
+            UiFactory.CinematicBackdrop(screen, DesignSystem.ElectricCyan);
+            UiFactory.HeroBurst(screen, "SelectionHeroBurst", DesignSystem.PremiumGold,
+                0.5f, 0.5f, 0f, 110f, 1240f);
+            UiFactory.TopGradient(screen, 620f, 0.72f);
+            UiFactory.BottomGradient(screen, 1080f, 0.90f);
             UiFactory.Snowfall(screen, "SelectionSnow", 30);
+            UiFactory.Sparkles(screen, "SelectionSparkles", 30);
 
             // Panneaux diagonaux colorés (un par héros, référence Mustapha).
             for (int i = 0; i < 5; i++)
@@ -74,14 +80,22 @@ namespace PereNoelDash
             }
 
             // Nom / archétype / circuit / phrase signature.
-            _nameLabel = UiFactory.LabelAt(screen, "HeroName", string.Empty, 96,
-                DesignSystem.SoftWhite, 0.5f, 1f, 0f, -262f, 940f, 110f);
-            UiFactory.FitText(_nameLabel, 56);
-            UiFactory.AddOutline(_nameLabel, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.9f), 3.5f);
-            UiFactory.AddShadow(_nameLabel, 0f, -7f, 0.55f);
-            _archetypeLabel = UiFactory.LabelAt(screen, "HeroArchetype", string.Empty, 42,
-                DesignSystem.ElectricCyan, 0.5f, 1f, 0f, -378f, 940f, 56f);
-            UiFactory.FitText(_archetypeLabel, 28);
+            _nameLabel = UiFactory.LabelAt(screen, "HeroName", string.Empty, 104,
+                DesignSystem.Hex(0xFFFFFF), 0.5f, 1f, 0f, -214f, 980f, 122f);
+            UiFactory.ApplyDisplay(_nameLabel, new Color(0.55f, 0.84f, 1f, 1f),
+                DesignSystem.WithAlpha(DesignSystem.Hex(0x0B2A5E), 0.95f), 6f);
+            UiFactory.FitText(_nameLabel, 64);
+            // Légère inclinaison dynamique façon affiche.
+            _nameLabel.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -2f);
+            // Pastille sombre derrière l'archétype : la couleur d'accent du
+            // héros (orange/rouge…) était illisible sur la piste claire
+            // (captures select-*.png 1.2.0).
+            UiFactory.PanelAt(screen, "ArchetypeBackdrop", 0.5f, 1f, 0f, -378f, 780f, 66f,
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.62f), 33);
+            _archetypeLabel = UiFactory.LabelAt(screen, "HeroArchetype", string.Empty, 46,
+                DesignSystem.ElectricCyan, 0.5f, 1f, 0f, -350f, 760f, 56f);
+            UiFactory.ApplyButtonFont(_archetypeLabel);
+            UiFactory.FitText(_archetypeLabel, 26);
             UiFactory.AddShadow(_archetypeLabel, 0f, -4f, 0.5f);
 
             // Bulle phrase signature : zone réservée SOUS l'archétype et
@@ -89,13 +103,13 @@ namespace PereNoelDash
             // (bas d'écran) ni le nom (défaut 1.1.0 corrigé).
             RectTransform quote = UiFactory.Rect(screen, "SignatureQuote", 0.5f, 1f, 0f, -502f, 880f, 84f);
             UiFactory.OutlinePanel(quote, "QuoteBg",
-                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.72f),
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.84f),
                 DesignSystem.WithAlpha(DesignSystem.PremiumGold, 0.65f), 41, 4f);
             _signatureLabel = UiFactory.Label(quote, "QuoteText", string.Empty, 40, DesignSystem.PremiumGold);
-            _signatureLabel.fontStyle = FontStyle.BoldAndItalic;
+            _signatureLabel.fontStyle = FontStyle.Italic;
             _signatureLabel.rectTransform.offsetMin = new Vector2(36f, 8f);
             _signatureLabel.rectTransform.offsetMax = new Vector2(-36f, -8f);
-            UiFactory.FitText(_signatureLabel, 26);
+            UiFactory.FitTextMultiline(_signatureLabel, 26);
             UiEntrance quoteEntrance = quote.gameObject.AddComponent<UiEntrance>();
             quoteEntrance.Delay = 0.06f;
             quoteEntrance.FromScale = 0.9f;
@@ -127,9 +141,14 @@ namespace PereNoelDash
                 DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.92f), DesignSystem.SoftWhite,
                 1f, 0.5f, -78f, 100f, 112f, 72, () => Step(1));
 
+            // Pastille sombre : l'indice passait sur les jambes du héros /
+            // la piste claire, blanc à 75 % illisible par endroits.
+            UiFactory.PanelAt(screen, "DragHintBackdrop", 0.5f, 0f, 0f, 728f, 600f, 56f,
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.55f), 28);
             Text hint = UiFactory.LabelAt(screen, "DragHint", Localization.T("drag_to_rotate"),
-                34, DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.75f),
-                0.5f, 0f, 0f, 710f, 800f, 46f);
+                34, DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.92f),
+                0.5f, 0f, 0f, 705f, 580f, 46f);
+            UiFactory.FitText(hint, 24);
             UiFactory.AddShadow(hint, 0f, -3f, 0.45f);
 
             // Vignettes des 5 héros.
@@ -143,14 +162,15 @@ namespace PereNoelDash
             infoEntrance.FromScale = 0.96f;
             infoEntrance.Rise = 34f;
             infoEntrance.Duration = 0.34f;
-            _powerLabel = UiFactory.LabelAt(info, "PowerName", string.Empty, 44,
+            _powerLabel = UiFactory.LabelAt(info, "PowerName", string.Empty, 48,
                 DesignSystem.PremiumGold, 0f, 1f, 44f, -26f, 892f, 52f, TextAnchor.MiddleLeft);
+            UiFactory.ApplyButtonFont(_powerLabel);
             UiFactory.FitText(_powerLabel, 28);
             UiFactory.AddShadow(_powerLabel, 0f, -3f, 0.45f);
-            _powerDescLabel = UiFactory.LabelAt(info, "PowerDesc", string.Empty, 29,
-                DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.9f),
-                0f, 1f, 44f, -80f, 892f, 50f, TextAnchor.UpperLeft, bold: false);
-            UiFactory.FitText(_powerDescLabel, 22);
+            _powerDescLabel = UiFactory.LabelAt(info, "PowerDesc", string.Empty, 31,
+                DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.92f),
+                0f, 1f, 44f, -80f, 892f, 56f, TextAnchor.UpperLeft, bold: false);
+            UiFactory.FitTextMultiline(_powerDescLabel, 23);
             _speedGauge = UiFactory.StatGaugeRow(info, "SpeedGauge", Localization.T("stat_speed"),
                 0.5f, 1f, 0f, -172f, 892f, DesignSystem.ElectricCyan);
             _jumpGauge = UiFactory.StatGaugeRow(info, "JumpGauge", Localization.T("stat_jump"),
@@ -169,6 +189,8 @@ namespace PereNoelDash
                 0.5f, 0f, 248f, 88f, 470f, 140f, 50,
                 () => { if (OnPlayPressed != null) OnPlayPressed(); }, radius: 71);
             _playButton.gameObject.AddComponent<UiShake>();
+            // Vignette cinéma par-dessus tout (non interactive).
+            UiFactory.Vignette(screen, 0.48f);
         }
 
         private void Step(int direction)
@@ -212,15 +234,18 @@ namespace PereNoelDash
             {
                 if (_diagonalPanels[i] == null) continue;
                 Color baseColor = characters[i].PrimaryColor;
-                _diagonalPanels[i].color = DesignSystem.WithAlpha(baseColor,
-                    i == FocusIndex ? 0.36f : 0.14f);
+                _diagonalPanels[i].color = DesignSystem.WithAlpha(
+                    Color.Lerp(baseColor, Color.white, i == FocusIndex ? 0.10f : 0f),
+                    i == FocusIndex ? 0.30f : 0.12f);
             }
 
             if (_nameLabel != null) _nameLabel.text = hero.DisplayName.ToUpperInvariant();
             if (_archetypeLabel != null)
             {
                 _archetypeLabel.text = hero.Archetype + "  ·  ◆ " + hero.TrackName;
-                _archetypeLabel.color = hero.AccentColor;
+                // Accent éclairci vers le blanc : lisible sur la pastille
+                // sombre quelle que soit la couleur du héros.
+                _archetypeLabel.color = Color.Lerp(hero.AccentColor, DesignSystem.SoftWhite, 0.38f);
             }
             if (_signatureLabel != null)
                 _signatureLabel.text = "« " + hero.Signature + " »";
@@ -236,7 +261,7 @@ namespace PereNoelDash
                 {
                     for (int i = _fallbackAvatarHost.childCount - 1; i >= 0; i--)
                         UnityEngine.Object.Destroy(_fallbackAvatarHost.GetChild(i).gameObject);
-                    RectTransform avatar = UiFactory.HeroAvatarColors(_fallbackAvatarHost, "SantaAvatar",
+                    RectTransform avatar = UiFactory.HeroPortrait(_fallbackAvatarHost, "SantaAvatar", hero.Id,
                         hero.PrimaryColor, hero.SecondaryColor, hero.AccentColor,
                         0.5f, 0.5f, 0f, 0f, 500f, santaBeard: true);
                     avatar.gameObject.AddComponent<UiFloaty>().Amplitude = 12f;
@@ -261,7 +286,7 @@ namespace PereNoelDash
                 Image playBg = _playButton.targetGraphic as Image;
                 if (playBg != null)
                     playBg.color = hero.IsOwned ? DesignSystem.CoralRed
-                        : DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.75f);
+                        : DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.94f);
             }
         }
 
@@ -279,12 +304,19 @@ namespace PereNoelDash
             Text label = _actionButton.GetComponentInChildren<Text>();
             Image bg = _actionButton.targetGraphic as Image;
             _actionButton.interactable = true;
+            // État « sélectionné » désactivé mais pas grisé : le ColorTint
+            // par défaut assombrissait le vert et rendait le libellé illisible.
+            ColorBlock colors = _actionButton.colors;
+            colors.disabledColor = hero.IsOwned && hero.IsSelected
+                ? Color.white
+                : new Color(0.55f, 0.55f, 0.6f, 0.75f);
+            _actionButton.colors = colors;
             if (!hero.IsOwned)
             {
                 bool affordable = starBalance >= hero.PriceStars;
                 if (label != null)
                 {
-                    label.text = "★ " + Localization.T("unlock", Format(hero.PriceStars));
+                    label.text = Localization.T("unlock", Format(hero.PriceStars));
                     label.fontSize = 44;
                     label.color = affordable ? DesignSystem.MidnightNavy : DesignSystem.SoftWhite;
                 }
@@ -333,12 +365,13 @@ namespace PereNoelDash
                     focused ? DesignSystem.PremiumGold
                         : DesignSystem.WithAlpha(hero.PrimaryColor, 0.75f),
                     36, focused ? 7f : 4f);
-                UiFactory.HeroAvatarColors(card, "ThumbAvatar",
+                UiFactory.HeroPortrait(card, "ThumbAvatar", hero.Id,
                     hero.PrimaryColor, hero.SecondaryColor, hero.AccentColor,
                     0.5f, 1f, 0f, -62f, 112f, santaBeard: hero.Id == UiIntegration.SantaId);
-                Text name = UiFactory.LabelAt(card, "ThumbName", hero.DisplayName, 36,
+                Text name = UiFactory.LabelAt(card, "ThumbName", hero.DisplayName, 38,
                     focused ? DesignSystem.SoftWhite : DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.8f),
                     0.5f, 0f, 0f, 48f, 168f, 44f);
+                UiFactory.ApplyButtonFont(name);
                 UiFactory.FitText(name, 24);
                 UiFactory.AddShadow(name, 0f, -3f, 0.45f);
 

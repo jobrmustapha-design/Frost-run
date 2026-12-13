@@ -2,7 +2,8 @@
 // FROST RUN — UIManager.cs  (agent UI/UX, refonte premium 2026-12-13)
 // Construit TOUTE l'interface au runtime sous un Canvas uGUI (aucun prefab,
 // aucun package externe). Référence portrait 1080x1920, safe areas, police
-// Baloo 2 via Resources ("Fonts/Baloo2", repli Arial — voir UiFactory).
+// Typographie premium V3.0 : Titan One (titres), Lilita One (boutons),
+ // Baloo 2 ExtraBold/SemiBold (UI/texte) — voir UiFactory + docs/LICENSES.md.
 // Le héros 3D est affiché par le bootstrap DERRIÈRE l'UI : menu et sélection
 // laissent le centre transparent (présentation rotative tactile).
 //
@@ -349,6 +350,9 @@ namespace PereNoelDash
 
         // Sélection personnages (déléguée à CharacterSelectionManager)
         private CharacterSelectionManager _characterSelect;
+
+        // Sélection circuits (déléguée à CircuitSelectionManager, V2.0)
+        private CircuitSelectionManager _circuitSelect;
         private List<UiCharacterInfo> _characters = new List<UiCharacterInfo>();
         private int _characterFocus;
         private HeroId _lastGameplayHero = HeroId.Niko;
@@ -386,6 +390,8 @@ namespace PereNoelDash
         private Text _abilityIcon, _abilityChargeLabel;
         private RectTransform _abilityReadyBadge;
         private UiPulse _abilityPulse;
+        private RectTransform _hudPortraitHost;
+        private string _hudPortraitHeroId;
         private int _lastScore = -1, _lastCombo = -1, _lastZone;
         private bool _lastAbilityReady;
         private float _lastDistance;
@@ -420,6 +426,21 @@ namespace PereNoelDash
         private RectTransform _toast;
         private Text _toastText;
         private Coroutine _toastRoutine;
+
+        // Hiérarchie visuelle HUD (1.3.0) : alerte poursuivant (critique)
+        // > badge d'action / pouvoir prêt > événement > combo/bonus/
+        // bannière/phrase. Sous alerte critique, les éléments secondaires
+        // passent en fondu (CanvasGroup) et les nouvelles bannières/phrases
+        // non urgentes attendent en file (avec expiration) au lieu de
+        // s'empiler sur l'alerte.
+        private CanvasGroup _comboGroup, _powerUpGroup, _phraseGroup, _bannerGroup, _eventGroup;
+        private bool _chaserCritical;
+        private bool _chaserNear;
+        private bool _bannerUrgent;
+        private string _pendingBanner;
+        private float _pendingBannerUntil;
+        private string _pendingPhrase;
+        private float _pendingPhraseUntil;
         private Text _countdownText;
         private Coroutine _countdownRoutine;
         private UiGauge _bootGauge;
@@ -503,6 +524,7 @@ namespace PereNoelDash
                 case GameState.Settings:
                 case GameState.Help: GoBack(); PlaySfx("ui_back"); break;
                 case GameState.CharacterSelect:
+                case GameState.CircuitSelect:
                 case GameState.Shop:
                 case GameState.Missions: ShowScreen(GameState.Home); PlaySfx("ui_back"); break;
             }
@@ -550,6 +572,12 @@ namespace PereNoelDash
                     _characterSelect.DragRotate.ResetRotation();
                 RestoreSelectedModel();
             }
+            // Sortie sélection circuits (hors course) : l'aperçu 3D revient
+            // au circuit choisi (un circuit verrouillé prévisualisé ne fuit pas).
+            if (_current == GameState.CircuitSelect
+                && state != GameState.CircuitSelect
+                && state != GameState.Playing && state != GameState.Countdown)
+                PreviewCircuit(CircuitCatalog.SelectedTrack);
 
             _current = state;
             foreach (KeyValuePair<GameState, RectTransform> pair in _screens)
@@ -565,6 +593,14 @@ namespace PereNoelDash
                 if (_phraseBubble != null) _phraseBubble.gameObject.SetActive(false);
                 if (_banner != null) _banner.gameObject.SetActive(false);
                 HideHudEvent();
+                // File d'attente et fondus de priorité : repartir à zéro
+                // pour ne pas retrouver un HUD assombri à la course suivante.
+                _pendingBanner = null;
+                _pendingPhrase = null;
+                _bannerUrgent = false;
+                _chaserCritical = false;
+                _chaserNear = false;
+                ResetHudPriorityAlpha();
             }
 
             switch (state)
@@ -578,6 +614,9 @@ namespace PereNoelDash
                 case GameState.Shop:
                     _shopHeroKey = SelectedCharacter().Id;
                     RefreshShop();
+                    break;
+                case GameState.CircuitSelect:
+                    RefreshCircuitSelect();
                     break;
                 case GameState.Missions: RefreshMissionsScreen(); break;
                 case GameState.GameOver: RefreshGameOver(); break;
@@ -619,20 +658,42 @@ namespace PereNoelDash
             // Game over : la cause du crash est déjà dans la carte.
             // Sélection : la phrase est déjà dans la bulle signature sous
             // l'archétype ; la bulle flottante recouvrait les jauges (1.1.0).
-            if (_current == GameState.GameOver || _current == GameState.CharacterSelect) return;
+            if (_current == GameState.GameOver || _current == GameState.CharacterSelect
+                || _current == GameState.CircuitSelect) return;
             if (_phraseBubble == null) return;
+            // Alerte poursuivant critique : la phrase attend (file courte)
+            // au lieu de concurrencer l'alerte en bas d'écran.
+            if (_chaserCritical && _current == GameState.Playing)
+            {
+                _pendingPhrase = phrase;
+                _pendingPhraseUntil = Time.unscaledTime + 4f;
+                return;
+            }
             _phraseText.text = phrase;
             _phraseBubble.gameObject.SetActive(true);
             if (_phraseRoutine != null) StopCoroutine(_phraseRoutine);
             _phraseRoutine = StartCoroutine(PhraseRoutine());
         }
 
-        /// <summary>Bannière centrale (nouvelle zone, vitesse, événement).</summary>
-        public void ShowBanner(string message)
+        /// <summary>
+        /// Bannière centrale (nouvelle zone, vitesse, événement).
+        /// Sous alerte poursuivant critique, une bannière non urgente est
+        /// mise en file (4 s max) puis affichée quand l'alerte retombe ;
+        /// <paramref name="urgent"/> (trébuchement) s'affiche immédiatement
+        /// et reste à pleine opacité.
+        /// </summary>
+        public void ShowBanner(string message, bool urgent = false)
         {
             if (string.IsNullOrEmpty(message)) return;
             EnsureBuilt();
             if (_banner == null || IsHudEventVisible) return;
+            if (_chaserCritical && !urgent && _current == GameState.Playing)
+            {
+                _pendingBanner = message;
+                _pendingBannerUntil = Time.unscaledTime + 4f;
+                return;
+            }
+            _bannerUrgent = urgent;
             _bannerText.text = message;
             _banner.gameObject.SetActive(true);
             if (_bannerRoutine != null) StopCoroutine(_bannerRoutine);
@@ -651,6 +712,8 @@ namespace PereNoelDash
             if (_toast == null) return;
             if (_current == GameState.CharacterSelect)
                 UiFactory.SetRect(_toast, 0.5f, 0.5f, 0f, 180f, 760f, 92f);
+            else if (_current == GameState.CircuitSelect)
+                UiFactory.SetRect(_toast, 0.5f, 0f, 0f, 452f, 860f, 92f);
             else if (_current == GameState.GameOver)
                 UiFactory.SetRect(_toast, 0.5f, 1f, 0f, -96f, 760f, 80f);
             else
@@ -695,6 +758,8 @@ namespace PereNoelDash
             // Prioritaire sur la bannière de zone (même emplacement).
             if (_banner != null) _banner.gameObject.SetActive(false);
             if (_bannerRoutine != null) { StopCoroutine(_bannerRoutine); _bannerRoutine = null; }
+            _bannerUrgent = false;
+            _pendingBanner = null; // l'événement remplace la bannière en file
 
             string titleKey, subtitleKey, glyph;
             Color color;
@@ -806,7 +871,8 @@ namespace PereNoelDash
             _stumbleFlashUntil = Time.unscaledTime + 1.6f;
             if (_current == GameState.Playing)
             {
-                ShowBanner(Localization.T("chaser_stumble"));
+                // Urgente : c'est l'alerte elle-même, jamais mise en file.
+                ShowBanner(Localization.T("chaser_stumble"), urgent: true);
                 Haptics.Thud();
                 RefreshHud();
             }
@@ -835,7 +901,16 @@ namespace PereNoelDash
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1080f, 1920f);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            // Match WIDTH (0), pas 0.5 : en portrait, la largeur du
+            // canvas doit rester 1080 unités quel que soit l'aspect.
+            // À 0.5 sur un 20:9 (Redmi 1080x2400), le canvas ne faisait
+            // plus que ~966 unités de large : cartes de 960 bord à bord,
+            // éléments ancrés gauche/droite écrasés les uns sur les
+            // autres, textes repliés. En match width, un écran plus
+            // haut ajoute simplement de la hauteur (1920 -> 2400
+            // unités), absorbée par les ancrages haut/bas et la safe
+            // area ci-dessous ; un écran 16:9 reste la référence.
+            scaler.matchWidthOrHeight = 0f;
 
             _safeRoot = UiFactory.Stretch(canvasGo.transform, "SafeArea");
             _safeRoot.gameObject.AddComponent<UiSafeArea>();
@@ -864,6 +939,10 @@ namespace PereNoelDash
             _shopTabButtons.Clear();
             _goRatingStars.Clear();
             _characterSelect = null;
+            _circuitSelect = null;
+            _pendingBanner = null; // textes dans l'ancienne langue
+            _pendingPhrase = null;
+            _bannerUrgent = false;
             _lastScore = -1;
             _lastCombo = -1;
             BuildScreens();
@@ -885,6 +964,7 @@ namespace PereNoelDash
             BuildBootScreen(NewScreen(GameState.Boot));
             BuildHomeScreen(NewScreen(GameState.Home));
             BuildCharacterSelectScreen(NewScreen(GameState.CharacterSelect));
+            BuildCircuitSelectScreen(NewScreen(GameState.CircuitSelect));
             BuildShopScreen(NewScreen(GameState.Shop));
             BuildMissionsScreen(NewScreen(GameState.Missions));
             BuildSettingsScreen(NewScreen(GameState.Settings));
@@ -938,11 +1018,13 @@ namespace PereNoelDash
             UiFactory.IconButtonAt(screen, "BackButton", "‹", DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.92f),
                 DesignSystem.SoftWhite, 0f, 1f, 76f, -82f, 96f, 72,
                 () => { PlaySfx("ui_back"); onBack?.Invoke(); });
-            Text title = UiFactory.LabelAt(screen, "Title", Localization.T(titleKey), 68, DesignSystem.PremiumGold,
-                0.5f, 1f, 10f, -84f, 700f, 104f);
+            // Boîte décalée à droite du bouton retour (x <= 124) :
+            // « CHOISIS TON HÉROS » ne passe plus sous la flèche.
+            Text title = UiFactory.LabelAt(screen, "Title", Localization.T(titleKey), 72,
+                DesignSystem.Hex(0xFFE9A8), 0.5f, 1f, 40f, -56f, 800f, 100f);
+            UiFactory.ApplyDisplay(title, new Color(1f, 0.62f, 0.16f, 1f),
+                DesignSystem.WithAlpha(DesignSystem.Hex(0x6E3800), 0.95f), 4f);
             UiFactory.FitText(title, 40);
-            UiFactory.AddOutline(title, DesignSystem.WithAlpha(DesignSystem.Hex(0x8A4B00), 0.9f), 2.5f);
-            UiFactory.AddShadow(title, 0f, -5f, 0.5f);
         }
 
         private void AddBottomNav(RectTransform screen, GameState active)
@@ -950,11 +1032,13 @@ namespace PereNoelDash
             RectTransform bar = UiFactory.Rect(screen, "BottomNav", 0.5f, 0f, 0f, 82f, 1000f, 144f);
             UiFactory.Panel(bar, "BarBg", DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.82f), 48);
 
-            AddNavItem(bar, "NavCharacters", "☺", Localization.T("nav_characters"), -375f,
+            AddNavItem(bar, "NavCharacters", "☺", Localization.T("nav_characters"), -400f,
                 active == GameState.CharacterSelect, () => ShowScreen(GameState.CharacterSelect));
-            AddNavItem(bar, "NavShop", "★", Localization.T("nav_shop"), -125f,
+            AddNavItem(bar, "NavCircuits", "⚑", Localization.T("nav_circuits"), -200f,
+                active == GameState.CircuitSelect, () => ShowScreen(GameState.CircuitSelect));
+            AddNavItem(bar, "NavShop", "★", Localization.T("nav_shop"), 0f,
                 active == GameState.Shop, () => ShowScreen(GameState.Shop));
-            RectTransform missionsItem = AddNavItem(bar, "NavMissions", "✓", Localization.T("nav_missions"), 125f,
+            RectTransform missionsItem = AddNavItem(bar, "NavMissions", "✓", Localization.T("nav_missions"), 200f,
                 active == GameState.Missions && !_statsTabActive,
                 () => { _statsTabActive = false; ShowScreen(GameState.Missions); });
             int claimable = ClaimableMissionCount();
@@ -965,19 +1049,20 @@ namespace PereNoelDash
                     0.5f, 0.5f, 72f, 48f, 56f, 56f, 36);
                 badge.gameObject.AddComponent<UiPulse>().Amplitude = 0.08f;
             }
-            AddNavItem(bar, "NavStats", "▦", Localization.T("nav_stats"), 375f,
+            AddNavItem(bar, "NavStats", "▦", Localization.T("nav_stats"), 400f,
                 active == GameState.Missions && _statsTabActive, ShowStats);
         }
 
         private RectTransform AddNavItem(RectTransform bar, string name, string glyph, string label, float posX, bool active, Action onClick)
         {
-            RectTransform item = UiFactory.Rect(bar, name, 0.5f, 0.5f, posX, 0f, 230f, 134f);
+            RectTransform item = UiFactory.Rect(bar, name, 0.5f, 0.5f, posX, 0f, 192f, 134f);
             if (active)
                 UiFactory.Panel(item, "ActiveBg", DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.22f), 40);
             Text icon = UiFactory.LabelAt(item, "Icon", glyph, 56,
                 active ? DesignSystem.ElectricCyan : DesignSystem.MutedBlue, 0.5f, 0.5f, 0f, 28f, 120f, 70f);
-            Text text = UiFactory.LabelAt(item, "Label", label, 34,
-                active ? DesignSystem.SoftWhite : DesignSystem.MutedBlue, 0.5f, 0.5f, 0f, -38f, 230f, 50f);
+            Text text = UiFactory.LabelAt(item, "Label", label, 31,
+                active ? DesignSystem.SoftWhite : DesignSystem.MutedBlue, 0.5f, 0.5f, 0f, -38f, 198f, 50f);
+            UiFactory.FitText(text, 19);
             UiFactory.AddShadow(icon, 0f, -3f, 0.4f);
             UiFactory.AddShadow(text, 0f, -3f, 0.4f);
             UiFactory.TapArea(item, () => { PlaySfx("ui_click"); onClick?.Invoke(); });
@@ -1000,7 +1085,11 @@ namespace PereNoelDash
         private void BuildBootScreen(RectTransform screen)
         {
             UiFactory.Dim(screen, 0.92f);
+            UiFactory.CinematicBackdrop(screen, DesignSystem.ElectricCyan);
+            UiFactory.HeroBurst(screen, "BootBurst", DesignSystem.PremiumGold,
+                0.5f, 0.5f, 0f, 280f, 980f);
             UiFactory.Snowfall(screen, "BootSnow", 36);
+            UiFactory.Sparkles(screen, "BootSparkles", 22);
             RectTransform logo = UiFactory.LogoImage(screen, "BootLogo", 0.5f, 0.5f, 0f, 280f, 700f);
             if (logo != null)
             {
@@ -1010,9 +1099,10 @@ namespace PereNoelDash
             {
                 Text title = UiFactory.LabelAt(screen, "BootTitle",
                     Localization.T("game_title_top") + " " + Localization.T("game_title_bottom"),
-                    110, DesignSystem.SoftWhite, 0.5f, 0.5f, 0f, 220f, 980f, 150f);
-                UiFactory.AddOutline(title, DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.8f), 3f);
-                UiFactory.AddShadow(title, 0f, -6f, 0.55f);
+                    118, DesignSystem.Hex(0xEAF7FF), 0.5f, 0.5f, 0f, 220f, 1000f, 160f);
+                UiFactory.ApplyDisplay(title, new Color(0.45f, 0.80f, 1f, 1f),
+                    DesignSystem.WithAlpha(DesignSystem.Hex(0x0B2A5E), 0.95f), 5.5f);
+                UiFactory.FitText(title, 60);
                 UiFactory.RibbonBanner(screen, "BootRibbon", "ENDLESS ADVENTURE",
                     0.5f, 0.5f, 0f, 80f, 760f, 96f, 48);
             }
@@ -1027,14 +1117,22 @@ namespace PereNoelDash
         // ==================================================================
         private void BuildHomeScreen(RectTransform screen)
         {
-            UiFactory.TopGradient(screen, 820f, 0.72f);
-            UiFactory.BottomGradient(screen, 1080f, 0.88f);
+            // Présentation cinématographique : golden hour + néons +
+            // rayons derrière le héros + étincelles (composition trailer).
+            UiFactory.CinematicBackdrop(screen, DesignSystem.ElectricCyan);
+            UiFactory.HeroBurst(screen, "HomeHeroBurst", DesignSystem.PremiumGold,
+                0.5f, 0.5f, 0f, -60f, 1180f);
+            UiFactory.TopGradient(screen, 820f, 0.62f);
+            UiFactory.BottomGradient(screen, 1080f, 0.82f);
             UiFactory.Snowfall(screen, "HomeSnow", 40);
+            UiFactory.Sparkles(screen, "HomeSparkles", 30);
             AddBalances(screen, withSettingsAndHelp: true);
 
             // Logo officiel FROST RUN (lettres de glace, contour or, ruban
             // rouge ENDLESS ADVENTURE) — repli titre texte si asset absent.
-            RectTransform logo = UiFactory.LogoImage(screen, "HomeLogo", 0.5f, 1f, 0f, -382f, 600f);
+            UiFactory.Glow(screen, "LogoGlow", new Color(0.35f, 0.80f, 1f, 0.40f),
+                0.5f, 1f, 0f, -382f, 920f, 720f);
+            RectTransform logo = UiFactory.LogoImage(screen, "HomeLogo", 0.5f, 1f, 0f, -382f, 620f);
             if (logo != null)
             {
                 logo.gameObject.AddComponent<UiFloaty>().Amplitude = 7f;
@@ -1042,13 +1140,15 @@ namespace PereNoelDash
             else
             {
                 Text titleTop = UiFactory.LabelAt(screen, "TitleTop", Localization.T("game_title_top"),
-                    150, DesignSystem.Hex(0xBFE9FF), 0.5f, 1f, 0f, -160f, 1000f, 170f);
-                UiFactory.AddOutline(titleTop, DesignSystem.WithAlpha(DesignSystem.Hex(0x8A4B00), 0.95f), 3.5f);
-                UiFactory.AddShadow(titleTop, 0f, -8f, 0.55f);
+                    158, DesignSystem.Hex(0xEAF7FF), 0.5f, 1f, 0f, -164f, 1000f, 180f);
+                UiFactory.ApplyDisplay(titleTop, new Color(0.42f, 0.78f, 1f, 1f),
+                    DesignSystem.WithAlpha(DesignSystem.Hex(0x6E3800), 0.95f), 6f);
+                UiFactory.FitText(titleTop, 80);
                 Text titleBottom = UiFactory.LabelAt(screen, "TitleBottom", Localization.T("game_title_bottom"),
-                    170, DesignSystem.Hex(0xBFE9FF), 0.5f, 1f, 0f, -336f, 1000f, 190f);
-                UiFactory.AddOutline(titleBottom, DesignSystem.WithAlpha(DesignSystem.Hex(0x8A4B00), 0.95f), 3.5f);
-                UiFactory.AddShadow(titleBottom, 0f, -8f, 0.55f);
+                    178, DesignSystem.Hex(0xEAF7FF), 0.5f, 1f, 0f, -340f, 1000f, 200f);
+                UiFactory.ApplyDisplay(titleBottom, new Color(0.42f, 0.78f, 1f, 1f),
+                    DesignSystem.WithAlpha(DesignSystem.Hex(0x6E3800), 0.95f), 6f);
+                UiFactory.FitText(titleBottom, 80);
                 UiFactory.RibbonBanner(screen, "TitleRibbon", "ENDLESS ADVENTURE",
                     0.5f, 1f, 0f, -584f, 820f, 92f, 52);
             }
@@ -1057,28 +1157,37 @@ namespace PereNoelDash
                 DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.82f),
                 DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.65f), 36, 4f);
             Text tagline = UiFactory.LabelAt(screen, "Tagline", Localization.T("game_tagline"),
-                44, DesignSystem.ElectricCyan, 0.5f, 1f, 0f, -644f, 900f, 76f);
+                46, DesignSystem.ElectricCyan, 0.5f, 1f, 0f, -644f, 900f, 76f);
+            UiFactory.ApplyButtonFont(tagline);
+            UiFactory.FitText(tagline, 28);
             UiFactory.AddShadow(tagline, 0f, -4f, 0.5f);
 
             // Chip héros / circuit sélectionnés (centre bas, sous le héros 3D)
             RectTransform chip = UiFactory.Rect(screen, "HeroChip", 0.5f, 0f, 0f, 784f, 860f, 140f);
             UiFactory.OutlinePanel(chip, "ChipBg", DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.88f), DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.55f), 64, 4f);
             _homeHeroAvatarHost = UiFactory.Rect(chip, "AvatarHost", 0f, 0.5f, 78f, 0f, 118f, 118f);
-            _homeHeroName = UiFactory.LabelAt(chip, "HeroName", string.Empty, 52, DesignSystem.SoftWhite,
+            _homeHeroName = UiFactory.LabelAt(chip, "HeroName", string.Empty, 56, DesignSystem.SoftWhite,
                 0f, 0.5f, 165f, 30f, 555f, 64f, TextAnchor.MiddleLeft);
+            UiFactory.ApplyButtonFont(_homeHeroName);
             UiFactory.FitText(_homeHeroName, 32);
+            UiFactory.AddShadow(_homeHeroName, 0f, -3f, 0.45f);
             _homeTrackName = UiFactory.LabelAt(chip, "TrackName", string.Empty, 36, DesignSystem.ElectricCyan,
                 0f, 0.5f, 165f, -34f, 555f, 54f, TextAnchor.MiddleLeft);
             UiFactory.FitText(_homeTrackName, 26);
             UiFactory.LabelAt(chip, "Chevron", "›", 72, DesignSystem.PremiumGold,
                 1f, 0.5f, -52f, 4f, 70f, 90f);
-            UiFactory.TapArea(chip, () => { PlaySfx("ui_click"); ShowScreen(GameState.CharacterSelect); });
+            RectTransform heroTap = UiFactory.Rect(chip, "HeroTap", 0f, 0.5f, 215f, 0f, 430f, 140f);
+            UiFactory.TapArea(heroTap, () => { PlaySfx("ui_click"); ShowScreen(GameState.CharacterSelect); });
+            RectTransform circuitTap = UiFactory.Rect(chip, "CircuitTap", 1f, 0.5f, -215f, 0f, 430f, 140f);
+            UiFactory.TapArea(circuitTap, () => { PlaySfx("ui_click"); ShowScreen(GameState.CircuitSelect); });
 
             // Missions du jour (carte compacte)
             RectTransform missionsCard = UiFactory.Rect(screen, "DailyMissions", 0.5f, 0f, 0f, 558f, 940f, 300f);
             UiFactory.OutlinePanel(missionsCard, "CardBg", DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.90f), DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.45f), 44, 4f);
             Text missionsTitle = UiFactory.LabelAt(missionsCard, "Title", "★  " + Localization.T("daily_missions"),
-                46, DesignSystem.PremiumGold, 0f, 1f, 44f, -34f, 700f, 56f, TextAnchor.MiddleLeft);
+                50, DesignSystem.PremiumGold, 0f, 1f, 44f, -34f, 700f, 56f, TextAnchor.MiddleLeft);
+            UiFactory.ApplyButtonFont(missionsTitle);
+            UiFactory.FitText(missionsTitle, 30);
             UiFactory.AddShadow(missionsTitle, 0f, -3f, 0.45f);
             UiFactory.LabelAt(missionsCard, "Chevron", "›", 64, DesignSystem.MutedBlue,
                 1f, 1f, -48f, -36f, 60f, 56f);
@@ -1094,6 +1203,7 @@ namespace PereNoelDash
                 UiFactory.FitText(label, 26);
                 Text progress = UiFactory.LabelAt(missionsCard, "MissionProgress" + i, string.Empty, 36,
                     DesignSystem.MutedBlue, 1f, 1f, -44f, y, 240f, 40f, TextAnchor.MiddleRight);
+                UiFactory.FitText(progress, 24);
                 UiGauge gauge = UiFactory.ProgressBar(missionsCard, "MissionGauge" + i, DesignSystem.SuccessGreen,
                     0.5f, 1f, 0f, y - 52f, 852f, 14f);
                 _homeMissionLabels.Add(label);
@@ -1118,7 +1228,7 @@ namespace PereNoelDash
             // pression (UiButtonFx). Le halo doré pulse à la place.
             UiFactory.ButtonAt(screen, "PlayButton", "▶  " + Localization.T("play"),
                 DesignSystem.PremiumGold, DesignSystem.MidnightNavy,
-                0.5f, 0f, 0f, 330f, 680f, 144f, 84, StartRun, radius: 72);
+                0.5f, 0f, 0f, 330f, 720f, 156f, 96, StartRun, radius: 78);
 
             // Record en pastille sous le slogan (libère la bande basse :
             // nav 10..154, toast 162..234, JOUER 258..402, missions 408..708).
@@ -1133,6 +1243,8 @@ namespace PereNoelDash
             UiFactory.AddShadow(_homeBestScore, 0f, -3f, 0.45f);
 
             AddBottomNav(screen, GameState.Home);
+            // Vignette cinéma par-dessus tout (non interactive).
+            UiFactory.Vignette(screen, 0.50f);
         }
 
         private void RefreshHome()
@@ -1142,18 +1254,23 @@ namespace PereNoelDash
 
             if (_homeHeroName != null) _homeHeroName.text = hero.DisplayName + " · " + hero.Archetype;
             if (_homeTrackName != null)
-                _homeTrackName.text = hero.TrackName
-                    + "  —  " + Localization.T("tap_to_change_hero");
+            {
+                CircuitDefinition circuit = CircuitCatalog.Get(CircuitCatalog.SelectedTrack);
+                _homeTrackName.text = circuit.Glyph + " "
+                    + (Localization.IsFrench ? circuit.NameFr : circuit.NameEn)
+                    + "  —  " + Localization.T("nav_circuits") + " ›";
+            }
             if (_homeHeroAvatarHost != null)
             {
                 for (int i = _homeHeroAvatarHost.childCount - 1; i >= 0; i--)
                     Destroy(_homeHeroAvatarHost.GetChild(i).gameObject);
                 SkinDef skin = EquippedSkinForKey(hero.Id);
-                UiFactory.HeroAvatarColors(_homeHeroAvatarHost, "Avatar",
+                UiFactory.HeroPortrait(_homeHeroAvatarHost, "Avatar", hero.Id,
                     skin != null ? skin.Primary : hero.PrimaryColor,
                     skin != null ? skin.Secondary : hero.SecondaryColor,
                     skin != null ? skin.Accent : hero.AccentColor,
-                    0.5f, 0.5f, 0f, 0f, 118f, santaBeard: hero.Id == UiIntegration.SantaId);
+                    0.5f, 0.5f, 0f, 0f, 118f, santaBeard: hero.Id == UiIntegration.SantaId,
+                    skinIndex: skin != null ? skin.Index : 0);
             }
             if (_homeBestScore != null)
                 _homeBestScore.text = "★ " + Localization.T("best_score", FormatNumber(BestScore()));
@@ -1199,6 +1316,56 @@ namespace PereNoelDash
             Text stars = UiFactory.BalancePill(screen, "SelectStars", "★", DesignSystem.PremiumGold,
                 0f, 1f, 165f, -190f, 270f, 88f);
             _starBalanceTexts.Add(stars);
+        }
+
+        // ==================================================================
+        // Écran : sélection des 9 circuits (V2.0)
+        // ==================================================================
+        private void BuildCircuitSelectScreen(RectTransform screen)
+        {
+            _circuitSelect = new CircuitSelectionManager
+            {
+                OnCircuitFocused = PreviewCircuit,
+                OnPlayPressed = StartRun,
+                PlaySfx = PlaySfx,
+                ShowToast = ShowToast,
+            };
+            _circuitSelect.Build(screen);
+            AddHeader(screen, "choose_your_circuit", () => ShowScreen(GameState.Home));
+            AddBottomNav(screen, GameState.CircuitSelect);
+        }
+
+        private void RefreshCircuitSelect()
+        {
+            if (_circuitSelect == null) return;
+            // Nouveaux déblocages par progression : célébrer une fois.
+            List<TrackId> newly = CircuitCatalog.RefreshUnlocks();
+            if (newly.Count > 0)
+            {
+                CircuitDefinition def = CircuitCatalog.Get(newly[0]);
+                ShowToast(Localization.T("circuit_unlocked_toast",
+                    Localization.IsFrench ? def.NameFr : def.NameEn));
+                PlaySfx("purchase");
+            }
+            _circuitSelect.FocusTrack(CircuitCatalog.SelectedTrack, notify: false);
+            PreviewCircuit(CircuitCatalog.SelectedTrack);
+            RefreshBalances();
+        }
+
+        /// <summary>Aperçu 3D d'un circuit : décor + atmosphère du circuit
+        /// focalisé derrière l'écran de sélection (ou restauration).</summary>
+        private void PreviewCircuit(TrackId track)
+        {
+            if (_game != null && _game.Track != null)
+                _game.Track.BuildPreview(track);
+            GameBootstrap bootstrap = FindAnyObjectByType<GameBootstrap>();
+            if (bootstrap != null) bootstrap.ApplyTrackAtmosphere(track);
+        }
+
+        /// <summary>Focus circuit par API (playtest/automatisation).</summary>
+        public void FocusCircuit(TrackId track)
+        {
+            if (_circuitSelect != null) _circuitSelect.FocusTrack(track, notify: true);
         }
 
         private Transform PreviewModelTransform()
@@ -1446,6 +1613,14 @@ namespace PereNoelDash
             AddBottomNav(screen, GameState.Shop);
         }
 
+        /// <summary>Affiche la boutique sur un onglet (0 héros, 1 tenues,
+        /// 2 bonus, 3 monnaies) — navigation directe pour captures/tests.</summary>
+        public void ShowShopTab(int tab)
+        {
+            _shopTab = Mathf.Clamp(tab, 0, 3);
+            ShowScreen(GameState.Shop);
+        }
+
         private void RefreshShop()
         {
             if (_shopContent == null) return;
@@ -1483,19 +1658,26 @@ namespace PereNoelDash
                 RectTransform card = ShopCard("ShopHero_" + hero.Id, y, 224f,
                     hero.IsSelected ? DesignSystem.SuccessGreen
                         : DesignSystem.WithAlpha(hero.PrimaryColor, 0.8f));
-                UiFactory.HeroAvatarColors(card, "Avatar", hero.PrimaryColor, hero.SecondaryColor,
+                UiFactory.HeroPortrait(card, "Avatar", hero.Id, hero.PrimaryColor, hero.SecondaryColor,
                     hero.AccentColor, 0f, 0.5f, 118f, 0f, 168f,
                     santaBeard: hero.Id == UiIntegration.SantaId);
-                Text name = UiFactory.LabelAt(card, "Name", hero.DisplayName + " · " + hero.Archetype,
-                    46, DesignSystem.SoftWhite, 0f, 1f, 228f, -40f, 340f, 60f, TextAnchor.MiddleLeft);
+                // Nom et archétype sur DEUX lignes réservées (avant :
+                // « Santa · Le livreur de cadeaux » replié sur le pouvoir).
+                // Colonne texte 228..588, bouton à partir de 604.
+                Text name = UiFactory.LabelAt(card, "Name", hero.DisplayName,
+                    48, DesignSystem.SoftWhite, 0f, 1f, 228f, -30f, 360f, 54f, TextAnchor.MiddleLeft);
                 UiFactory.FitText(name, 30);
                 UiFactory.AddShadow(name, 0f, -3f, 0.45f);
+                Text archetype = UiFactory.LabelAt(card, "Archetype", hero.Archetype,
+                    36, Color.Lerp(hero.AccentColor, DesignSystem.SoftWhite, 0.35f),
+                    0f, 1f, 228f, -82f, 360f, 46f, TextAnchor.MiddleLeft);
+                UiFactory.FitText(archetype, 24);
                 Text power = UiFactory.LabelAt(card, "Power", hero.PowerGlyph + " " + hero.PowerName,
-                    36, DesignSystem.PremiumGold, 0f, 1f, 228f, -104f, 340f, 50f, TextAnchor.MiddleLeft);
-                UiFactory.FitText(power, 26);
+                    36, DesignSystem.PremiumGold, 0f, 1f, 228f, -128f, 360f, 46f, TextAnchor.MiddleLeft);
+                UiFactory.FitText(power, 24);
                 Text track = UiFactory.LabelAt(card, "Track", "◆ " + hero.TrackName,
-                    34, DesignSystem.ElectricCyan, 0f, 1f, 228f, -158f, 340f, 48f, TextAnchor.MiddleLeft);
-                UiFactory.FitText(track, 24);
+                    34, DesignSystem.ElectricCyan, 0f, 1f, 228f, -172f, 360f, 42f, TextAnchor.MiddleLeft);
+                UiFactory.FitText(track, 22);
 
                 string label;
                 Color bg;
@@ -1514,14 +1696,16 @@ namespace PereNoelDash
                 }
                 else
                 {
-                    label = "★ " + Localization.T("unlock", FormatNumber(hero.PriceStars));
+                    // Pas d'étoile en tête : le prix la porte déjà, et le
+                    // libellé doit tenir en une ligne dans le bouton.
+                    label = Localization.T("unlock", FormatNumber(hero.PriceStars));
                     bool affordable = StarBalance() >= hero.PriceStars;
                     bg = affordable ? DesignSystem.PremiumGold
                         : DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.65f);
                     fg = affordable ? DesignSystem.MidnightNavy : DesignSystem.SoftWhite;
                 }
                 Button button = UiFactory.ButtonAt(card, "Action", label, bg, fg,
-                    1f, 0.5f, -196f, 0f, 360f, 120f, 42,
+                    1f, 0.5f, -186f, 0f, 340f, 120f, 42,
                     () => OnShopHeroAction(captured), radius: 60);
                 button.interactable = interactable;
                 y -= 248f;
@@ -1574,7 +1758,7 @@ namespace PereNoelDash
                     DesignSystem.WithAlpha(DesignSystem.DeepBlue, active ? 0.96f : 0.80f),
                     active ? DesignSystem.PremiumGold
                         : DesignSystem.WithAlpha(hero.PrimaryColor, 0.7f), 36, active ? 7f : 4f);
-                UiFactory.HeroAvatarColors(chip, "ChipAvatar", hero.PrimaryColor, hero.SecondaryColor,
+                UiFactory.HeroPortrait(chip, "ChipAvatar", hero.Id, hero.PrimaryColor, hero.SecondaryColor,
                     hero.AccentColor, 0.5f, 1f, 0f, -54f, 96f,
                     santaBeard: hero.Id == UiIntegration.SantaId);
                 Text chipName = UiFactory.LabelAt(chip, "ChipName", hero.DisplayName, 36,
@@ -1628,9 +1812,9 @@ namespace PereNoelDash
                 Text glyph = UiFactory.LabelAt(card, "AccGlyph", acc.Glyph, 56, acc.Color,
                     0.5f, 1f, 0f, -32f, 200f, 64f);
                 UiFactory.AddShadow(glyph, 0f, -3f, 0.45f);
-                Text accName = UiFactory.LabelAt(card, "AccName", Localization.T(acc.NameKey), 32,
-                    DesignSystem.SoftWhite, 0.5f, 1f, 0f, -100f, 214f, 56f);
-                UiFactory.FitText(accName, 22);
+                Text accName = UiFactory.LabelAt(card, "AccName", Localization.T(acc.NameKey), 30,
+                    DesignSystem.SoftWhite, 0.5f, 1f, 0f, -100f, 210f, 56f);
+                UiFactory.FitText(accName, 17);
                 string accLabel = equipped ? "✓ " + Localization.T("equipped")
                     : owned ? Localization.T("equip")
                     : "★ " + FormatNumber(acc.Price);
@@ -1681,16 +1865,20 @@ namespace PereNoelDash
             RectTransform stripe = UiFactory.Rect(card, "Stripe", 0f, 0.5f, 26f, 0f, 26f, 252f);
             UiFactory.Panel(stripe, "StripeBg", skin.Primary, 12);
 
-            UiFactory.HeroAvatarColors(card, "Preview", skin.Primary, skin.Secondary, skin.Accent,
-                0f, 0.5f, 152f, 0f, 200f, santaBeard: skin.Key == UiIntegration.SantaId);
+            // Portrait du héros (identité) ; repli avatar aux couleurs
+            // de la tenue tant que les portraits ne sont pas livrés.
+            UiFactory.HeroPortrait(card, "Preview", hero != null ? hero.Id : skin.Key,
+                skin.Primary, skin.Secondary, skin.Accent,
+                0f, 0.5f, 152f, 0f, 200f, santaBeard: skin.Key == UiIntegration.SantaId,
+                skinIndex: skin.Index);
             // Pastilles palette à droite du badge rareté (même ligne).
             AddColorDot(card, skin.Primary, 472f, 0f);
             AddColorDot(card, skin.Secondary, 516f, 0f);
             AddColorDot(card, skin.Accent, 560f, 0f);
 
-            Text name = UiFactory.LabelAt(card, "Name", skin.Name, 50, DesignSystem.SoftWhite,
-                0f, 1f, 268f, -38f, 300f, 60f, TextAnchor.MiddleLeft);
-            UiFactory.FitText(name, 32);
+            Text name = UiFactory.LabelAt(card, "Name", skin.Name, 48, DesignSystem.SoftWhite,
+                0f, 1f, 268f, -38f, 330f, 60f, TextAnchor.MiddleLeft);
+            UiFactory.FitText(name, 26);
             UiFactory.AddShadow(name, 0f, -4f, 0.45f);
             string rarityKey = skin.Index == 0 ? "rarity_classic"
                 : skin.Index == 1 ? "rarity_rare" : "rarity_epic";
@@ -1700,8 +1888,8 @@ namespace PereNoelDash
                 DesignSystem.MidnightNavy, 0f, 1f, 352f, -126f, 168f, 50f, 30);
             Text desc = UiFactory.LabelAt(card, "Desc", skin.Desc, 29,
                 DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.85f),
-                0f, 1f, 268f, -158f, 300f, 80f, TextAnchor.UpperLeft, bold: false);
-            UiFactory.FitText(desc, 22);
+                0f, 1f, 268f, -158f, 320f, 80f, TextAnchor.UpperLeft, bold: false);
+            UiFactory.FitTextMultiline(desc, 22);
 
             string buttonLabel;
             Color buttonColor;
@@ -1734,7 +1922,7 @@ namespace PereNoelDash
 
             SkinDef captured = skin;
             Button button = UiFactory.ButtonAt(card, "ActionButton", buttonLabel, buttonColor, labelColor,
-                1f, 0.5f, -196f, 0f, 360f, 120f, 44, () => OnSkinAction(captured), radius: 60);
+                1f, 0.5f, -186f, 0f, 340f, 120f, 44, () => OnSkinAction(captured), radius: 60);
             button.interactable = interactable;
         }
 
@@ -1808,14 +1996,17 @@ namespace PereNoelDash
                 Text glyph = UiFactory.Label(iconHost, "Glyph", upgrade.Glyph, 76, upgrade.Color);
                 UiFactory.AddShadow(glyph, 0f, -4f, 0.45f);
 
-                Text name = UiFactory.LabelAt(card, "Name", Localization.T(upgrade.NameKey), 48,
-                    DesignSystem.SoftWhite, 0f, 1f, 228f, -38f, 340f, 60f, TextAnchor.MiddleLeft);
-                UiFactory.FitText(name, 30);
+                // Titre UNE ligne (auto-fit) dans 228..588 ; description
+                // multi-lignes bornée à sa hauteur réservée (avant :
+                // « Bouclier / prolongé » recouvrait la description).
+                Text name = UiFactory.LabelAt(card, "Name", Localization.T(upgrade.NameKey), 46,
+                    DesignSystem.SoftWhite, 0f, 1f, 228f, -34f, 360f, 56f, TextAnchor.MiddleLeft);
+                UiFactory.FitText(name, 26);
                 UiFactory.AddShadow(name, 0f, -3f, 0.45f);
                 Text desc = UiFactory.LabelAt(card, "Desc", Localization.T(upgrade.DescKey), 32,
                     DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.85f),
-                    0f, 1f, 228f, -102f, 340f, 62f, TextAnchor.UpperLeft, bold: false);
-                UiFactory.FitText(desc, 24);
+                    0f, 1f, 228f, -94f, 360f, 96f, TextAnchor.UpperLeft, bold: false);
+                UiFactory.FitTextMultiline(desc, 22);
                 // Niveau + pips sur la même ligne basse, sous la description.
                 Text levelLabel = UiFactory.LabelAt(card, "Level",
                     Localization.T("upgrade_level", level, UiIntegration.MaxUpgradeLevel),
@@ -1838,7 +2029,7 @@ namespace PereNoelDash
                         : affordable ? DesignSystem.PremiumGold
                         : DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.65f),
                     affordable || maxed ? DesignSystem.MidnightNavy : DesignSystem.SoftWhite,
-                    1f, 0.5f, -196f, 0f, 360f, 120f, 42,
+                    1f, 0.5f, -186f, 0f, 340f, 120f, 42,
                     () => OnUpgradeAction(captured), radius: 60);
                 button.interactable = !maxed;
                 y -= 292f;
@@ -1887,20 +2078,20 @@ namespace PereNoelDash
                     UiFactory.AddShadow(star, 0f, -5f, 0.45f);
                 }
                 Text title = UiFactory.LabelAt(card, "Title", Localization.T(exchange.TitleKey), 46,
-                    DesignSystem.SoftWhite, 0f, 1f, 228f, -56f, 340f, 64f, TextAnchor.MiddleLeft);
-                UiFactory.FitText(title, 30);
+                    DesignSystem.SoftWhite, 0f, 1f, 228f, -56f, 360f, 64f, TextAnchor.MiddleLeft);
+                UiFactory.FitText(title, 26);
                 UiFactory.AddShadow(title, 0f, -3f, 0.45f);
                 Text rate = UiFactory.LabelAt(card, "Rate",
                     CurrencyGlyph(exchange.CostCurrency) + " " + FormatNumber(exchange.CostAmount)
                         + "  →  " + CurrencyGlyph(exchange.GainCurrency) + " " + FormatNumber(exchange.GainAmount),
-                    42, DesignSystem.ElectricCyan, 0f, 1f, 228f, -142f, 340f, 58f, TextAnchor.MiddleLeft);
-                UiFactory.FitText(rate, 28);
+                    42, DesignSystem.ElectricCyan, 0f, 1f, 228f, -142f, 360f, 58f, TextAnchor.MiddleLeft);
+                UiFactory.FitText(rate, 24);
                 bool affordable = CurrencyBalance(exchange.CostCurrency) >= exchange.CostAmount;
                 UiFactory.ButtonAt(card, "Action", Localization.T("exchange"),
                     affordable ? DesignSystem.SuccessGreen
                         : DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.65f),
                     affordable ? DesignSystem.MidnightNavy : DesignSystem.SoftWhite,
-                    1f, 0.5f, -196f, 0f, 360f, 120f, 46,
+                    1f, 0.5f, -186f, 0f, 340f, 120f, 46,
                     () => OnExchangeAction(captured), radius: 60);
                 y -= 292f;
             }
@@ -2028,6 +2219,7 @@ namespace PereNoelDash
         {
             Text value = UiFactory.LabelAt(host, "SummaryValue_" + labelKey, glyph + " 0/0", 42, color,
                 0.5f, 0f, posX, 56f, 300f, 52f);
+            UiFactory.FitText(value, 28);
             UiFactory.AddShadow(value, 0f, -3f, 0.45f);
             Text cellLabel = UiFactory.LabelAt(host, "SummaryLabel_" + labelKey, Localization.T(labelKey), 32,
                 DesignSystem.MutedBlue, 0.5f, 0f, posX, 14f, 300f, 40f);
@@ -2111,6 +2303,7 @@ namespace PereNoelDash
         {
             Text header = UiFactory.LabelAt(host, "SectionTitle", "★  " + title, 50, DesignSystem.PremiumGold,
                 0f, 0.5f, 30f, startY, 800f, 64f, TextAnchor.MiddleLeft);
+            UiFactory.FitText(header, 32);
             UiFactory.AddShadow(header, 0f, -3f, 0.45f);
             float y = startY - 96f;
             foreach (MissionView mission in missions)
@@ -2145,19 +2338,21 @@ namespace PereNoelDash
             UiFactory.Label(iconHost, "Glyph", done ? "✓" : "★", 56,
                 done ? DesignSystem.MidnightNavy : DesignSystem.ElectricCyan);
 
+            // Titre UNE ligne dans 148..688 (avant : 460 de large,
+            // « Aujourd'hui : 400 m en une course » replié sur XP).
             Text missionTitle = UiFactory.LabelAt(card, "Title", mission.Title,
-                42, DesignSystem.SoftWhite, 0f, 1f, 148f, -26f, 460f, 50f, TextAnchor.MiddleLeft);
-            UiFactory.FitText(missionTitle, 28);
+                42, DesignSystem.SoftWhite, 0f, 1f, 148f, -24f, 540f, 50f, TextAnchor.MiddleLeft);
+            UiFactory.FitText(missionTitle, 26);
             string difficultyKey = mission.Reward <= 40 ? "difficulty_easy"
                 : mission.Reward <= 120 ? "difficulty_medium" : "difficulty_hard";
             UiFactory.Badge(card, "DifficultyBadge", Localization.T(difficultyKey),
                 mission.Reward <= 40 ? DesignSystem.SuccessGreen
                     : mission.Reward <= 120 ? DesignSystem.PremiumGold : DesignSystem.CoralRed,
-                DesignSystem.MidnightNavy, 0f, 1f, 784f, -30f, 168f, 44f, 30);
+                DesignSystem.MidnightNavy, 0f, 1f, 800f, -26f, 168f, 42f, 30);
             Text reward = UiFactory.LabelAt(card, "Reward",
                 Localization.T("mission_reward_xp_coins", mission.Reward, MissionCoinReward(mission)),
-                34, DesignSystem.PremiumGold, 0f, 1f, 148f, -76f, 460f, 38f, TextAnchor.MiddleLeft);
-            UiFactory.FitText(reward, 24);
+                34, DesignSystem.PremiumGold, 0f, 1f, 148f, -74f, 460f, 38f, TextAnchor.MiddleLeft);
+            UiFactory.FitText(reward, 22);
             UiGauge gauge = UiFactory.ProgressBar(card, "Gauge",
                 done ? DesignSystem.PremiumGold : DesignSystem.SuccessGreen,
                 0f, 0f, 298f, 22f, 300f, 18f);
@@ -2171,16 +2366,19 @@ namespace PereNoelDash
             {
                 MissionView captured = mission;
                 // Pas de UiPulse : il écraserait la pression du bouton.
+                // Bouton en bas à droite, badge difficulté en haut :
+                // zones disjointes (avant, le badge recouvrait le
+                // libellé RÉCUPÉRER replié sur 2 lignes).
                 UiFactory.ButtonAt(card, "ClaimButton",
                     Localization.T("claim", mission.Reward),
                     DesignSystem.PremiumGold, DesignSystem.MidnightNavy,
-                    1f, 0.5f, -176f, -30f, 280f, 88f, 38, () => ClaimMission(captured), radius: 44);
+                    1f, 0.5f, -172f, -36f, 288f, 72f, 38, () => ClaimMission(captured), radius: 36);
             }
             else if (claimed)
             {
                 UiFactory.Badge(card, "ClaimedBadge", "✓ " + Localization.T("claimed"),
                     DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.5f), DesignSystem.SoftWhite,
-                    1f, 0.5f, -176f, -30f, 280f, 76f, 38);
+                    1f, 0.5f, -172f, -36f, 288f, 72f, 38);
             }
         }
 
@@ -2341,7 +2539,13 @@ namespace PereNoelDash
             // Tester les sons / tutoriel
             UiFactory.ButtonAt(card, "TestSoundsButton", "♪  " + Localization.T("test_sounds"),
                 DesignSystem.PremiumGold, DesignSystem.MidnightNavy,
-                0.5f, 0.5f, 0f, -272f, 780f, 124f, 50, TestSounds, radius: 62);
+                0.5f, 0.5f, -202f, -272f, 388f, 124f, 42, TestSounds, radius: 62);
+            UiFactory.ButtonAt(card, "RadioButton",
+                Localization.IsFrench ? "♪  Radio" : "♪  Radio",
+                DesignSystem.ElectricCyan, DesignSystem.MidnightNavy,
+                0.5f, 0.5f, 202f, -272f, 388f, 124f, 46,
+                () => { PlaySfx("ui_click"); if (RadioManager.Instance != null) RadioManager.Instance.OpenMenu(); },
+                radius: 62);
             UiFactory.ButtonAt(card, "TutorialButton", "?  " + Localization.T("replay_tutorial"),
                 DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.22f), DesignSystem.ElectricCyan,
                 0.5f, 0.5f, 0f, -452f, 780f, 124f, 50,
@@ -2432,7 +2636,7 @@ namespace PereNoelDash
             y -= 84f;
             foreach (UiCharacterInfo hero in UiIntegration.GetCharacters())
             {
-                UiFactory.HeroAvatarColors(card, "HelpAvatar_" + hero.Id,
+                UiFactory.HeroPortrait(card, "HelpAvatar_" + hero.Id, hero.Id,
                     hero.PrimaryColor, hero.SecondaryColor, hero.AccentColor,
                     0f, 0.5f, 96f, y, 104f, santaBeard: hero.Id == UiIntegration.SantaId);
                 Text powerLine = UiFactory.LabelAt(card, "HelpPower_" + hero.Id,
@@ -2456,7 +2660,7 @@ namespace PereNoelDash
             Text helpText = UiFactory.LabelAt(card, "HelpText", description, 38,
                 DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.92f),
                 0f, 0.5f, 292f, posY, 620f, 118f, TextAnchor.MiddleLeft, bold: false);
-            UiFactory.FitText(helpText, 28);
+            UiFactory.FitTextMultiline(helpText, 28);
             return posY - 132f;
         }
 
@@ -2473,19 +2677,29 @@ namespace PereNoelDash
             UiFactory.TopGradient(screen, 420f, 0.55f);
             UiFactory.BottomGradient(screen, 520f, 0.45f);
 
-            // Score + distance (haut-gauche)
-            RectTransform scorePanel = UiFactory.Rect(screen, "ScorePanel", 0f, 1f, 206f, -98f, 372f, 140f);
-            UiFactory.Panel(scorePanel, "Bg", DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.68f), 44);
-            UiFactory.LabelAt(scorePanel, "ScoreLabel", Localization.T("score"), 34, DesignSystem.MutedBlue,
-                0f, 1f, 36f, -30f, 300f, 44f, TextAnchor.MiddleLeft);
-            _hudScore = UiFactory.LabelAt(scorePanel, "ScoreValue", "0", 66, DesignSystem.SoftWhite,
-                0f, 1f, 36f, -78f, 320f, 76f, TextAnchor.MiddleLeft);
-            UiFactory.FitText(_hudScore, 40);
-            UiFactory.AddShadow(_hudScore, 0f, -4f, 0.5f);
-            _hudDistance = UiFactory.LabelAt(screen, "DistanceValue", Localization.T("distance_m", 0),
-                44, DesignSystem.ElectricCyan, 0f, 1f, 56f, -184f, 340f, 52f, TextAnchor.MiddleLeft);
-            UiFactory.FitText(_hudDistance, 30);
-            UiFactory.AddShadow(_hudDistance, 0f, -4f, 0.55f);
+            // Score + distance : une seule carte fermée, toutes les lignes
+            // restent dans le cadre (QA Mustapha 3.0.0 : plus de chiffre qui
+            // déborde ni de distance collée sous le panneau).
+            RectTransform scorePanel = UiFactory.Rect(screen, "ScorePanel", 0f, 1f, 210f, -124f, 380f, 192f);
+            UiFactory.OutlinePanel(scorePanel, "Bg",
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.86f),
+                DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.38f), 44, 3f);
+            UiFactory.LabelAt(scorePanel, "ScoreLabel", Localization.T("score"), 32, DesignSystem.MutedBlue,
+                0f, 1f, 36f, -16f, 308f, 36f, TextAnchor.MiddleLeft);
+            _hudScore = UiFactory.LabelAt(scorePanel, "ScoreValue", "0", 68, DesignSystem.SoftWhite,
+                0f, 1f, 36f, -52f, 316f, 72f, TextAnchor.MiddleLeft);
+            _hudScore.verticalOverflow = VerticalWrapMode.Truncate;
+            UiFactory.ApplyDisplay(_hudScore, new Color(0.62f, 0.85f, 1f, 1f),
+                DesignSystem.WithAlpha(DesignSystem.Hex(0x0B2A5E), 0.85f), 3f);
+            UiFactory.FitText(_hudScore, 38);
+            UiFactory.PanelAt(scorePanel, "ScoreDivider", 0f, 1f, 190f, -132f, 308f, 3f,
+                DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.34f), 2);
+            _hudDistance = UiFactory.LabelAt(scorePanel, "DistanceValue", Localization.T("distance_m", 0),
+                40, DesignSystem.ElectricCyan, 0f, 1f, 36f, -138f, 316f, 42f, TextAnchor.MiddleLeft);
+            _hudDistance.verticalOverflow = VerticalWrapMode.Truncate;
+            UiFactory.ApplyButtonFont(_hudDistance);
+            UiFactory.FitText(_hudDistance, 28);
+            UiFactory.AddShadow(_hudDistance, 0f, -3f, 0.45f);
 
             // Cadeaux / étoiles de la course + pause (haut-droite)
             _hudGifts = UiFactory.GiftBalancePill(screen, "HudGifts", 1f, 1f, -416f, -72f, 240f, 88f);
@@ -2495,13 +2709,14 @@ namespace PereNoelDash
                 DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.92f), DesignSystem.SoftWhite,
                 1f, 1f, -82f, -196f, 108f, 44, PauseGame);
             _hudCoins = UiFactory.CoinBalancePill(screen, "HudCoins",
-                0f, 1f, 136f, -282f, 220f, 80f);
+                0f, 1f, 136f, -274f, 220f, 80f);
 
             // Combo (centre haut)
             _hudComboBadge = UiFactory.Badge(screen, "ComboBadge", Localization.T("combo", 2),
                 DesignSystem.PremiumGold, DesignSystem.MidnightNavy,
-                0.5f, 1f, 60f, -262f, 360f, 92f, 52);
+                0.5f, 1f, 0f, -262f, 360f, 92f, 52);
             _hudCombo = _hudComboBadge.GetComponentInChildren<Text>();
+            _comboGroup = PriorityGroup(_hudComboBadge);
             _hudComboBadge.gameObject.SetActive(false);
 
             // Bonus actif : icône + nom + jauge + temps restant (haut-centre).
@@ -2524,6 +2739,7 @@ namespace PereNoelDash
             _hudPowerUpTime = UiFactory.LabelAt(_hudPowerUpBar, "PowerTime", string.Empty, 42,
                 DesignSystem.PremiumGold, 1f, 0.5f, -28f, 0f, 110f, 64f, TextAnchor.MiddleRight);
             UiFactory.AddShadow(_hudPowerUpTime, 0f, -3f, 0.45f);
+            _powerUpGroup = PriorityGroup(_hudPowerUpBar);
             _hudPowerUpBar.gameObject.SetActive(false);
 
             // Indicateur de poursuite (bas-gauche) : alerte + proximité.
@@ -2563,11 +2779,20 @@ namespace PereNoelDash
             _abilityRing.fillAmount = 0f;
             _abilityRing.raycastTarget = false;
 
-            _abilityIcon = UiFactory.LabelAt(ability, "AbilityIcon", "◇", 104, DesignSystem.SoftWhite,
-                0.5f, 0.5f, 0f, 26f, 200f, 130f);
+            _abilityIcon = UiFactory.LabelAt(ability, "AbilityIcon", "◇", 98, DesignSystem.SoftWhite,
+                0.5f, 0.5f, 0f, 32f, 200f, 124f);
             UiFactory.AddShadow(_abilityIcon, 0f, -5f, 0.5f);
+            // Libellé dans le cercle : une seule ligne, jamais tronquée ni
+            // repliée hors du cercle (« Bouclier de glace » coupé en 1.2.0).
+            // Largeur 196 < corde du cercle à cette hauteur (~205) ; le
+            // texte affiché quand prêt est le libellé court localisé
+            // (AbilityShortName), l'auto-fit ne sert que de garde-fou.
             _abilityChargeLabel = UiFactory.LabelAt(ability, "AbilityCharge", Localization.T("ability_charge", 0),
-                40, DesignSystem.MutedBlue, 0.5f, 0.5f, 0f, -66f, 220f, 56f);
+                38, DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.92f),
+                0.5f, 0.5f, 0f, -58f, 188f, 48f);
+            _abilityChargeLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+            _abilityChargeLabel.verticalOverflow = VerticalWrapMode.Truncate;
+            UiFactory.FitText(_abilityChargeLabel, 24);
             UiFactory.AddShadow(_abilityChargeLabel, 0f, -3f, 0.5f);
 
             var abilityButton = ability.gameObject.AddComponent<Button>();
@@ -2578,6 +2803,12 @@ namespace PereNoelDash
             _abilityPulse = ability.gameObject.AddComponent<UiPulse>();
             _abilityPulse.Amplitude = 0.05f;
             _abilityPulse.enabled = false;
+
+            // Portrait fidèle du héros de course, à gauche du bouton
+            // pouvoir (zone libre : ni phrase, ni poursuite, ni badge).
+            _hudPortraitHost = UiFactory.Rect(screen, "HudHeroPortrait", 1f, 0f, -348f, 186f, 124f, 124f);
+            UiFactory.Panel(_hudPortraitHost, "PortraitBg",
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.72f), 62);
 
             _abilityReadyBadge = UiFactory.Badge(screen, "AbilityReadyBadge", Localization.T("ability_ready"),
                 DesignSystem.SuccessGreen, DesignSystem.MidnightNavy,
@@ -2626,6 +2857,19 @@ namespace PereNoelDash
             // Pouvoir : jauge, icône du héros sélectionné, état prêt.
             UiCharacterInfo hero = SelectedCharacter();
             if (_abilityIcon != null && hero != null) _abilityIcon.text = hero.PowerGlyph;
+            if (_hudPortraitHost != null && hero != null && _hudPortraitHeroId != hero.Id)
+            {
+                _hudPortraitHeroId = hero.Id;
+                for (int i = _hudPortraitHost.childCount - 1; i >= 0; i--)
+                    if (_hudPortraitHost.GetChild(i).name != "PortraitBg")
+                        Destroy(_hudPortraitHost.GetChild(i).gameObject);
+                SkinDef hudSkin = EquippedSkinForKey(hero.Id);
+                UiFactory.HeroPortrait(_hudPortraitHost, "Portrait", hero.Id,
+                    hero.PrimaryColor, hero.SecondaryColor, hero.AccentColor,
+                    0.5f, 0.5f, 0f, 0f, 118f,
+                    santaBeard: hero.Id == UiIntegration.SantaId,
+                    skinIndex: hudSkin != null ? hudSkin.Index : 0);
+            }
             if (_abilityRing != null)
             {
                 _abilityRing.fillAmount = ready ? 1f : charge;
@@ -2633,11 +2877,16 @@ namespace PereNoelDash
             }
             if (_abilityChargeLabel != null)
             {
+                // Prêt : libellé court (« Bouclier », « Shield »…) tenant en
+                // une ligne dans le cercle ; le nom complet reste en
+                // sélection héros. Auto-fit en garde-fou (plafond selon état).
                 _abilityChargeLabel.text = ready && hero != null
-                    ? hero.PowerName
+                    ? AbilityShortName(hero)
                     : Localization.T("ability_charge", Mathf.RoundToInt(charge * 100f));
-                _abilityChargeLabel.fontSize = ready ? 32 : 40;
-                _abilityChargeLabel.color = ready ? DesignSystem.SuccessGreen : DesignSystem.MutedBlue;
+                _abilityChargeLabel.fontSize = 38;
+                _abilityChargeLabel.resizeTextMaxSize = ready ? 32 : 38;
+                _abilityChargeLabel.color = ready ? DesignSystem.SuccessGreen
+                    : DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.88f);
             }
             if (ready != _lastAbilityReady)
             {
@@ -2661,6 +2910,22 @@ namespace PereNoelDash
                 _lastZone = zone;
                 ShowBanner(Localization.T("zone_banner", zone + 1));
             }
+        }
+
+        /// <summary>
+        /// Libellé court du pouvoir pour le bouton circulaire HUD
+        /// (clé ability_short_&lt;id&gt; FR/EN) ; repli : premier mot du
+        /// nom complet, jamais le nom entier tronqué.
+        /// </summary>
+        private static string AbilityShortName(UiCharacterInfo hero)
+        {
+            if (hero == null) return string.Empty;
+            string key = "ability_short_" + hero.Id;
+            string shortName = Localization.T(key);
+            if (!string.IsNullOrEmpty(shortName) && shortName != key) return shortName;
+            string full = hero.PowerName ?? string.Empty;
+            int space = full.IndexOf(' ');
+            return space > 0 ? full.Substring(0, space) : full;
         }
 
         private static string AbilityGlyph(AbilityType ability)
@@ -2737,6 +3002,8 @@ namespace PereNoelDash
                 case FrostPowerUpType.ScoreX2: return "x2";
                 case FrostPowerUpType.MysteryGift: return "◆";
                 case FrostPowerUpType.Invincibility: return "★";
+                case FrostPowerUpType.Hoverboard: return "≋";
+                case FrostPowerUpType.JetpackPlane: return "✈";
                 default: return "★";
             }
         }
@@ -2818,9 +3085,77 @@ namespace PereNoelDash
             return null;
         }
 
+        /// <summary>CanvasGroup de fondu de priorité (non interactif).</summary>
+        private static CanvasGroup PriorityGroup(RectTransform rt)
+        {
+            if (rt == null) return null;
+            CanvasGroup group = rt.gameObject.GetComponent<CanvasGroup>();
+            if (group == null) group = rt.gameObject.AddComponent<CanvasGroup>();
+            group.blocksRaycasts = false;
+            group.interactable = false;
+            return group;
+        }
+
+        private void ResetHudPriorityAlpha()
+        {
+            if (_comboGroup != null) _comboGroup.alpha = 1f;
+            if (_powerUpGroup != null) _powerUpGroup.alpha = 1f;
+            if (_phraseGroup != null) _phraseGroup.alpha = 1f;
+            if (_bannerGroup != null) _bannerGroup.alpha = 1f;
+            if (_eventGroup != null) _eventGroup.alpha = 1f;
+        }
+
+        /// <summary>
+        /// Fondu des éléments secondaires selon l'alerte poursuivant :
+        /// critique = combo/bannière/phrase très atténués, bonus et
+        /// événement modérément (ils restent lisibles) ; proche = légère
+        /// atténuation. L'alerte, le score et le pouvoir prêt restent
+        /// toujours à pleine opacité. Appelé chaque frame via RefreshHud.
+        /// </summary>
+        private void ApplyHudPriority()
+        {
+            float combo = _chaserCritical ? 0.30f : _chaserNear ? 0.65f : 1f;
+            float powerUp = _chaserCritical ? 0.45f : _chaserNear ? 0.80f : 1f;
+            float phrase = _chaserCritical ? 0.15f : _chaserNear ? 0.70f : 1f;
+            float banner = _bannerUrgent ? 1f
+                : _chaserCritical ? 0.30f : _chaserNear ? 0.80f : 1f;
+            float hudEvent = _chaserCritical ? 0.55f : _chaserNear ? 0.85f : 1f;
+            float k = 1f - Mathf.Exp(-8f * Time.unscaledDeltaTime);
+            if (_comboGroup != null) _comboGroup.alpha = Mathf.Lerp(_comboGroup.alpha, combo, k);
+            if (_powerUpGroup != null) _powerUpGroup.alpha = Mathf.Lerp(_powerUpGroup.alpha, powerUp, k);
+            if (_phraseGroup != null) _phraseGroup.alpha = Mathf.Lerp(_phraseGroup.alpha, phrase, k);
+            if (_bannerGroup != null) _bannerGroup.alpha = Mathf.Lerp(_bannerGroup.alpha, banner, k);
+            if (_eventGroup != null) _eventGroup.alpha = Mathf.Lerp(_eventGroup.alpha, hudEvent, k);
+        }
+
+        /// <summary>Affiche bannière/phrase en file quand l'alerte retombe.</summary>
+        private void FlushPendingHud()
+        {
+            if (_chaserCritical || _current != GameState.Playing) return;
+            if (_pendingBanner != null)
+            {
+                string message = _pendingBanner;
+                bool fresh = Time.unscaledTime <= _pendingBannerUntil;
+                _pendingBanner = null;
+                if (fresh) ShowBanner(message);
+            }
+            if (_pendingPhrase != null)
+            {
+                string phrase = _pendingPhrase;
+                bool fresh = Time.unscaledTime <= _pendingPhraseUntil;
+                _pendingPhrase = null;
+                if (fresh) ShowPhrase(phrase);
+            }
+        }
+
         private void RefreshHudChaser()
         {
             UiChaserState state = _current == GameState.Playing ? ResolveChaser() : null;
+            _chaserCritical = state != null
+                && (state.Alert == UiChaserAlert.Danger || state.Alert == UiChaserAlert.Caught);
+            _chaserNear = state != null && state.Alert == UiChaserAlert.Near;
+            ApplyHudPriority();
+            FlushPendingHud();
             if (_hudChaser != null) _hudChaser.gameObject.SetActive(state != null);
             if (_hudChaserVignette != null)
             {
@@ -2878,9 +3213,11 @@ namespace PereNoelDash
                 DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.97f),
                 DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.35f), 56, 5f);
 
-            Text title = UiFactory.LabelAt(card, "PauseTitle", Localization.T("pause_title"), 92,
-                DesignSystem.SoftWhite, 0.5f, 1f, 0f, -110f, 760f, 120f);
-            UiFactory.AddShadow(title, 0f, -6f, 0.5f);
+            Text title = UiFactory.LabelAt(card, "PauseTitle", Localization.T("pause_title"), 96,
+                DesignSystem.Hex(0xEAF7FF), 0.5f, 1f, 0f, -110f, 780f, 124f);
+            UiFactory.ApplyDisplay(title, new Color(0.45f, 0.80f, 1f, 1f),
+                DesignSystem.WithAlpha(DesignSystem.Hex(0x0B2A5E), 0.95f), 5f);
+            UiFactory.FitText(title, 52);
             UiFactory.LabelAt(card, "PauseGlyph", "❚❚", 64, DesignSystem.ElectricCyan,
                 0.5f, 1f, 0f, -208f, 300f, 76f);
             _pauseSummary = UiFactory.LabelAt(card, "PauseSummary", string.Empty, 42,
@@ -2933,17 +3270,19 @@ namespace PereNoelDash
             _goCaptureFrame.gameObject.SetActive(_goCaptureSprite != null);
             if (_goCaptureSprite != null) _goCaptureImage.sprite = _goCaptureSprite;
 
-            Text title = UiFactory.LabelAt(card, "GameOverTitle", Localization.T("game_over_title"), 70,
-                DesignSystem.SoftWhite, 0.5f, 1f, 0f, -228f, 860f, 84f);
+            Text title = UiFactory.LabelAt(card, "GameOverTitle", Localization.T("game_over_title"), 78,
+                DesignSystem.Hex(0xFFE9A8), 0.5f, 1f, 0f, -228f, 880f, 92f);
+            UiFactory.ApplyDisplay(title, new Color(1f, 0.58f, 0.20f, 1f),
+                DesignSystem.WithAlpha(DesignSystem.Hex(0x6E3800), 0.95f), 4.5f);
             UiFactory.FitText(title, 44);
-            UiFactory.AddShadow(title, 0f, -5f, 0.5f);
-            _goCause = UiFactory.LabelAt(card, "CrashCause", Localization.T("crash_default"), 38,
-                DesignSystem.MutedBlue, 0.5f, 1f, 0f, -318f, 820f, 64f, TextAnchor.UpperCenter, bold: false);
-            UiFactory.FitText(_goCause, 28);
+            _goCause = UiFactory.LabelAt(card, "CrashCause", Localization.T("crash_default"), 40,
+                DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.78f),
+                0.5f, 1f, 0f, -318f, 820f, 64f, TextAnchor.UpperCenter, bold: false);
+            UiFactory.FitTextMultiline(_goCause, 28);
             _goSignature = UiFactory.LabelAt(card, "HeroSignature", string.Empty, 38,
                 DesignSystem.PremiumGold, 0.5f, 1f, 0f, -388f, 840f, 48f);
             UiFactory.FitText(_goSignature, 26);
-            _goSignature.fontStyle = FontStyle.BoldAndItalic;
+            _goSignature.fontStyle = FontStyle.Italic;
             UiFactory.AddShadow(_goSignature, 0f, -3f, 0.45f);
 
             // Note de tournée : 3 étoiles qui popent en cascade (Refresh).
@@ -2969,11 +3308,11 @@ namespace PereNoelDash
 
             UiFactory.LabelAt(card, "ScoreLabel", Localization.T("score"), 36, DesignSystem.MutedBlue,
                 0.5f, 1f, 0f, -622f, 500f, 48f);
-            _goScore = UiFactory.LabelAt(card, "ScoreValue", "0", 118, DesignSystem.PremiumGold,
-                0.5f, 1f, 0f, -674f, 800f, 128f);
+            _goScore = UiFactory.LabelAt(card, "ScoreValue", "0", 126, DesignSystem.Hex(0xFFE9A8),
+                0.5f, 1f, 0f, -674f, 820f, 134f);
+            UiFactory.ApplyDisplay(_goScore, new Color(1f, 0.60f, 0.14f, 1f),
+                DesignSystem.WithAlpha(DesignSystem.Hex(0x6E3800), 0.95f), 5f);
             UiFactory.FitText(_goScore, 64);
-            UiFactory.AddOutline(_goScore, DesignSystem.WithAlpha(DesignSystem.Hex(0x8A4B00), 0.9f), 3f);
-            UiFactory.AddShadow(_goScore, 0f, -7f, 0.55f);
             _goScoreCountUp = _goScore.gameObject.AddComponent<UiCountUp>();
             _goScoreCountUp.Label = _goScore;
             _goScoreCountUp.Formatter = FormatNumber;
@@ -2993,14 +3332,19 @@ namespace PereNoelDash
                 Localization.T("continue_stars", ContinueCostValue),
                 DesignSystem.SuccessGreen, DesignSystem.MidnightNavy,
                 0.5f, 0f, 0f, 412f, 760f, 148f, 58, ContinueWithStars, radius: 74);
-            UiFactory.LabelAt(screen, "ContinueHint", Localization.T("continue_hint"), 36, DesignSystem.MutedBlue,
+            Text continueHint = UiFactory.LabelAt(screen, "ContinueHint", Localization.T("continue_hint"),
+                36, DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.88f),
                 0.5f, 0f, 0f, 282f, 900f, 52f);
+            UiFactory.FitText(continueHint, 26);
+            UiFactory.AddShadow(continueHint, 0f, -3f, 0.55f);
 
             UiFactory.ButtonAt(screen, "ReplayButton", "↻  " + Localization.T("replay"),
                 DesignSystem.CoralRed, DesignSystem.SoftWhite,
                 0.5f, 0f, -248f, 168f, 452f, 156f, 58, StartRun, radius: 78);
+            // Fond opaque : le cyan à 22 % laissait transparaître les
+            // panneaux du monde (« SAUTE ») et rendait ACCUEIL illisible.
             UiFactory.ButtonAt(screen, "GameOverHomeButton", "⌂  " + Localization.T("home"),
-                DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.22f), DesignSystem.ElectricCyan,
+                DesignSystem.Hex(0x1D3A66), DesignSystem.ElectricCyan,
                 0.5f, 0f, 248f, 168f, 452f, 156f, 58, QuitToHome, radius: 78);
         }
 
@@ -3008,8 +3352,9 @@ namespace PereNoelDash
         {
             RectTransform host = UiFactory.Rect(card, "Stat_" + label, 0.5f, 1f, posX, -892f, 216f, 156f);
             UiFactory.Panel(host, "Bg", DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.55f), 36);
-            Text value = UiFactory.LabelAt(host, "Value", "0", 50, DesignSystem.SoftWhite,
+            Text value = UiFactory.LabelAt(host, "Value", "0", 54, DesignSystem.SoftWhite,
                 0.5f, 1f, 0f, -44f, 210f, 66f);
+            UiFactory.ApplyButtonFont(value);
             UiFactory.FitText(value, 30);
             UiFactory.AddShadow(value, 0f, -3f, 0.45f);
             Text statLabel = UiFactory.LabelAt(host, "Label", label, 29, DesignSystem.MutedBlue,
@@ -3077,12 +3422,13 @@ namespace PereNoelDash
             {
                 ClearChildren(_goAvatarHost);
                 SkinDef equippedSkin = EquippedSkinForKey(heroInfo.Id);
-                RectTransform avatar = UiFactory.HeroAvatarColors(_goAvatarHost, "GameOverHero",
+                RectTransform avatar = UiFactory.HeroPortrait(_goAvatarHost, "GameOverHero", heroInfo.Id,
                     equippedSkin != null ? equippedSkin.Primary : heroInfo.PrimaryColor,
                     equippedSkin != null ? equippedSkin.Secondary : heroInfo.SecondaryColor,
                     equippedSkin != null ? equippedSkin.Accent : heroInfo.AccentColor,
                     0.5f, 0.5f, 0f, 0f, 190f,
-                    santaBeard: heroInfo.Id == UiIntegration.SantaId);
+                    santaBeard: heroInfo.Id == UiIntegration.SantaId,
+                    skinIndex: equippedSkin != null ? equippedSkin.Index : 0);
                 avatar.localRotation = Quaternion.Euler(0f, 0f, -8f);
             }
             // Note 1-3 étoiles selon la proximité du record (pop en cascade
@@ -3138,11 +3484,13 @@ namespace PereNoelDash
             if (_goMissionsHost != null)
             {
                 ClearChildren(_goMissionsHost);
+                // Largeur bornée à gauche des boutons RÉCUPÉRER (x >= 550) :
+                // à 820, l'en-tête passait sous la première pastille.
                 Text header = UiFactory.LabelAt(_goMissionsHost, "Header",
                     "★  " + Localization.T("rewards_title") + " · " + Localization.T("daily_missions"),
                     40, DesignSystem.PremiumGold,
-                    0f, 1f, 20f, -24f, 820f, 50f, TextAnchor.MiddleLeft);
-                UiFactory.FitText(header, 28);
+                    0f, 1f, 20f, -18f, 520f, 50f, TextAnchor.MiddleLeft);
+                UiFactory.FitText(header, 26);
                 UiFactory.AddShadow(header, 0f, -3f, 0.45f);
                 List<MissionView> daily = MissionViews(daily: true, max: 3);
                 for (int i = 0; i < daily.Count; i++)
@@ -3154,15 +3502,19 @@ namespace PereNoelDash
                     Text missionLabel = UiFactory.LabelAt(_goMissionsHost, "MissionLabel" + i,
                         (done ? "✓ " : "· ") + mission.Title,
                         36, done ? DesignSystem.SuccessGreen : DesignSystem.SoftWhite,
-                        0f, 1f, 20f, y, 520f, 44f, TextAnchor.MiddleLeft);
+                        0f, 1f, 20f, y, 500f, 44f, TextAnchor.MiddleLeft);
                     UiFactory.FitText(missionLabel, 26);
                     if (done && !mission.Claimed)
                     {
                         MissionView captured = mission;
+                        // y - 22 : ButtonAt est centré sur posY alors que le
+                        // libellé mission (pivot haut) est centré à y - 22 ;
+                        // sans ce décalage la pastille flottait au-dessus de
+                        // sa ligne, sur l'en-tête (capture gameover 1.2.0).
                         UiFactory.ButtonAt(_goMissionsHost, "ClaimMission" + i,
                             Localization.T("claim", mission.Reward),
                             DesignSystem.PremiumGold, DesignSystem.MidnightNavy,
-                            1f, 1f, -150f, y, 280f, 52f, 30,
+                            1f, 1f, -155f, y - 22f, 300f, 52f, 30,
                             () => { ClaimMission(captured); RefreshGameOver(); }, radius: 24);
                     }
                     else
@@ -3187,8 +3539,8 @@ namespace PereNoelDash
             UiFactory.Dim(screen, 0.35f);
             _countdownText = UiFactory.LabelAt(screen, "CountdownNumber", "3", 420, DesignSystem.SoftWhite,
                 0.5f, 0.5f, 0f, 120f, 900f, 520f);
-            UiFactory.AddOutline(_countdownText, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.9f), 6f);
-            UiFactory.AddShadow(_countdownText, 0f, -14f, 0.6f);
+            UiFactory.ApplyDisplay(_countdownText, new Color(0.72f, 0.88f, 1f, 1f),
+                DesignSystem.WithAlpha(DesignSystem.Hex(0x0B2A5E), 0.95f), 9f);
         }
 
         private IEnumerator CountdownRoutine(Action onDone)
@@ -3224,30 +3576,35 @@ namespace PereNoelDash
         {
             // Bulle de phrase du héros : au-dessus de l'indicateur de
             // poursuite (99..217), à gauche du bouton pouvoir (x>=786).
-            _phraseBubble = UiFactory.Rect(_safeRoot, "PhraseBubble", 0f, 0f, 360f, 452f, 600f, 104f);
+            // Bulle tutoriel compacte dans le coin gauche : elle ne couvre
+            // ni le héros ni la voie centrale (retour Mustapha).
+            _phraseBubble = UiFactory.Rect(_safeRoot, "PhraseBubble", 0f, 0f, 196f, 452f, 360f, 92f);
             UiFactory.OutlinePanel(_phraseBubble, "BubbleBg",
-                DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.96f),
-                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.25f), 44, 4f);
-            _phraseText = UiFactory.Label(_phraseBubble, "PhraseText", string.Empty, 42, DesignSystem.MidnightNavy);
-            UiFactory.FitText(_phraseText, 28);
-            _phraseText.rectTransform.offsetMin = new Vector2(36f, 16f);
-            _phraseText.rectTransform.offsetMax = new Vector2(-36f, -16f);
+                DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.92f),
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.25f), 40, 4f);
+            _phraseText = UiFactory.Label(_phraseBubble, "PhraseText", string.Empty, 38, DesignSystem.MidnightNavy);
+            UiFactory.FitTextMultiline(_phraseText, 26);
+            _phraseText.rectTransform.offsetMin = new Vector2(28f, 12f);
+            _phraseText.rectTransform.offsetMax = new Vector2(-28f, -12f);
+            _phraseGroup = PriorityGroup(_phraseBubble);
             _phraseBubble.gameObject.SetActive(false);
 
             // Bannière centrale (zone / vitesse) : sous la barre de bonus
             // (bas à -444), jamais par-dessus combo/bonus.
-            _banner = UiFactory.Rect(_safeRoot, "Banner", 0.5f, 1f, 0f, -556f, 880f, 118f);
+            _banner = UiFactory.Rect(_safeRoot, "Banner", 0.5f, 1f, 0f, -672f, 840f, 112f);
             UiFactory.Panel(_banner, "BannerBg", DesignSystem.WithAlpha(DesignSystem.CoralRed, 0.94f), 59);
-            _bannerText = UiFactory.Label(_banner, "BannerText", string.Empty, 52, DesignSystem.SoftWhite);
+            _bannerText = UiFactory.Label(_banner, "BannerText", string.Empty, 56, DesignSystem.SoftWhite);
+            UiFactory.ApplyButtonFont(_bannerText);
             _bannerText.rectTransform.offsetMin = new Vector2(36f, 8f);
             _bannerText.rectTransform.offsetMax = new Vector2(-36f, -8f);
             UiFactory.FitText(_bannerText, 32);
             UiFactory.AddShadow(_bannerText, 0f, -4f, 0.45f);
+            _bannerGroup = PriorityGroup(_banner);
             _banner.gameObject.SetActive(false);
 
             // Bannière événement aléatoire (même emplacement, prioritaire) :
             // icône + titre + sous-titre + jauge de durée restante.
-            _eventBanner = UiFactory.Rect(_safeRoot, "HudEventBanner", 0.5f, 1f, 0f, -556f, 920f, 144f);
+            _eventBanner = UiFactory.Rect(_safeRoot, "HudEventBanner", 0.5f, 1f, 0f, -672f, 880f, 140f);
             _eventBannerOutline = UiFactory.OutlinePanel(_eventBanner, "EventBg",
                 DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.94f),
                 DesignSystem.ElectricCyan, 48, 5f);
@@ -3272,6 +3629,7 @@ namespace PereNoelDash
             eventEntrance.FromScale = 0.86f;
             eventEntrance.Rise = -42f;
             eventEntrance.Duration = 0.32f;
+            _eventGroup = PriorityGroup(_eventBanner);
             _eventBanner.gameObject.SetActive(false);
 
             // Toast (confirmations) : bande basse libre, repositionné par écran.
@@ -3298,6 +3656,7 @@ namespace PereNoelDash
             yield return StartCoroutine(UiFactory.PopIn(_banner, 0.3f, 0.75f));
             yield return new WaitForSecondsRealtime(1.7f);
             if (_banner != null) _banner.gameObject.SetActive(false);
+            _bannerUrgent = false;
             _bannerRoutine = null;
         }
 

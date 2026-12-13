@@ -180,6 +180,19 @@ namespace PereNoelDash
     public static class UiIntegration
     {
         public static ICharacterRosterProvider Characters;
+
+        /// <summary>
+        /// TODO-INTEGRATION (équipe personnages) : portrait fidèle par
+        /// héros. Brancher ici une fonction heroId ("niko", "zia",
+        /// "kai", "amira", "santa") -> Sprite du portrait (rendu 3D ou
+        /// icône), p. ex. UiIntegration.HeroPortraitProvider = id => ...;
+        /// À défaut, l'UI cherche Resources/Portraits/hero_&lt;id&gt;
+        /// (Sprite ou Texture2D), puis retombe sur l'avatar dessiné en
+        /// code recoloré — que Mustapha a rejeté (Père Noël recoloré
+        /// pour tous) : ce repli ne doit servir qu'en attendant les
+        /// portraits. Résolution unique : UiFactory.HeroPortrait.
+        /// </summary>
+        public static System.Func<string, Sprite> HeroPortraitProvider;
         public static IPowerUpHudProvider PowerUps;
         public static IChaserHudProvider Chaser;
 

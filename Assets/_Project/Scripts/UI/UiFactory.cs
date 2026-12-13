@@ -2,7 +2,15 @@
 // Père Noël Dash — UiFactory.cs  (expert UX/UI)
 // Fabrique d'éléments uGUI 100 % code, aucun package externe, aucun asset requis
 // (les sprites arrondis / cercles / dégradés sont générés par Texture2D et mis
-// en cache). Police : Resources.Load<Font>("Fonts/Baloo2"), repli Arial intégré.
+// en cache). Typographie premium V3.0 (toutes OFL, docs/LICENSES.md) :
+//   Titan One        = display gonflé (titres d'écran, nom héros, gros chiffres)
+//   Lilita One       = boutons / badges / CTA (condensé, lisible en majuscules)
+//   Baloo 2 ExtraBold= UI, HUD, chiffres score/monnaie (instance statique 800)
+//   Baloo 2 SemiBold = texte courant / descriptions (instance statique 600)
+// L'ancien Baloo2.ttf variable (défaut Regular + gras synthétisé, rendu
+// générique) n'est plus utilisé par l'UI ; il reste pour les textes 3D
+// des autres équipes. Symboles absents des display (★ ▶ ✓) : repli
+// fallbackFontReferences -> Baloo2-ExtraBold dans les .meta des polices.
 // Design system : voir DesignSystem dans GameContracts.cs
 //   MidnightNavy #101A38 · DeepBlue #192B54 · ElectricCyan #43C8FF
 //   PremiumGold #FFC247 · CoralRed #FF4655 · SuccessGreen #37D995
@@ -547,6 +555,192 @@ namespace PereNoelDash
         }
     }
 
+    /// <summary>
+    /// Dégradé vertical sur les glyphes (façon logo jeu mobile) :
+    /// multiplie la couleur des sommets par un facteur haut->bas.
+    /// Le haut reste la couleur du label, le bas est teinté ; les
+    /// copies contour/ombre (sombres) restent sombres car multipliées.
+    /// À ajouter APRÈS contour/ombres (ordre des BaseMeshEffect).
+    /// </summary>
+    public class UiGradientText : BaseMeshEffect
+    {
+        public Color BottomTint = new Color(0.62f, 0.82f, 1f, 1f);
+
+        public override void ModifyMesh(VertexHelper vh)
+        {
+            if (!IsActive() || vh.currentVertCount == 0) return;
+            float minY = float.MaxValue, maxY = float.MinValue;
+            var verts = new List<UIVertex>();
+            vh.GetUIVertexStream(verts);
+            for (int i = 0; i < verts.Count; i++)
+            {
+                minY = Mathf.Min(minY, verts[i].position.y);
+                maxY = Mathf.Max(maxY, verts[i].position.y);
+            }
+            float range = Mathf.Max(1f, maxY - minY);
+            for (int i = 0; i < verts.Count; i++)
+            {
+                UIVertex v = verts[i];
+                float t = (v.position.y - minY) / range; // 0 bas, 1 haut
+                Color factor = Color.Lerp(BottomTint, Color.white, Mathf.Pow(t, 0.8f));
+                Color c = v.color;
+                v.color = new Color(c.r * factor.r, c.g * factor.g, c.b * factor.b, c.a);
+                verts[i] = v;
+            }
+            vh.Clear();
+            vh.AddUIVertexTriangleStream(verts);
+        }
+    }
+
+    /// <summary>Rotation lente continue (rayons de soleil derrière le héros/logo).</summary>
+    public class UiSlowSpin : MonoBehaviour
+    {
+        public float DegreesPerSecond = 6f;
+        private void Update()
+        {
+            transform.localRotation = Quaternion.Euler(0f, 0f,
+                transform.localEulerAngles.z + DegreesPerSecond * Time.unscaledDeltaTime);
+        }
+    }
+
+    /// <summary>
+    /// Étincelles dorées/cyan qui montent et scintillent (ambiance
+    /// trailer sur accueil/sélection). Non interactif, coût faible.
+    /// </summary>
+    public class UiSparkles : MonoBehaviour
+    {
+        public int Count = 26;
+        private readonly List<RectTransform> _items = new List<RectTransform>();
+        private readonly List<Image> _images = new List<Image>();
+        private readonly List<float> _speeds = new List<float>();
+        private readonly List<float> _phases = new List<float>();
+        private RectTransform _rect;
+        private bool _built;
+
+        private void Awake() { _rect = GetComponent<RectTransform>(); }
+
+        private void OnEnable()
+        {
+            if (_built) return;
+            _built = true;
+            Color[] palette =
+            {
+                new Color(1f, 0.82f, 0.35f), new Color(1f, 1f, 1f),
+                new Color(0.45f, 0.88f, 1f), new Color(1f, 0.62f, 0.85f),
+            };
+            for (int i = 0; i < Count; i++)
+            {
+                float size = UnityEngine.Random.Range(16f, 44f);
+                var go = new GameObject("Sparkle", typeof(RectTransform));
+                go.transform.SetParent(transform, false);
+                var rt = go.GetComponent<RectTransform>();
+                rt.anchorMin = rt.anchorMax = new Vector2(0f, 0f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(size, size);
+                rt.anchoredPosition = new Vector2(
+                    UnityEngine.Random.Range(20f, 1060f),
+                    UnityEngine.Random.Range(0f, 2100f));
+                var image = go.AddComponent<Image>();
+                image.sprite = UiFactory.SparkleSprite();
+                Color c = palette[i % palette.Length];
+                c.a = 0.8f;
+                image.color = c;
+                image.raycastTarget = false;
+                _items.Add(rt);
+                _images.Add(image);
+                _speeds.Add(UnityEngine.Random.Range(28f, 75f));
+                _phases.Add(UnityEngine.Random.Range(0f, 6.28f));
+            }
+        }
+
+        private void Update()
+        {
+            float height = _rect != null && _rect.rect.height > 10f ? _rect.rect.height : 1920f;
+            float width = _rect != null && _rect.rect.width > 10f ? _rect.rect.width : 1080f;
+            float dt = Time.unscaledDeltaTime;
+            for (int i = 0; i < _items.Count; i++)
+            {
+                if (_items[i] == null) continue;
+                Vector2 pos = _items[i].anchoredPosition;
+                pos.y += _speeds[i] * dt;
+                pos.x += Mathf.Sin(Time.unscaledTime * 0.9f + _phases[i]) * 18f * dt;
+                if (pos.y > height + 40f)
+                {
+                    pos.y = -40f;
+                    pos.x = UnityEngine.Random.Range(20f, width - 20f);
+                }
+                _items[i].anchoredPosition = pos;
+                float twinkle = 0.35f + 0.65f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 2.1f + _phases[i]));
+                Color c = _images[i].color;
+                c.a = 0.85f * twinkle;
+                _images[i].color = c;
+                float scale = 0.75f + 0.45f * twinkle;
+                _items[i].localScale = new Vector3(scale, scale, 1f);
+                _items[i].localRotation = Quaternion.Euler(0f, 0f,
+                    Mathf.Sin(Time.unscaledTime * 0.7f + _phases[i]) * 24f);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Auto-fit mesuré d'un libellé une ligne : réduit la police
+    /// jusqu'à ce que la largeur réelle des glyphes tienne dans la
+    /// boîte. Remplace resizeTextForBestFit, inopérant ici : avec
+    /// horizontalOverflow=Overflow il ignore la largeur (libellé qui
+    /// déborde du bouton), avec Wrap il accepte un repli 2 lignes
+    /// qui déborde sur l'élément voisin (bugs Redmi). Refit si le
+    /// texte ou la largeur changent (soldes, score, sélection…).
+    /// </summary>
+    public class UiAutoFit : MonoBehaviour
+    {
+        public int MinSize = 18;
+        public int MaxSize = 40;
+        private Text _label;
+        private string _lastText;
+        private float _lastWidth = -1f;
+
+        private void Awake() { _label = GetComponent<Text>(); }
+
+        private void OnEnable() { Fit(); }
+        private void LateUpdate() { Fit(); }
+
+        public void Fit()
+        {
+            if (_label == null) _label = GetComponent<Text>();
+            if (_label == null || _label.font == null) return;
+            float width = _label.rectTransform.rect.width;
+            if (width < 10f) return;
+            if (_label.text == _lastText && Mathf.Abs(width - _lastWidth) < 1f) return;
+            _lastText = _label.text;
+            _lastWidth = width;
+            float textWidth = Measure(_label.text, MaxSize, _label.fontStyle);
+            if (textWidth <= width || textWidth <= 0f)
+            {
+                _label.fontSize = MaxSize;
+                return;
+            }
+            int size = Mathf.FloorToInt(MaxSize * width / textWidth);
+            _label.fontSize = Mathf.Clamp(size, MinSize, MaxSize);
+        }
+
+        private float Measure(string text, int size, FontStyle style)
+        {
+            if (string.IsNullOrEmpty(text)) return 0f;
+            Font font = _label.font;
+            font.RequestCharactersInTexture(text, size, style);
+            float total = 0f;
+            foreach (char c in text)
+            {
+                CharacterInfo info;
+                if (font.GetCharacterInfo(c, out info, size, style))
+                    total += info.advance;
+                else
+                    total += size * 0.5f;
+            }
+            return total;
+        }
+    }
+
     // =========================================================================
     // Fabrique
     // =========================================================================
@@ -556,27 +750,42 @@ namespace PereNoelDash
         // Police
         // ------------------------------------------------------------------
         private static Font _font;
-        private static bool _fontSearched;
+        private static Font _fontBody;
+        private static Font _fontDisplay;
+        private static Font _fontButton;
+        private static bool _fontsSearched;
 
-        public static Font Font
+        private static void EnsureFonts()
         {
-            get
+            if (_fontsSearched) return;
+            _fontsSearched = true;
+            _font = Resources.Load<Font>("Fonts/Baloo2-ExtraBold");
+            _fontBody = Resources.Load<Font>("Fonts/Baloo2-SemiBold");
+            _fontDisplay = Resources.Load<Font>("Fonts/TitanOne");
+            _fontButton = Resources.Load<Font>("Fonts/LilitaOne");
+            if (_font == null) _font = Resources.Load<Font>("Fonts/Baloo2");
+            if (_font == null)
             {
-                if (_fontSearched) return _font;
-                _fontSearched = true;
-                _font = Resources.Load<Font>("Fonts/Baloo2");
+                // Repli : police intégrée (nom selon version d'Unity).
+                try { _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); } catch { _font = null; }
                 if (_font == null)
                 {
-                    // Repli : police intégrée (nom selon version d'Unity).
-                    try { _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); } catch { _font = null; }
-                    if (_font == null)
-                    {
-                        try { _font = Resources.GetBuiltinResource<Font>("Arial.ttf"); } catch { _font = null; }
-                    }
+                    try { _font = Resources.GetBuiltinResource<Font>("Arial.ttf"); } catch { _font = null; }
                 }
-                return _font;
             }
+            if (_fontBody == null) _fontBody = _font;
+            if (_fontDisplay == null) _fontDisplay = _font;
+            if (_fontButton == null) _fontButton = _font;
         }
+
+        /// <summary>Baloo 2 ExtraBold : UI, HUD, chiffres (défaut des labels gras).</summary>
+        public static Font Font { get { EnsureFonts(); return _font; } }
+        /// <summary>Baloo 2 SemiBold : texte courant, descriptions.</summary>
+        public static Font FontBody { get { EnsureFonts(); return _fontBody; } }
+        /// <summary>Titan One : display gonflé des titres et gros chiffres.</summary>
+        public static Font FontDisplay { get { EnsureFonts(); return _fontDisplay; } }
+        /// <summary>Lilita One : boutons, badges, CTA.</summary>
+        public static Font FontButton { get { EnsureFonts(); return _fontButton; } }
 
         // ------------------------------------------------------------------
         // Easings
@@ -720,6 +929,139 @@ namespace PereNoelDash
             return sprite;
         }
 
+        /// <summary>Halo radial doux blanc (lumière golden hour, aura héros, glow logo).</summary>
+        public static Sprite RadialGlowSprite()
+        {
+            const string key = "radial_glow";
+            Sprite cached;
+            if (SpriteCache.TryGetValue(key, out cached)) return cached;
+            const int size = 256;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            var pixels = new Color32[size * size];
+            float center = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float d = Mathf.Sqrt((x + 0.5f - center) * (x + 0.5f - center)
+                                   + (y + 0.5f - center) * (y + 0.5f - center)) / center;
+                float alpha = Mathf.Pow(Mathf.Clamp01(1f - d), 2.1f);
+                pixels[y * size + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply();
+            Sprite sprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            sprite.hideFlags = HideFlags.HideAndDontSave;
+            SpriteCache[key] = sprite;
+            return sprite;
+        }
+
+        /// <summary>Rayons de soleil alternés translucides (burst derrière héros/logo).</summary>
+        public static Sprite SunburstSprite()
+        {
+            const string key = "sunburst";
+            Sprite cached;
+            if (SpriteCache.TryGetValue(key, out cached)) return cached;
+            const int size = 512;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            var pixels = new Color32[size * size];
+            float center = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x + 0.5f - center;
+                float dy = y + 0.5f - center;
+                float d = Mathf.Sqrt(dx * dx + dy * dy) / center;
+                float angle = Mathf.Atan2(dy, dx);
+                float ray = 0.5f + 0.5f * Mathf.Sin(angle * 14f);
+                ray = Mathf.Pow(ray, 1.6f);
+                float alpha = ray * Mathf.Pow(Mathf.Clamp01(1f - d), 1.35f)
+                            * Mathf.Clamp01(d * 6f);
+                pixels[y * size + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply();
+            Sprite sprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            sprite.hideFlags = HideFlags.HideAndDontSave;
+            SpriteCache[key] = sprite;
+            return sprite;
+        }
+
+        /// <summary>Étoile à 4 branches (étincelles d'ambiance).</summary>
+        public static Sprite SparkleSprite()
+        {
+            const string key = "sparkle";
+            Sprite cached;
+            if (SpriteCache.TryGetValue(key, out cached)) return cached;
+            const int size = 128;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            var pixels = new Color32[size * size];
+            float center = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = Mathf.Abs(x + 0.5f - center) / center;
+                float dy = Mathf.Abs(y + 0.5f - center) / center;
+                // Croix effilée : finesse croissante vers les pointes.
+                float vertical = Mathf.Clamp01(1f - dx * (3.2f + dy * 9f)) * Mathf.Clamp01(1f - dy);
+                float horizontal = Mathf.Clamp01(1f - dy * (3.2f + dx * 9f)) * Mathf.Clamp01(1f - dx);
+                float core = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy) * 3.4f);
+                float alpha = Mathf.Clamp01(Mathf.Max(vertical, horizontal) + core);
+                pixels[y * size + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply();
+            Sprite sprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            sprite.hideFlags = HideFlags.HideAndDontSave;
+            SpriteCache[key] = sprite;
+            return sprite;
+        }
+
+        /// <summary>Vignette cinéma : centre transparent, bords assombris.</summary>
+        public static Sprite VignetteSprite()
+        {
+            const string key = "vignette";
+            Sprite cached;
+            if (SpriteCache.TryGetValue(key, out cached)) return cached;
+            const int w = 256, h = 448;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            var pixels = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float dx = (x + 0.5f) / w * 2f - 1f;
+                float dy = (y + 0.5f) / h * 2f - 1f;
+                float d = Mathf.Sqrt(dx * dx * 0.82f + dy * dy);
+                float alpha = Mathf.Pow(Mathf.Clamp01((d - 0.62f) / 0.62f), 1.7f);
+                pixels[y * w + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply();
+            Sprite sprite = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+            sprite.hideFlags = HideFlags.HideAndDontSave;
+            SpriteCache[key] = sprite;
+            return sprite;
+        }
+
         // ------------------------------------------------------------------
         // RectTransform helpers
         // ------------------------------------------------------------------
@@ -851,13 +1193,21 @@ namespace PereNoelDash
         private static Text LabelOn(RectTransform rt, string text, int fontSize, Color color, TextAnchor alignment, bool bold)
         {
             var label = rt.gameObject.AddComponent<Text>();
-            label.font = Font;
+            // Graisse réelle par fichier (ExtraBold/SemiBold) : aucun gras
+            // synthétisé, qui écrasait les glyphes de l'ancienne variable.
+            label.font = bold ? Font : FontBody;
             label.text = text ?? string.Empty;
             label.fontSize = fontSize;
-            label.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+            label.fontStyle = FontStyle.Normal;
             label.color = color;
             label.alignment = alignment;
             label.horizontalOverflow = HorizontalWrapMode.Wrap;
+            // Overflow vertical par défaut : avec Truncate, Unity masque
+            // ENTIÈREMENT une ligne dont la hauteur de police (Baloo,
+            // ~1,4x la taille) dépasse la boîte — glyphes et libellés
+            // courts disparaissaient (captures responsive 1080x2400).
+            // La protection anti-chevauchement vient de FitText (une
+            // ligne, auto-fit) et FitTextMultiline (hauteur réservée).
             label.verticalOverflow = VerticalWrapMode.Overflow;
             label.lineSpacing = 1.05f;
             label.raycastTarget = false;
@@ -865,13 +1215,45 @@ namespace PereNoelDash
         }
 
         /// <summary>
-        /// Réduit automatiquement la police si le texte dépasse sa boîte
-        /// (noms de héros/pouvoirs longs, traductions) au lieu de déborder
-        /// sur les éléments voisins. maxSize = taille de conception.
+        /// Texte UNE ligne garanti : pas de wrap (Overflow horizontal),
+        /// l'auto-fit réduit la police jusqu'à tenir dans la largeur de
+        /// la boîte, et le vertical est tronqué à la boîte réservée.
+        /// C'est le réglage par défaut des titres, noms, boutons, badges
+        /// et compteurs : avec Wrap, Unity considérait un texte replié
+        /// sur 2 lignes comme « tenant » dans la boîte et ne réduisait
+        /// pas la police — les glyphes débordaient alors sur la ligne
+        /// suivante (retour appareil Redmi, boutique/missions).
+        /// maxSize = taille de conception ; minSize doit rester assez
+        /// bas pour que le libellé le plus long tienne en une ligne.
         /// </summary>
         public static Text FitText(Text label, int minSize)
         {
             if (label == null) return label;
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            // Overflow vertical : une seule ligne centrée dans sa zone
+            // réservée ; Truncate la masquerait si la hauteur de police
+            // dépasse la boîte (voir LabelOn).
+            label.verticalOverflow = VerticalWrapMode.Overflow;
+            label.resizeTextForBestFit = false;
+            UiAutoFit fit = label.gameObject.GetComponent<UiAutoFit>();
+            if (fit == null) fit = label.gameObject.AddComponent<UiAutoFit>();
+            fit.MinSize = Mathf.Max(12, minSize);
+            fit.MaxSize = label.fontSize;
+            fit.Fit();
+            return label;
+        }
+
+        /// <summary>
+        /// Texte multi-lignes borné (descriptions, causes, phrases) :
+        /// wrap autorisé DANS la hauteur réservée par l'appelant,
+        /// auto-fit, et troncature verticale — jamais de débordement
+        /// sur l'élément suivant, quelle que soit la longueur.
+        /// </summary>
+        public static Text FitTextMultiline(Text label, int minSize)
+        {
+            if (label == null) return label;
+            label.horizontalOverflow = HorizontalWrapMode.Wrap;
+            label.verticalOverflow = VerticalWrapMode.Truncate;
             label.resizeTextForBestFit = true;
             label.resizeTextMinSize = Mathf.Max(12, minSize);
             label.resizeTextMaxSize = label.fontSize;
@@ -892,6 +1274,51 @@ namespace PereNoelDash
             outline.effectColor = color;
             outline.effectDistance = new Vector2(distance, -distance);
             outline.useGraphicAlpha = true;
+        }
+
+        /// <summary>
+        /// Traitement display premium d'un titre : police Titan One,
+        /// dégradé vertical (haut = couleur du label, bas teinté),
+        /// contour épais façon logo (diagonales + cardinales) et ombre
+        /// portée décalée. bottomTint multiplie la couleur de base.
+        /// L'auto-fit éventuel reste à appliquer par l'appelant.
+        /// </summary>
+        public static Text ApplyDisplay(Text label, Color bottomTint, Color outlineColor,
+            float outlineThickness = 4.5f)
+        {
+            if (label == null) return label;
+            label.font = FontDisplay;
+            label.fontStyle = FontStyle.Normal;
+            // Ombre portée profonde (sous le contour).
+            var drop = label.gameObject.AddComponent<Shadow>();
+            drop.effectColor = new Color(0.02f, 0.04f, 0.12f, 0.55f);
+            drop.effectDistance = new Vector2(0f, -outlineThickness * 1.9f);
+            drop.useGraphicAlpha = true;
+            // Contour épais : diagonales (Outline) + cardinales (Shadow).
+            AddOutline(label, outlineColor, outlineThickness);
+            float d = outlineThickness;
+            foreach (Vector2 offset in new[]
+                     { new Vector2(d, 0f), new Vector2(-d, 0f), new Vector2(0f, d), new Vector2(0f, -d) })
+            {
+                var edge = label.gameObject.AddComponent<Shadow>();
+                edge.effectColor = outlineColor;
+                edge.effectDistance = offset;
+                edge.useGraphicAlpha = true;
+            }
+            // Dégradé en dernier : il teinte aussi les copies sombres,
+            // qui restent sombres (multiplication).
+            var gradient = label.gameObject.AddComponent<UiGradientText>();
+            gradient.BottomTint = bottomTint;
+            return label;
+        }
+
+        /// <summary>Police boutons/badges (Lilita One) sur un label existant.</summary>
+        public static Text ApplyButtonFont(Text label)
+        {
+            if (label == null) return label;
+            label.font = FontButton;
+            label.fontStyle = FontStyle.Normal;
+            return label;
         }
 
         // ------------------------------------------------------------------
@@ -923,19 +1350,44 @@ namespace PereNoelDash
             Image bg = PanelOn(rt, background, radius);
             bg.raycastTarget = true;
 
+            // Profondeur bonbon : ombre interne en bas (panel arrondi
+            // inset, sans Mask — le graphique de masque blanchissait
+            // les boutons sur le player Linux).
+            RectTransform shadeRt = Stretch(rt, "BottomShade");
+            shadeRt.anchorMin = new Vector2(0f, 0f);
+            shadeRt.anchorMax = new Vector2(1f, 0.42f);
+            shadeRt.offsetMin = new Vector2(8f, 6f);
+            shadeRt.offsetMax = new Vector2(-8f, 0f);
+            Image shade = PanelOn(shadeRt, new Color(0f, 0f, 0f, 0.16f),
+                Mathf.Max(12, radius - 8));
+            shade.raycastTarget = false;
+
+            // Liseré supérieur clair (bord « verre ») : fine bande en haut,
+            // pas d'OutlinePanel à remplissage transparent (le panneau
+            // extérieur blanc transparaissait sur toute la surface et
+            // délavait les boutons en crème/rose/mint).
+            RectTransform borderRt = Stretch(rt, "TopEdge");
+            borderRt.anchorMin = new Vector2(0f, 0.92f);
+            borderRt.anchorMax = Vector2.one;
+            borderRt.offsetMin = new Vector2(radius * 0.7f, 0f);
+            borderRt.offsetMax = new Vector2(-radius * 0.7f, -5f);
+            Image topEdge = PanelOn(borderRt, new Color(1f, 1f, 1f, 0.45f), 4);
+            topEdge.raycastTarget = false;
+
             // Reflet supérieur.
             RectTransform glossRt = Stretch(rt, "Gloss");
-            glossRt.anchorMin = new Vector2(0f, 0.55f);
+            glossRt.anchorMin = new Vector2(0f, 0.58f);
             glossRt.anchorMax = Vector2.one;
-            glossRt.offsetMin = new Vector2(10f, 0f);
-            glossRt.offsetMax = new Vector2(-10f, -8f);
-            Image gloss = PanelOn(glossRt, new Color(1f, 1f, 1f, 0.16f), Mathf.Max(12, radius - 10));
+            glossRt.offsetMin = new Vector2(14f, 0f);
+            glossRt.offsetMax = new Vector2(-14f, -9f);
+            Image gloss = PanelOn(glossRt, new Color(1f, 1f, 1f, 0.20f), Mathf.Max(12, radius - 12));
             gloss.raycastTarget = false;
 
             Text text = Label(rt, "Label", label, fontSize, labelColor);
+            ApplyButtonFont(text);
             text.rectTransform.offsetMin = new Vector2(16f, 4f);
             text.rectTransform.offsetMax = new Vector2(-16f, -2f);
-            FitText(text, Mathf.RoundToInt(fontSize * 0.58f));
+            FitText(text, Mathf.Max(18, Mathf.RoundToInt(fontSize * 0.46f)));
             AddShadow(text, 0f, -3f, 0.35f);
 
             var button = rt.gameObject.AddComponent<Button>();
@@ -1008,21 +1460,34 @@ namespace PereNoelDash
         // ------------------------------------------------------------------
         // Pastilles / badges / jauges
         // ------------------------------------------------------------------
+        /// <summary>
+        /// Valeur d'une pastille de solde : zone réservée à droite de
+        /// l'icône (x >= 108, l'icône occupe 16..92), une ligne,
+        /// auto-fit. Avant : boîte centrée qui commençait sous l'icône
+        /// (★ recouvrait le « 1 » de 121 sur Redmi).
+        /// </summary>
+        private static Text PillValue(RectTransform rt, float width, float height)
+        {
+            Text value = LabelAt(rt, "Value", "0", 50, DesignSystem.SoftWhite,
+                0f, 0.5f, 108f, 0f, Mathf.Max(60f, width - 124f), height,
+                TextAnchor.MiddleLeft);
+            FitText(value, 24);
+            return value;
+        }
+
         /// <summary>Pastille de solde (icône + valeur). Retourne le Text de la valeur.</summary>
         public static Text BalancePill(Transform parent, string name, string glyph, Color glyphColor,
             float anchorX, float anchorY, float posX, float posY, float width = 250f, float height = 84f)
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
-            Image bg = PanelOn(rt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.72f), (int)(height * 0.5f));
+            Image bg = PanelOn(rt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.84f), (int)(height * 0.5f));
             bg.raycastTarget = false;
             RectTransform ringRt = Stretch(rt, "Ring", 3f);
             PanelOn(ringRt, new Color(1f, 1f, 1f, 0.10f), (int)(height * 0.5f));
 
-            Text icon = LabelAt(rt, "Icon", glyph, 52, glyphColor, 0f, 0.5f, 52f, 2f, 84f, height);
+            Text icon = LabelAt(rt, "Icon", glyph, 52, glyphColor, 0f, 0.5f, 16f, 2f, 76f, height);
             AddShadow(icon, 0f, -3f, 0.4f);
-            Text value = LabelAt(rt, "Value", "0", 46, DesignSystem.SoftWhite, 0.5f, 0.5f, 34f, 0f, width - 110f, height,
-                TextAnchor.MiddleLeft);
-            FitText(value, 28);
+            Text value = PillValue(rt, width, height);
             AddShadow(value, 0f, -3f, 0.4f);
             return value;
         }
@@ -1032,14 +1497,12 @@ namespace PereNoelDash
             float anchorX, float anchorY, float posX, float posY, float width = 250f, float height = 84f)
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
-            Image bg = PanelOn(rt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.72f), (int)(height * 0.5f));
+            Image bg = PanelOn(rt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.84f), (int)(height * 0.5f));
             bg.raycastTarget = false;
             RectTransform ringRt = Stretch(rt, "Ring", 3f);
             PanelOn(ringRt, new Color(1f, 1f, 1f, 0.10f), (int)(height * 0.5f));
             GiftIcon(rt, "GiftIcon", DesignSystem.CoralRed, DesignSystem.PremiumGold, 0f, 0.5f, 54f, 0f, 58f);
-            Text value = LabelAt(rt, "Value", "0", 46, DesignSystem.SoftWhite, 0.5f, 0.5f, 34f, 0f, width - 110f, height,
-                TextAnchor.MiddleLeft);
-            FitText(value, 28);
+            Text value = PillValue(rt, width, height);
             AddShadow(value, 0f, -3f, 0.4f);
             return value;
         }
@@ -1055,9 +1518,10 @@ namespace PereNoelDash
             PanelOn(shadowRt, new Color(0f, 0f, 0f, 0.32f), (int)(height * 0.5f));
             PanelOn(rt, background, (int)(height * 0.5f));
             Text label = Label(rt, "Label", text, fontSize, labelColor);
+            ApplyButtonFont(label);
             label.rectTransform.offsetMin = new Vector2(12f, 2f);
             label.rectTransform.offsetMax = new Vector2(-12f, -2f);
-            FitText(label, Mathf.RoundToInt(fontSize * 0.6f));
+            FitText(label, Mathf.Max(16, Mathf.RoundToInt(fontSize * 0.46f)));
             AddShadow(label, 0f, -3f, 0.35f);
             return rt;
         }
@@ -1140,11 +1604,13 @@ namespace PereNoelDash
             RectTransform handleRt = Rect(handleAreaRt, "Handle", 0f, 0.5f, 0f, 0f, 64f, 64f);
             var handle = handleRt.gameObject.AddComponent<Image>();
             handle.sprite = CircleSprite();
+            handle.preserveAspect = true; // poignée ronde, jamais ovale étirée
             handle.color = DesignSystem.SoftWhite;
             AddShadow(handle, 0f, -4f, 0.4f);
             RectTransform dotRt = Stretch(handleRt, "Dot", 20f);
             var dot = dotRt.gameObject.AddComponent<Image>();
             dot.sprite = CircleSprite();
+            dot.preserveAspect = true;
             dot.color = DesignSystem.CoralRed;
             dot.raycastTarget = false;
 
@@ -1164,6 +1630,81 @@ namespace PereNoelDash
         // ------------------------------------------------------------------
         // Avatar héros (silhouette dessinée en code : tête + bonnet + corps)
         // ------------------------------------------------------------------
+        private static readonly Dictionary<string, Sprite> PortraitCache =
+            new Dictionary<string, Sprite>();
+
+        /// <summary>
+        /// Résolution UNIQUE du portrait d'un héros par heroId :
+        /// 1) provider branché par l'équipe personnages
+        ///    (UiIntegration.HeroPortraitProvider),
+        /// 2) Resources/Portraits/hero_&lt;id&gt; (Sprite, sinon Texture2D),
+        /// 3) null -> avatar de repli dessiné en code.
+        /// Jamais le portrait d'un autre héros : la clé est l'id exact.
+        /// </summary>
+        public static Sprite ResolveHeroPortraitSprite(string heroId, int skinIndex = 0)
+        {
+            if (string.IsNullOrEmpty(heroId)) return null;
+            string id = heroId.ToLowerInvariant();
+            string cacheKey = id + "_" + skinIndex;
+            Sprite cached;
+            if (PortraitCache.TryGetValue(cacheKey, out cached)) return cached;
+            Sprite sprite = null;
+            if (UiIntegration.HeroPortraitProvider != null)
+            {
+                try { sprite = UiIntegration.HeroPortraitProvider(id); }
+                catch { sprite = null; }
+            }
+            // Portraits fidèles rendus depuis les modèles 3D (équipe
+            // personnages) : source principale, par heroId + tenue.
+            if (sprite == null)
+            {
+                try { sprite = HeroPortraitProvider.GetPortraitSprite(id, skinIndex); }
+                catch { sprite = null; }
+            }
+            if (sprite == null) sprite = Resources.Load<Sprite>("Portraits/hero_" + id);
+            if (sprite == null)
+            {
+                Texture2D texture = Resources.Load<Texture2D>("Portraits/hero_" + id);
+                if (texture != null)
+                    sprite = Sprite.Create(texture,
+                        new Rect(0f, 0f, texture.width, texture.height),
+                        new Vector2(0.5f, 0.5f), 100f);
+            }
+            // Ne pas mettre null en cache : si le provider portraits est
+            // branché après un premier affichage, il doit prendre effet.
+            if (sprite != null) PortraitCache[cacheKey] = sprite;
+            return sprite;
+        }
+
+        /// <summary>
+        /// Portrait héros affiché partout où un avatar héros apparaît
+        /// (sélection, boutique, accueil, aide, game over) : sprite
+        /// fidèle du héros si disponible, sinon avatar de repli aux
+        /// couleurs du héros. Même géométrie que HeroAvatarColors.
+        /// </summary>
+        public static RectTransform HeroPortrait(Transform parent, string name, string heroId,
+            Color primary, Color secondary, Color accent,
+            float anchorX, float anchorY, float posX, float posY, float size,
+            bool santaBeard = false, int skinIndex = 0)
+        {
+            Sprite sprite = ResolveHeroPortraitSprite(heroId, skinIndex);
+            if (sprite == null)
+                return HeroAvatarColors(parent, name, primary, secondary, accent,
+                    anchorX, anchorY, posX, posY, size, santaBeard: santaBeard);
+            RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, size, size);
+            RectTransform haloRt = Stretch(rt, "Halo", -size * 0.06f);
+            var halo = haloRt.gameObject.AddComponent<Image>();
+            halo.sprite = CircleSprite();
+            halo.color = DesignSystem.WithAlpha(accent, 0.28f);
+            halo.raycastTarget = false;
+            RectTransform imageRt = Stretch(rt, "Portrait", size * 0.02f);
+            var image = imageRt.gameObject.AddComponent<Image>();
+            image.sprite = sprite;
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+            return rt;
+        }
+
         public static RectTransform HeroAvatar(Transform parent, string name, HeroDefinition hero,
             float anchorX, float anchorY, float posX, float posY, float size,
             Color? primaryOverride = null, Color? secondaryOverride = null, Color? accentOverride = null)
@@ -1339,6 +1880,8 @@ namespace PereNoelDash
             OutlinePanel(rt, "RibbonBg", DesignSystem.CoralRed, DesignSystem.PremiumGold,
                 (int)(height * 0.32f), 5f);
             Text label = Label(rt, "RibbonText", text, fontSize, DesignSystem.SoftWhite);
+            ApplyButtonFont(label);
+            FitText(label, Mathf.Max(20, Mathf.RoundToInt(fontSize * 0.55f)));
             AddShadow(label, 0f, -3f, 0.45f);
             return rt;
         }
@@ -1367,14 +1910,12 @@ namespace PereNoelDash
             float anchorX, float anchorY, float posX, float posY, float width = 250f, float height = 84f)
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
-            Image bg = PanelOn(rt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.72f), (int)(height * 0.5f));
+            Image bg = PanelOn(rt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.84f), (int)(height * 0.5f));
             bg.raycastTarget = false;
             RectTransform ringRt = Stretch(rt, "Ring", 3f);
             PanelOn(ringRt, new Color(1f, 1f, 1f, 0.10f), (int)(height * 0.5f));
             CoinIcon(rt, "CoinIcon", 0f, 0.5f, 52f, 0f, 58f);
-            Text value = LabelAt(rt, "Value", "0", 46, DesignSystem.SoftWhite, 0.5f, 0.5f, 34f, 0f, width - 110f, height,
-                TextAnchor.MiddleLeft);
-            FitText(value, 28);
+            Text value = PillValue(rt, width, height);
             AddShadow(value, 0f, -3f, 0.4f);
             return value;
         }
@@ -1389,11 +1930,14 @@ namespace PereNoelDash
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, 58f);
             Text caption = LabelAt(rt, "Caption", label, 36, DesignSystem.SoftWhite,
                 0f, 0.5f, 0f, 0f, 230f, 58f, TextAnchor.MiddleLeft);
+            FitText(caption, 24);
             AddShadow(caption, 0f, -3f, 0.4f);
             UiGauge gauge = ProgressBar(rt, "Gauge", fillColor,
                 0f, 0.5f, 240f + (width - 370f) * 0.5f, 0f, width - 370f, 30f);
-            Text percent = LabelAt(rt, "Percent", "0 %", 36, fillColor,
+            Text percent = LabelAt(rt, "Percent", "0 %", 40, fillColor,
                 1f, 0.5f, 0f, 0f, 120f, 58f, TextAnchor.MiddleRight);
+            ApplyButtonFont(percent);
+            FitText(percent, 24);
             AddShadow(percent, 0f, -3f, 0.4f);
             gauge.Label = percent;
             return gauge;
@@ -1417,6 +1961,83 @@ namespace PereNoelDash
             edgeRt.offsetMin = Vector2.zero;
             edgeRt.offsetMax = Vector2.zero;
             PanelOn(edgeRt, new Color(1f, 1f, 1f, 0.35f), 8);
+            return image;
+        }
+
+        /// <summary>Halo radial teinté (lumière d'ambiance, aura).</summary>
+        public static Image Glow(Transform parent, string name, Color color,
+            float anchorX, float anchorY, float posX, float posY, float width, float height)
+        {
+            RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
+            var image = rt.gameObject.AddComponent<Image>();
+            image.sprite = RadialGlowSprite();
+            image.color = color;
+            image.raycastTarget = false;
+            return image;
+        }
+
+        /// <summary>
+        /// Fond cinématographique des écrans de présentation (accueil,
+        /// sélection) : lumière golden hour chaude en haut, néons cyan /
+        /// magenta sur les côtés, profondeur colorée. À poser en premier
+        /// enfant (au-dessus du 3D, sous le contenu). Aucune interaction.
+        /// </summary>
+        public static void CinematicBackdrop(Transform screen, Color accent)
+        {
+            // Voile coloré global : saturation chaude haut / froide bas.
+            RectTransform warmRt = Rect(screen, "GoldenHour", 0.5f, 1f, 0f, -260f, 1500f, 1150f);
+            var warm = warmRt.gameObject.AddComponent<Image>();
+            warm.sprite = RadialGlowSprite();
+            warm.color = new Color(1f, 0.62f, 0.28f, 0.28f);
+            warm.raycastTarget = false;
+            Glow(screen, "NeonLeft", new Color(0.15f, 0.75f, 1f, 0.22f),
+                0f, 0.62f, -60f, 0f, 760f, 1300f);
+            Glow(screen, "NeonRight", new Color(1f, 0.30f, 0.72f, 0.17f),
+                1f, 0.55f, 60f, 0f, 760f, 1300f);
+            Glow(screen, "AccentGlow", DesignSystem.WithAlpha(accent, 0.15f),
+                0.5f, 0.52f, 0f, 0f, 1050f, 1050f);
+        }
+
+        /// <summary>
+        /// Rayons de soleil tournants + halo derrière le héros ou le logo
+        /// (composition trailer). Retourne le conteneur.
+        /// </summary>
+        public static RectTransform HeroBurst(Transform parent, string name, Color color,
+            float anchorX, float anchorY, float posX, float posY, float size)
+        {
+            RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, size, size);
+            var rays = rt.gameObject.AddComponent<Image>();
+            rays.sprite = SunburstSprite();
+            rays.color = DesignSystem.WithAlpha(color, 0.20f);
+            rays.raycastTarget = false;
+            rt.gameObject.AddComponent<UiSlowSpin>().DegreesPerSecond = 5f;
+            RectTransform haloRt = Stretch(rt, "Halo", size * 0.16f);
+            var halo = haloRt.gameObject.AddComponent<Image>();
+            halo.sprite = RadialGlowSprite();
+            halo.color = DesignSystem.WithAlpha(color, 0.24f);
+            halo.raycastTarget = false;
+            return rt;
+        }
+
+        /// <summary>Étincelles d'ambiance plein écran.</summary>
+        public static RectTransform Sparkles(Transform parent, string name, int count = 26)
+        {
+            RectTransform rt = Stretch(parent, name);
+            rt.gameObject.AddComponent<UiSparkles>().Count = count;
+            return rt;
+        }
+
+        /// <summary>
+        /// Vignette cinéma plein écran, à poser en DERNIER enfant :
+        /// assombrit les bords, concentre l'œil sur le héros/logo.
+        /// </summary>
+        public static Image Vignette(Transform parent, float alpha = 0.55f)
+        {
+            RectTransform rt = Stretch(parent, "CinematicVignette");
+            var image = rt.gameObject.AddComponent<Image>();
+            image.sprite = VignetteSprite();
+            image.color = new Color(0.02f, 0.03f, 0.10f, alpha);
+            image.raycastTarget = false;
             return image;
         }
 
