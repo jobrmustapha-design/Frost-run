@@ -19,7 +19,7 @@ public static class Program
 
         // Catalogue : 4 héros, 4 circuits, Niko prioritaire sur la glace.
         Check("4 héros", GameCatalog.Heroes.Length == 4);
-        Check("4 circuits", GameCatalog.Tracks.Length == 4);
+        Check("9 circuits", GameCatalog.Tracks.Length == 9);
         Check("Niko -> Royaume de glace", GameCatalog.Hero(HeroId.Niko).Track == TrackId.IceKingdom);
         Check("Niko -> bouclier", GameCatalog.Hero(HeroId.Niko).Ability == AbilityType.IceShield);
 
@@ -62,7 +62,13 @@ public static class Program
         Check("double réclamation refusée", firstClaimable == null || missions.Claim(firstClaimable) == 0);
 
         TrackPlannerTests.Run(Check);
+        OwnerAdminTests.Run(Check);
 
+        CircuitTests.Run(Check);
+        FrameRatePolicyTests.Run(Check);
+        MetaTests.Run(Check);
+        VoiceTests.Run(Check);
+        RadioTests.Run(Check);
         Console.WriteLine("----------------------------------------");
         Console.WriteLine("RÉSULTAT : " + _passed + " OK, " + _failed + " échec(s).");
         return _failed == 0 ? 0 : 1;

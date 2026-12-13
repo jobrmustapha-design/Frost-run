@@ -49,7 +49,9 @@ namespace PereNoelDash
         // ---- État / partie ----
         public GameState State { get; private set; }
         public HeroId CurrentHero { get; private set; }
-        public TrackId CurrentTrack { get { return GameCatalog.Hero(CurrentHero).Track; } }
+        /// <summary>Circuit choisi par le joueur (V2.0, sélection libre avant
+        /// partie, persisté) — indépendant du héros sélectionné.</summary>
+        public TrackId CurrentTrack { get { return CircuitCatalog.SelectedTrack; } }
         public string Language = "fr"; // "fr" ou "en", réglé par le bootstrap/UI
 
         public int Score { get; private set; }
@@ -179,7 +181,8 @@ namespace PereNoelDash
             // ~63 % du chemin à 900 m, ~86 % à 1 800 m.
             TrackDefinition def = GameCatalog.Track(CurrentTrack);
             float t = 1f - Mathf.Exp(-Distance / 900f);
-            ProgressionSpeed = Mathf.Lerp(def.BaseSpeed, def.MaxSpeed, t);
+            ProgressionSpeed = Mathf.Lerp(def.BaseSpeed, def.MaxSpeed, t)
+                * CircuitCatalog.EffectiveDifficultyMultiplier(CurrentTrack);
 
             float factor = 1f;
             if (SprintBoostActive) factor *= SprintSpeedFactor;
@@ -242,8 +245,10 @@ namespace PereNoelDash
             ResetCombo();
 
             TrackDefinition def = GameCatalog.Track(CurrentTrack);
-            ProgressionSpeed = def.BaseSpeed;
-            EffectiveSpeed = def.BaseSpeed;
+            ProgressionSpeed = def.BaseSpeed
+                * CircuitCatalog.EffectiveDifficultyMultiplier(CurrentTrack);
+            EffectiveSpeed = ProgressionSpeed;
+            CircuitCatalog.ResetRewardCarry();
 
             if (Characters != null)
                 Characters.SelectHero(hero, Characters.SelectedSkin, false);
@@ -334,6 +339,8 @@ namespace PereNoelDash
                     SaveManager.Data.BestScore = Score;
                 SaveManager.Save();
             }
+            // Record du circuit + déblocages de circuits par progression.
+            CircuitCatalog.RecordDistance(CurrentTrack, Distance);
 
             SetState(GameState.GameOver);
             if (OnCrash != null) OnCrash.Invoke(cause);
@@ -406,6 +413,15 @@ namespace PereNoelDash
             SprintBoostActive = active;
         }
 
+        /// <summary>Notification réaction/voix/effets pour les power-ups
+        /// Frost sans équivalent dans l'ancien enum.</summary>
+        internal void NotifyFrostPowerUpActivated(FrostPowerUpType type)
+        {
+            if (OnPowerUpActivated != null)
+                OnPowerUpActivated.Invoke(PowerUpManager.ToLegacy(type));
+            if (UI != null) UI.RefreshHud();
+        }
+
         /// <summary>Zone d'accélération du circuit néon (appelée par TrackManager).</summary>
         public void ApplyNeonBoost()
         {
@@ -423,26 +439,35 @@ namespace PereNoelDash
             switch (type)
             {
                 case CollectibleType.Gift:
-                    RunGifts++;
-                    if (Economy != null) Economy.AddGifts(1);
+                {
+                    int granted = CircuitCatalog.RollReward(1, CurrentTrack);
+                    RunGifts += granted;
+                    if (Economy != null) Economy.AddGifts(granted);
                     AddBonusScore(10);
                     if (Player != null) Player.AddAbilityCharge(0.06f);
                     PlayCollectSfx("gift");
                     break;
+                }
                 case CollectibleType.Star:
-                    RunStars++;
-                    if (Economy != null) Economy.AddStars(1);
+                {
+                    int granted = CircuitCatalog.RollReward(1, CurrentTrack);
+                    RunStars += granted;
+                    if (Economy != null) Economy.AddStars(granted);
                     AddBonusScore(25);
                     if (Player != null) Player.AddAbilityCharge(0.10f);
                     PlayCollectSfx("star");
                     break;
+                }
                 case CollectibleType.GoldenGift:
-                    RunGifts++;
-                    if (Economy != null) Economy.AddGifts(5);
+                {
+                    int granted = CircuitCatalog.RollReward(5, CurrentTrack);
+                    RunGifts += granted;
+                    if (Economy != null) Economy.AddGifts(granted);
                     AddBonusScore(100);
                     if (Player != null) Player.AddAbilityCharge(0.25f);
                     PlayCollectSfx("combo");
                     break;
+                }
                 case CollectibleType.PowerUp:
                     if (Player != null) Player.ApplyPowerUp(powerUp);
                     if (Audio != null) Audio.PlaySfx("powerup");

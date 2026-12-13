@@ -4,10 +4,26 @@ using UnityEngine;
 namespace PereNoelDash
 {
     public enum HeroId { Niko = 0, Zia = 1, Kai = 2, Amira = 3 }
-    public enum TrackId { IceKingdom = 0, NeonCity = 1, Jungle = 2, GoldenDesert = 3 }
+    // 9 circuits sélectionnables (V2.0). Les 4 premiers indices sont
+    // historiques (sauvegardes / surcharges OWNER existantes) : ne jamais
+    // les renuméroter, ajouter uniquement en fin d'enum.
+    public enum TrackId
+    {
+        IceKingdom = 0,       // Royaume de glace (neige)
+        NeonCity = 1,         // Ville futuriste (pluie néons)
+        Jungle = 2,           // Jungle tropicale (pluie)
+        GoldenDesert = 3,     // Désert doré (soleil / vent de sable)
+        ChristmasVillage = 4, // Village de Noël (neige occasionnelle)
+        EnchantedForest = 5,  // Forêt enchantée (brume / feuilles)
+        TropicalIsland = 6,   // Île tropicale (soleil / averses)
+        VolcanoKingdom = 7,   // Royaume volcanique (cendres / fumée)
+        FantasyMountains = 8, // Montagnes fantastiques (brouillard / vent)
+    }
     public enum AbilityType { IceShield, Magnet, Grapple, Sprint }
     public enum ObstacleAction { Jump, Slide, Dodge, Ramp }
-    public enum GameState { Boot, Home, CharacterSelect, Shop, Missions, Settings, Help, Countdown, Playing, Paused, GameOver }
+    // CircuitSelect ajouté en fin d'enum (V2.0) pour ne pas décaler les
+    // valeurs existantes.
+    public enum GameState { Boot, Home, CharacterSelect, Shop, Missions, Settings, Help, Countdown, Playing, Paused, GameOver, CircuitSelect }
     public enum CollectibleType { Gift, Star, GoldenGift, PowerUp }
     public enum PowerUpType { None, Boots, ScoreX2, Shield, Magnet }
 
@@ -99,21 +115,46 @@ namespace PereNoelDash
                 MechanicFr = "Plaques de glace annoncées : la voie glisse légèrement.", MechanicEn = "Announced ice patches make lane changes slide.",
                 SkyColor = DesignSystem.Hex(0x0B1E4B), FogColor = DesignSystem.Hex(0x274B7A), GroundColor = DesignSystem.Hex(0xB9D4F2),
                 LaneColor = DesignSystem.Hex(0x9FD8FF), AccentColor = DesignSystem.CoralRed, SunColor = DesignSystem.Hex(0xFFE3B3), BaseSpeed = 11f, MaxSpeed = 25f },
-            new TrackDefinition { Id = TrackId.NeonCity, DisplayNameFr = "Métropole néon", DisplayNameEn = "Neon City",
+            new TrackDefinition { Id = TrackId.NeonCity, DisplayNameFr = "Ville futuriste", DisplayNameEn = "Future City",
                 MechanicFr = "Zones d'accélération lumineuses : boost et bonus.", MechanicEn = "Glowing speed zones grant boost and bonus points.",
                 SkyColor = DesignSystem.Hex(0x12082E), FogColor = DesignSystem.Hex(0x2A1454), GroundColor = DesignSystem.Hex(0x1B2340),
                 LaneColor = DesignSystem.ElectricCyan, AccentColor = DesignSystem.Hex(0xFF4FD8), SunColor = DesignSystem.Hex(0xBFE9FF), BaseSpeed = 12f, MaxSpeed = 27f },
-            new TrackDefinition { Id = TrackId.Jungle, DisplayNameFr = "Jungle mystérieuse", DisplayNameEn = "Mystic Jungle",
+            new TrackDefinition { Id = TrackId.Jungle, DisplayNameFr = "Jungle tropicale", DisplayNameEn = "Tropical Jungle",
                 MechanicFr = "Trésors dorés cachés, très précieux.", MechanicEn = "Hidden golden treasures worth a fortune.",
                 SkyColor = DesignSystem.Hex(0x073B2A), FogColor = DesignSystem.Hex(0x14532D), GroundColor = DesignSystem.Hex(0x2F6B3A),
                 LaneColor = DesignSystem.Hex(0xD9B36A), AccentColor = DesignSystem.PremiumGold, SunColor = DesignSystem.Hex(0xFFF0B3), BaseSpeed = 11.5f, MaxSpeed = 26f },
             new TrackDefinition { Id = TrackId.GoldenDesert, DisplayNameFr = "Désert doré", DisplayNameEn = "Golden Desert",
                 MechanicFr = "Rafales de vent annoncées par une flèche.", MechanicEn = "Wind gusts are announced by an arrow.",
-                SkyColor = DesignSystem.Hex(0x3B1D5E), FogColor = DesignSystem.Hex(0xB45309), GroundColor = DesignSystem.Hex(0xE7B958),
+                SkyColor = DesignSystem.Hex(0x3E7CB1), FogColor = DesignSystem.Hex(0xD9903F), GroundColor = DesignSystem.Hex(0xE7B958),
                 LaneColor = DesignSystem.Hex(0xFFF3C4), AccentColor = DesignSystem.Hex(0x14B8A6), SunColor = DesignSystem.Hex(0xFFD9A0), BaseSpeed = 12f, MaxSpeed = 27f },
+            new TrackDefinition { Id = TrackId.ChristmasVillage, DisplayNameFr = "Village de Noël", DisplayNameEn = "Christmas Village",
+                MechanicFr = "Marché de Noël : cadeaux bonus et neige occasionnelle.", MechanicEn = "Christmas market: bonus gifts and occasional snow.",
+                SkyColor = DesignSystem.Hex(0x16264F), FogColor = DesignSystem.Hex(0x2A4470), GroundColor = DesignSystem.Hex(0xC7DDF2),
+                LaneColor = DesignSystem.Hex(0xF2C063), AccentColor = DesignSystem.CoralRed, SunColor = DesignSystem.Hex(0xFFE3B3), BaseSpeed = 10.5f, MaxSpeed = 24f },
+            new TrackDefinition { Id = TrackId.EnchantedForest, DisplayNameFr = "Forêt enchantée", DisplayNameEn = "Enchanted Forest",
+                MechanicFr = "Brume magique : les champignons lumineux guident la voie.", MechanicEn = "Magic mist: glowing mushrooms light the way.",
+                SkyColor = DesignSystem.Hex(0x0A2E33), FogColor = DesignSystem.Hex(0x1C4A44), GroundColor = DesignSystem.Hex(0x1E4D33),
+                LaneColor = DesignSystem.Hex(0x7CF2C8), AccentColor = DesignSystem.Hex(0xB388FF), SunColor = DesignSystem.Hex(0xCFFFE8), BaseSpeed = 11f, MaxSpeed = 25.5f },
+            new TrackDefinition { Id = TrackId.TropicalIsland, DisplayNameFr = "Île tropicale", DisplayNameEn = "Tropical Island",
+                MechanicFr = "Plages et port : zones d'élan le long de l'océan.", MechanicEn = "Beaches and harbour: boost zones along the ocean.",
+                SkyColor = DesignSystem.Hex(0x1B6FA8), FogColor = DesignSystem.Hex(0x7FC4DE), GroundColor = DesignSystem.Hex(0xF0D9A0),
+                LaneColor = DesignSystem.Hex(0xFFF3C4), AccentColor = DesignSystem.Hex(0xFF7A59), SunColor = DesignSystem.Hex(0xFFF2C4), BaseSpeed = 11.5f, MaxSpeed = 26.5f },
+            new TrackDefinition { Id = TrackId.VolcanoKingdom, DisplayNameFr = "Royaume volcanique", DisplayNameEn = "Volcano Kingdom",
+                MechanicFr = "Ponts de lave : boost brûlant, cendres dans l'air.", MechanicEn = "Lava bridges: fiery boost, ash in the air.",
+                SkyColor = DesignSystem.Hex(0x2B0F14), FogColor = DesignSystem.Hex(0x4A1E1E), GroundColor = DesignSystem.Hex(0x33262B),
+                LaneColor = DesignSystem.Hex(0xFFB347), AccentColor = DesignSystem.Hex(0xFF5A2A), SunColor = DesignSystem.Hex(0xFF9A5C), BaseSpeed = 12.5f, MaxSpeed = 28.5f },
+            new TrackDefinition { Id = TrackId.FantasyMountains, DisplayNameFr = "Montagnes fantastiques", DisplayNameEn = "Fantasy Mountains",
+                MechanicFr = "Sommets et grottes : rafales de vent annoncées.", MechanicEn = "Peaks and caves: announced wind gusts.",
+                SkyColor = DesignSystem.Hex(0x2A3E6E), FogColor = DesignSystem.Hex(0x5A74A8), GroundColor = DesignSystem.Hex(0x6E7F5E),
+                LaneColor = DesignSystem.Hex(0xFFE9A8), AccentColor = DesignSystem.Hex(0x8FE3FF), SunColor = DesignSystem.Hex(0xFFE8C4), BaseSpeed = 12f, MaxSpeed = 28f },
         };
 
         public static HeroDefinition Hero(HeroId id) { return Heroes[(int)id]; }
-        public static TrackDefinition Track(TrackId id) { return Tracks[(int)id]; }
+        public static TrackDefinition Track(TrackId id)
+        {
+            int index = (int)id;
+            if (index < 0 || index >= Tracks.Length) index = 0;
+            return Tracks[index];
+        }
     }
 }

@@ -19,10 +19,26 @@ namespace PereNoelDash
 
         // Sélection / réglages
         public int SelectedHero = 0;          // (int)HeroId
+        // Circuits V2.0 (champs additifs : anciennes sauvegardes compatibles,
+        // valeurs par défaut = Royaume de glace, aucun déblocage forcé).
+        public int SelectedCircuit = 0;       // (int)TrackId
+        public List<int> UnlockedCircuits = new List<int>(); // (int)TrackId débloqués par progression
+        public float[] CircuitBestDistances = new float[9];  // index = (int)TrackId
         public string Language = "fr";        // "fr" ou "en"
         public float MusicVolume = 0.8f;      // 0..1
         public float SfxVolume = 1f;          // 0..1
+        // Réactions vocales V3 (champs additifs : anciennes sauvegardes
+        // compatibles, défauts = prénom vide, voix active, volume 0,9).
+        public string PlayerName = "";        // prénom prononcé (« Bravo … ! »)
+        public bool VoiceEnabled = true;      // réactions vocales on/off
+        public float VoiceVolume = 0.9f;      // 0..1
         public bool Vibration = true;
+        // Radio FROST RUN (additif) : station choisie, stations achetées
+        // (simulation TEST tant que le billing store n'est pas branché),
+        // sélection automatique selon le circuit.
+        public string RadioStationId = "frost-fm";
+        public List<string> OwnedRadioStations = new List<string>();
+        public bool RadioAutoByCircuit = false;
         public bool TutorialDone = false;
 
         // Skins : OwnedSkins = clés "hero:skin" (ex. "0:1"), skin 0 toujours possédé.
@@ -127,9 +143,28 @@ namespace PereNoelDash
             d.BestScore = Mathf.Max(0, d.BestScore);
             d.BestDistance = Mathf.Max(0f, d.BestDistance);
             d.SelectedHero = Mathf.Clamp(d.SelectedHero, 0, 3);
+            d.SelectedCircuit = Mathf.Clamp(d.SelectedCircuit, 0, 8);
+            if (d.UnlockedCircuits == null) d.UnlockedCircuits = new List<int>();
+            for (int i = d.UnlockedCircuits.Count - 1; i >= 0; i--)
+                if (d.UnlockedCircuits[i] < 0 || d.UnlockedCircuits[i] > 8)
+                    d.UnlockedCircuits.RemoveAt(i);
+            if (d.CircuitBestDistances == null || d.CircuitBestDistances.Length != 9)
+            {
+                float[] fixedDistances = new float[9];
+                if (d.CircuitBestDistances != null)
+                    Array.Copy(d.CircuitBestDistances, fixedDistances,
+                        Mathf.Min(9, d.CircuitBestDistances.Length));
+                d.CircuitBestDistances = fixedDistances;
+            }
+            for (int i = 0; i < 9; i++)
+                d.CircuitBestDistances[i] = Mathf.Max(0f, d.CircuitBestDistances[i]);
             if (d.Language != "fr" && d.Language != "en") d.Language = "fr";
             d.MusicVolume = Mathf.Clamp01(d.MusicVolume);
             d.SfxVolume = Mathf.Clamp01(d.SfxVolume);
+            d.PlayerName = VoicePhraseBank.SanitizePlayerName(d.PlayerName);
+            d.VoiceVolume = Mathf.Clamp01(d.VoiceVolume);
+            if (string.IsNullOrEmpty(d.RadioStationId)) d.RadioStationId = "frost-fm";
+            if (d.OwnedRadioStations == null) d.OwnedRadioStations = new List<string>();
             if (d.OwnedSkins == null) d.OwnedSkins = new List<string>();
             if (d.EquippedSkins == null || d.EquippedSkins.Length != 4)
             {

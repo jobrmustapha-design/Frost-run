@@ -90,7 +90,9 @@ namespace PereNoelDash
 
         private void Awake()
         {
-            Application.targetFrameRate = 60;
+            // Cadence 60/90/120 Hz : détection écran + réglage joueur
+            // + régulation Auto (remplace l'ancien cap 60 en dur).
+            FrameRateManager.Ensure();
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
 
             if (UseTunedFraming)
@@ -132,7 +134,10 @@ namespace PereNoelDash
             // Refonte premium : sélection 5 héros, poursuivant, effets.
             UiIntegration.Characters = new CharacterRosterAdapter(_game.Characters);
             var effects = EffectsManager.Instance; // auto-créé (neige, bursts, shake)
-            if (effects != null) effects.SetAmbientSnow(true, 1f);
+            // Neige ambiante pilotée par la météo du circuit (V2.0) :
+            // uniquement les circuits neige, intensité du profil.
+            ApplyAmbientSnowWeather();
+            AdaptiveQuality.Ensure();
             ChaserController.Ensure();
             WirePowerUpEvents();
             ApplyTrackAtmosphere(_game.CurrentTrack);
@@ -168,7 +173,7 @@ namespace PereNoelDash
             }
             _camera.fieldOfView = MenuFov;
             _camera.nearClipPlane = 0.1f;
-            _camera.farClipPlane = 160f; // dôme céleste à ~115
+            _camera.farClipPlane = 140f; // dôme céleste scalé 0,30 (~35)
             _camera.clearFlags = CameraClearFlags.SolidColor;
             _camera.backgroundColor = DesignSystem.MidnightNavy;
             _camera.transform.position = MenuCameraPos;
@@ -392,7 +397,7 @@ namespace PereNoelDash
         {
             if (_domeMesh == null || _domeColors == null) return;
             Vector3[] vertices = _domeMesh.vertices;
-            Color zenith = Color.Lerp(sky, Color.black, 0.45f);
+            Color zenith = Color.Lerp(sky, Color.black, 0.64f); // nuit profonde
             Color horizon = Color.Lerp(fog, sky, 0.60f);
             Color below = Color.Lerp(ground, Color.black, 0.55f);
             for (int i = 0; i < vertices.Length; i++)
@@ -463,7 +468,7 @@ namespace PereNoelDash
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = go.AddComponent<MeshRenderer>();
             // Couleur > 1 : les étoiles accrochent légèrement le bloom.
-            _starMaterial = SkyMaterial(shader, new Color(1.25f, 1.25f, 1.25f, 1f), 1100);
+            _starMaterial = SkyMaterial(shader, new Color(1.45f, 1.45f, 1.45f, 1f), 1100);
             if (_starMaterial.HasProperty("_MainTex")) _starMaterial.SetTexture("_MainTex", RadialTexture());
             _starColorProperty = _starMaterial.HasProperty("_Color") ? "_Color" : "_BaseColor";
             renderer.sharedMaterial = _starMaterial;
@@ -483,7 +488,7 @@ namespace PereNoelDash
             glowGo.transform.localScale = new Vector3(20f, 20f, 1f);
             glowGo.AddComponent<MeshFilter>().sharedMesh = QuadMesh();
             var glowRenderer = glowGo.AddComponent<MeshRenderer>();
-            Material glowMat = SkyMaterial(shader, new Color(1f, 0.88f, 0.66f, 0.22f), 1090);
+            Material glowMat = SkyMaterial(shader, new Color(1f, 0.88f, 0.66f, 0.27f), 1090);
             if (glowMat.HasProperty("_MainTex")) glowMat.SetTexture("_MainTex", RadialTexture());
             glowRenderer.sharedMaterial = glowMat;
             glowRenderer.shadowCastingMode = ShadowCastingMode.Off;
@@ -671,6 +676,30 @@ namespace PereNoelDash
                 if (_aurora != null)
                     _aurora.SetActive(trackId == TrackId.IceKingdom);
             }
+            ApplyAmbientSnowWeather();
+        }
+
+        /// <summary>
+        /// Neige ambiante globale pilotée par le profil météo du circuit
+        /// (EnvironmentZones.GetTrackWeather) et le budget particules
+        /// adaptatif. EffectsManager réactive sa neige dans son Update :
+        /// on ré-applique donc chaque frame en LateUpdate (3 débits,
+        /// coût négligeable ; contournement documenté, à retirer quand
+        /// EffectsManager lira lui-même le profil météo — équipe V2.0).
+        /// </summary>
+        private void ApplyAmbientSnowWeather()
+        {
+            var effects = EffectsManager.Instance;
+            if (effects == null || _game == null) return;
+            WeatherProfile weather =
+                EnvironmentZones.GetTrackWeather(_game.CurrentTrack);
+            bool racing = _game.State == GameState.Playing ||
+                          _game.State == GameState.Countdown;
+            float intensity = weather.HasSnow
+                ? Mathf.Clamp01(weather.Intensity) *
+                  (racing ? 1f : 0.45f) * AdaptiveQuality.ParticleScale
+                : 0f;
+            effects.SetAmbientSnow(weather.HasSnow, intensity);
         }
 
         private static Color Scale(Color c, float k)
@@ -792,6 +821,7 @@ namespace PereNoelDash
 
         private void LateUpdate()
         {
+            ApplyAmbientSnowWeather();
             if (_camera == null || _game == null || _game.Player == null) return;
             float dt = Mathf.Max(Time.deltaTime, 0.0001f);
             Vector3 playerPos = _game.Player.transform.position;
@@ -808,9 +838,14 @@ namespace PereNoelDash
 
             // --- Hauteur / profondeur : dolly doux menu -> course,
             //     la caméra monte légèrement pendant les sauts ---
+            bool jetFlying = !menu && _game.Player.IsJetFlying;
+            bool hoverboarding = !menu && _game.Player.IsHoverboarding;
             float targetY = menu ? MenuCameraPos.y
-                : CameraOffset.y + Mathf.Clamp(playerPos.y, 0f, 2.2f) * 0.22f;
-            float targetZ = menu ? MenuCameraPos.z : CameraOffset.z;
+                : CameraOffset.y + (jetFlying
+                    ? Mathf.Clamp(playerPos.y, 0f, 4.6f) * 0.52f
+                    : Mathf.Clamp(playerPos.y, 0f, 2.2f) * 0.22f);
+            float targetZ = menu ? MenuCameraPos.z
+                : CameraOffset.z - (jetFlying ? 1.7f : hoverboarding ? 0.7f : 0f);
             _cameraY = Damp(_cameraY, targetY, 5.5f, dt);
             _cameraZ = Damp(_cameraZ, targetZ, 3.5f, dt);
 
@@ -851,7 +886,9 @@ namespace PereNoelDash
             Vector3 lookTarget = menu
                 ? MenuLookPos
                 : new Vector3(_cameraX * 0.8f,
-                    CameraLookOffset.y + Mathf.Clamp(playerPos.y, 0f, 2.2f) * 0.35f,
+                    CameraLookOffset.y + (jetFlying
+                        ? Mathf.Clamp(playerPos.y, 0f, 4.6f) * 0.62f
+                        : Mathf.Clamp(playerPos.y, 0f, 2.2f) * 0.35f),
                     CameraLookOffset.z);
             float lookBlend = 1f - Mathf.Exp(-7f * dt);
             _lookPoint = Vector3.Lerp(_lookPoint, lookTarget, lookBlend);

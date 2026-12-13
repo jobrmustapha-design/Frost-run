@@ -826,9 +826,11 @@ namespace UnityEngine
         public static void SetResolution(int width, int height, bool fullscreen) { }
         public static void SetResolution(int width, int height, FullScreenMode mode) { }
         public static void SetResolution(int width, int height, FullScreenMode mode, int refreshRate) { }
+        public static void SetResolution(int width, int height, FullScreenMode mode, RefreshRate preferredRefreshRate) { }
     }
     public static class SleepTimeout { public const int NeverSleep = -1; public const int SystemSetting = -2; }
     public enum DeviceType { Unknown, Handheld, Console, Desktop }
+    public enum BatteryStatus { Unknown, Charging, Discharging, NotCharging, Full }
     public enum DeviceOrientation { Unknown, Portrait, PortraitUpsideDown, LandscapeLeft, LandscapeRight, FaceUp, FaceDown }
     public static class SystemInfo
     {
@@ -850,6 +852,7 @@ namespace UnityEngine
         public static string deviceUniqueIdentifier { get { return ""; } }
         public static bool batteryCharging { get { return false; } }
         public static float batteryLevel { get { return 1f; } }
+        public static BatteryStatus batteryStatus { get { return BatteryStatus.Unknown; } }
     }
     public static class Handheld
     {
@@ -2311,6 +2314,19 @@ namespace UnityEngine.Rendering
     {
         public T GetComponent<T>() where T : VolumeComponent { return null; }
         public bool RequiresReset() { return false; }
+    }
+    // Haut rafraîchissement : temps de travail CPU/GPU (FrameRateManager).
+    public struct FrameTiming
+    {
+        public double cpuFrameTime;
+        public double gpuFrameTime;
+        public double cpuMainThreadFrameTime;
+        public double cpuRenderThreadFrameTime;
+    }
+    public static class FrameTimingManager
+    {
+        public static void CaptureFrameTimings() { }
+        public static uint GetLatestTimings(uint numFrames, FrameTiming[] timings) { return 0; }
     }
 }
 

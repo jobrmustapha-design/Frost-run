@@ -388,6 +388,14 @@ namespace PereNoelDash
             _snowEnabled = enabled;
             _snowIntensity = Mathf.Clamp01(intensity01);
             ApplySnowRates();
+            if (!enabled || _snowIntensity <= 0.01f) ClearSnowParticles();
+        }
+
+        private void ClearSnowParticles()
+        {
+            if (_snowFar != null) _snowFar.Clear();
+            if (_snowMid != null) _snowMid.Clear();
+            if (_snowNear != null) _snowNear.Clear();
         }
 
         /// <summary>Traînées de vitesse : 0 = aucune, 1 = sprint / poursuite intense.</summary>
@@ -904,9 +912,14 @@ namespace PereNoelDash
                 {
                     _frameTime = _frameAccum / Mathf.Max(1, _frameCount);
                     _frameAccum = 0f; _frameCount = 0;
-                    if (_frameTime > 0.024f)
+                    // Seuils relatifs au budget de cadence (60 Hz :
+                    // 24/16 ms historiques ; 120 Hz : 12/8 ms) — sinon
+                    // à 120 Hz on « remonterait » la qualité en ratant
+                    // la cible de moitié.
+                    float budgetSec = FrameRateManager.BudgetMs / 1000f;
+                    if (_frameTime > budgetSec * 1.44f)
                         Quality01 = Mathf.Max(0.5f, Quality01 - 0.15f);
-                    else if (_frameTime < 0.016f && Quality01 < _qualityBase)
+                    else if (_frameTime < budgetSec * 0.96f && Quality01 < _qualityBase)
                         Quality01 = Mathf.Min(_qualityBase, Quality01 + 0.1f);
                 }
             }
@@ -923,8 +936,25 @@ namespace PereNoelDash
             if (_speedLines != null)
                 _speedLines.transform.position = new Vector3(anchor.x * 0.8f, 2.4f, anchor.z + 2.5f);
 
-            float snowTarget = racing ? 1f : 0.45f;
-            if (Mathf.Abs(snowTarget - _snowIntensity) > 0.01f || !_snowEnabled)
+            // RÈGLE MÉTÉO V2.0 : neige uniquement sur les circuits neige
+            // (glace/village) selon le profil du circuit — jamais forcée
+            // dans le désert, la jungle, l'île, le volcan, etc.
+            WeatherProfile weather = EnvironmentZones.GetTrackWeatherAt(
+                _gm.CurrentTrack, _gm.Distance);
+            float snowTarget = weather.HasSnow
+                ? weather.Intensity * (racing ? 1f : 0.55f)
+                : 0f;
+            if (snowTarget <= 0.01f)
+            {
+                if (_snowEnabled || _snowIntensity > 0.01f)
+                {
+                    _snowEnabled = false;
+                    _snowIntensity = 0f;
+                    ApplySnowRates();
+                    ClearSnowParticles(); // aucun flocon résiduel
+                }
+            }
+            else if (Mathf.Abs(snowTarget - _snowIntensity) > 0.01f || !_snowEnabled)
             {
                 _snowEnabled = true;
                 _snowIntensity = Mathf.Lerp(_snowIntensity, snowTarget, 1f - Mathf.Exp(-1.5f * dt));
@@ -959,7 +989,7 @@ namespace PereNoelDash
             {
                 _groundSpray.transform.position = new Vector3(
                     anchor.x, anchor.y + 0.08f, anchor.z - 0.35f);
-                float spray = state == GameState.Playing
+                float spray = state == GameState.Playing && weather.HasSnow
                     ? Mathf.Clamp01(speed01 * 1.2f) * 55f * Quality01 : 0f;
                 if (_player != null && _player.IsSliding) spray = Mathf.Max(spray, 42f);
                 SetRate(_groundSpray, spray);

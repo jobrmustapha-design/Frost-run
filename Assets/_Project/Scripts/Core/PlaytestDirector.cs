@@ -338,6 +338,8 @@ namespace PereNoelDash
                 FrostPowerUpType.SuperJump, FrostPowerUpType.ScoreX2,
                 FrostPowerUpType.Invincibility,
                 FrostPowerUpType.ChristmasRocket,
+                FrostPowerUpType.Hoverboard,
+                FrostPowerUpType.JetpackPlane,
                 FrostPowerUpType.MysteryGift,
             };
             foreach (FrostPowerUpType type in types)
@@ -512,6 +514,8 @@ namespace PereNoelDash
                 " renderersActifs=" + activeRenderers +
                 " parRacine: " + breakdown +
                 "resolution=" + Screen.width + "x" + Screen.height +
+                " cibleHz=" + FrameRateManager.TargetFps +
+                " ecranHz=" + FrameRateManager.MaxDisplayHz.ToString("F1") +
                 " (rendu logiciel machine de test, pas un FPS téléphone)");
         }
 

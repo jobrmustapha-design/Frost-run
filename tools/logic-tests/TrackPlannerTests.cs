@@ -17,7 +17,7 @@ public static class TrackPlannerTests
     public static void Run(Action<string, bool> check)
     {
         Console.WriteLine("== Génération de piste FROST RUN (simulation) ==");
-        int seeds = 16; // 16 x 60 km = 960 km simulés
+        int seeds = 32; // 32 x 60 km = 1 920 km simulés, >100 000 rangées (validation 3.0.0)
         float targetDistance = 60000f; // 60 km par seed
         long totalBeats = 0;
         long impossibleBeats = 0;
