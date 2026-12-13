@@ -54,8 +54,8 @@ namespace PereNoelDash
         private static readonly Dictionary<string, string> Fr = new Dictionary<string, string>
         {
             // Marque / accueil
-            { "game_title_top", "PÈRE NOËL" },
-            { "game_title_bottom", "DASH" },
+            { "game_title_top", "FROST" },
+            { "game_title_bottom", "RUN" },
             { "game_tagline", "Cours, saute, distribue les cadeaux !" },
             { "play", "JOUER" },
             { "loading", "Préparation de la tournée…" },
@@ -151,7 +151,7 @@ namespace PereNoelDash
             { "language", "Langue" },
             { "test_sounds", "Tester les sons" },
             { "replay_tutorial", "Rejouer le tutoriel" },
-            { "version", "Père Noël Dash · v1.0" },
+            { "version", "Frost Run — Endless Adventure · v1.0" },
             { "on", "OUI" },
             { "off", "NON" },
 
@@ -176,8 +176,8 @@ namespace PereNoelDash
         // ---------------------------------------------------------------------
         private static readonly Dictionary<string, string> En = new Dictionary<string, string>
         {
-            { "game_title_top", "SANTA" },
-            { "game_title_bottom", "DASH" },
+            { "game_title_top", "FROST" },
+            { "game_title_bottom", "RUN" },
             { "game_tagline", "Run, jump, deliver the gifts!" },
             { "play", "PLAY" },
             { "loading", "Preparing the gift run…" },

@@ -24,11 +24,11 @@ namespace PereNoelDash.Editor
         public const string PipelinePath = UrpFolder + "/PereNoelDash_URP.asset";
         public const string VolumeProfilePath = UrpFolder + "/GlobalVolumeProfile.asset";
 
-        [MenuItem("Père Noël Dash/Setup URP")]
+        [MenuItem("Frost Run/Setup URP")]
         public static void SetupUrpMenu()
         {
             VolumeProfile profile = EnsureUrpAssets();
-            EditorUtility.DisplayDialog("Père Noël Dash — URP",
+            EditorUtility.DisplayDialog("Frost Run — URP",
                 "Pipeline URP configuré et assigné (Graphics + Quality).\n" +
                 "Profil de volume global : " + (profile != null ? VolumeProfilePath : "ÉCHEC"),
                 "OK");

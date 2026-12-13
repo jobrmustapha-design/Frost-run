@@ -13,7 +13,7 @@ PlayerSettings:
   useOnDemandResources: 0
   accelerometerFrequency: 60
   companyName: AI Made Practical
-  productName: "P\u00E8re No\u00EBl Dash"
+  productName: Frost Run
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
   m_SplashScreenBackgroundColor: {r: 0.0627, g: 0.102, b: 0.2196, a: 1}

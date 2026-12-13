@@ -20,13 +20,13 @@ namespace PereNoelDash.Editor
             ProjectSetup.BootstrapScene, ProjectSetup.MainMenuScene, ProjectSetup.GameplayScene,
         };
 
-        [MenuItem("Père Noël Dash/Build Android APK")]
+        [MenuItem("Frost Run/Build Android APK")]
         public static void BuildAndroidApkMenu() { BuildAndroidApk(); }
 
-        [MenuItem("Père Noël Dash/Build Android AAB (Play Store)")]
+        [MenuItem("Frost Run/Build Android AAB (Play Store)")]
         public static void BuildAndroidAabMenu() { BuildAndroidAab(); }
 
-        [MenuItem("Père Noël Dash/Build iOS (projet Xcode)")]
+        [MenuItem("Frost Run/Build iOS (projet Xcode)")]
         public static void BuildIosMenu() { BuildIos(); }
 
         public static void BuildAndroidApk()

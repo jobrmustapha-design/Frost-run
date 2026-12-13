@@ -34,24 +34,24 @@ namespace PereNoelDash.Editor
             "Assets/_Project/Scenes", "Assets/_Project/Scripts", "Assets/_Project/Settings",
         };
 
-        [MenuItem("Père Noël Dash/Setup Project")]
+        [MenuItem("Frost Run/Setup Project")]
         public static void SetupProjectMenu()
         {
             bool ok = EnsureProject(overwriteScenes: false, out string report);
-            EditorUtility.DisplayDialog("Père Noël Dash — Setup",
+            EditorUtility.DisplayDialog("Frost Run — Setup",
                 report + (ok ? "\n\nPrêt : ouvrez Bootstrap.unity puis Play." :
                                "\n\n⚠ GameBootstrap introuvable : vérifiez le code du coordinateur."),
                 "OK");
         }
 
-        [MenuItem("Père Noël Dash/Recreate Scenes (overwrite)")]
+        [MenuItem("Frost Run/Recreate Scenes (overwrite)")]
         public static void RecreateScenesMenu()
         {
             if (!EditorUtility.DisplayDialog("Recréer les scènes ?",
                     "Les 3 scènes Bootstrap/MainMenu/Gameplay seront écrasées (le contenu est généré par code au runtime).",
                     "Recréer", "Annuler")) return;
             bool ok = EnsureProject(overwriteScenes: true, out string report);
-            EditorUtility.DisplayDialog("Père Noël Dash — Setup", report, "OK");
+            EditorUtility.DisplayDialog("Frost Run — Setup", report, "OK");
             if (!ok) Debug.LogWarning("[Setup] GameBootstrap introuvable après recréation.");
         }
 
@@ -180,7 +180,7 @@ namespace PereNoelDash.Editor
         private static void ApplyPlayerSettings()
         {
             PlayerSettings.companyName = "AI Made Practical";
-            PlayerSettings.productName = "Père Noël Dash";
+            PlayerSettings.productName = "Frost Run";
             PlayerSettings.bundleVersion = "1.0.0";
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
             PlayerSettings.allowedAutorotateToPortrait = true;
