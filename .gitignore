@@ -62,3 +62,7 @@ tools/validation/out/
 /[Aa]ssets/[Aa]ssetStoreTools*
 /[Aa]ssets/Plugins/Editor/JetBrains*
 *.pdf.meta
+
+# Validation hors Unity
+tools/**/bin/
+tools/**/obj/
