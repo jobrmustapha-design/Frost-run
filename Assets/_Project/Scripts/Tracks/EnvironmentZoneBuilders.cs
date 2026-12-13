@@ -89,6 +89,123 @@ namespace PereNoelDash
             return go;
         }
 
+
+        // ---------- décor volumétrique partagé (V3 qualité) ----------
+        // Fleur complète : tige courbée, feuilles épaisses, 6 pétales
+        // volumétriques inclinés, cœur et étamines. Remplace les anciennes
+        // sphères lumineuses isolées qui lisaient comme des aplats.
+        private static void Flower3D(Transform parent, Vector3 pos, float scale,
+            Material petal, Material center, float phase = 0f)
+        {
+            Transform flower = PrimitiveBuilder.Group(parent, "Flower3D", pos,
+                new Vector3(0f, phase * 57.2958f, 0f));
+            flower.localScale = Vector3.one * scale;
+            Material stem = PrimitiveBuilder.MatHex(0x2F7A3E);
+            Material leaf = PrimitiveBuilder.MatHex(0x37A852);
+            PrimitiveBuilder.CapsuleBetween(flower, "FlowerStem",
+                new Vector3(0f, 0f, 0f), new Vector3(0.07f, 0.62f, 0f), 0.075f, stem, false);
+            for (int i = 0; i < 2; i++)
+            {
+                float a = phase + i * Mathf.PI + 0.55f;
+                SmallSphere(flower, "FlowerLeaf",
+                    new Vector3(Mathf.Cos(a) * 0.17f, 0.24f + i * 0.13f, Mathf.Sin(a) * 0.17f),
+                    new Vector3(0.42f, 0.10f, 0.20f), leaf,
+                    new Vector3(0f, -a * Mathf.Rad2Deg, i == 0 ? -18f : 14f), false);
+            }
+            Vector3 head = new Vector3(0.07f, 0.68f, 0f);
+            for (int i = 0; i < 6; i++)
+            {
+                float a = i / 6f * Mathf.PI * 2f + phase;
+                SmallSphere(flower, "FlowerPetal",
+                    head + new Vector3(Mathf.Cos(a) * 0.20f, 0.015f, Mathf.Sin(a) * 0.20f),
+                    new Vector3(0.40f, 0.14f, 0.24f), petal,
+                    new Vector3(Mathf.Sin(a) * 20f, -a * Mathf.Rad2Deg, -Mathf.Cos(a) * 20f), false);
+            }
+            SmallSphere(flower, "FlowerCenter", head + new Vector3(0f, 0.07f, 0f),
+                new Vector3(0.24f, 0.18f, 0.24f), center, Vector3.zero, false);
+            for (int i = 0; i < 3; i++)
+            {
+                float a = i / 3f * Mathf.PI * 2f + phase;
+                SmallSphere(flower, "FlowerStamen",
+                    head + new Vector3(Mathf.Cos(a) * 0.07f, 0.17f, Mathf.Sin(a) * 0.07f),
+                    0.055f, MaterialLibrary.Get(DesignSystem.PremiumGold, 1.15f),
+                    Vector3.zero, false);
+            }
+        }
+
+        // Rocher irrégulier multi-volumes : masse principale déformée,
+        // éclat latéral, chapeau (neige/mousse/lave) et contact au sol.
+        private static void Rock3D(Transform parent, Vector3 pos, Vector3 size,
+            Material rock, Material cap, float seed = 0f)
+        {
+            Transform group = PrimitiveBuilder.Group(parent, "Rock3D", pos,
+                new Vector3(0f, seed * 57.2958f, 0f));
+            PrimitiveBuilder.Blob(group, "RockMain", new Vector3(0f, size.y * 0.42f, 0f),
+                size, rock, new Vector3(4f, seed * 31f, -5f), 0.58f, 0.16f, true);
+            PrimitiveBuilder.Cone(group, "RockShard",
+                new Vector3(size.x * 0.34f, size.y * 0.48f, size.z * 0.18f),
+                size.x * 0.30f, size.y * 1.05f, rock,
+                new Vector3(8f, 0f, -17f), true);
+            SmallSphere(group, "RockCap",
+                new Vector3(-size.x * 0.08f, size.y * 0.88f, -size.z * 0.05f),
+                new Vector3(size.x * 0.54f, size.y * 0.17f, size.z * 0.50f), cap,
+                new Vector3(0f, seed * 23f, 3f), false);
+            SmallSphere(group, "RockBase",
+                new Vector3(size.x * 0.10f, size.y * 0.08f, size.z * 0.12f),
+                new Vector3(size.x * 0.92f, size.y * 0.24f, size.z * 0.88f), rock,
+                Vector3.zero, false);
+        }
+
+        // Tissu épais ondulé : panneau central + plis latéraux décalés en
+        // profondeur, ourlets cylindriques et bordures. Évite l'aplat 0,04.
+        private static void BannerCloth3D(Transform parent, Vector3 pos,
+            float width, float height, Material cloth, Material trim)
+        {
+            Transform banner = PrimitiveBuilder.Group(parent, "BannerCloth3D", pos);
+            PrimitiveBuilder.RoundedBox(banner, "BannerCenter", Vector3.zero,
+                new Vector3(width * 0.72f, height, 0.11f), 0.045f, cloth,
+                Vector3.zero, false);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.RoundedBox(banner, "BannerFold",
+                    new Vector3(side * width * 0.43f, -height * 0.015f, 0.055f),
+                    new Vector3(width * 0.24f, height * 0.97f, 0.10f), 0.04f, trim,
+                    new Vector3(0f, side * -16f, side * 1.5f), false);
+                PrimitiveBuilder.Cylinder(banner, "BannerCord",
+                    new Vector3(side * width * 0.52f, 0f, 0.02f), 0.028f, height,
+                    trim, Vector3.zero, false);
+            }
+            PrimitiveBuilder.Cylinder(banner, "BannerHemTop",
+                new Vector3(0f, height * 0.50f, 0f), 0.045f, width * 1.08f,
+                trim, new Vector3(0f, 0f, 90f), false);
+            PrimitiveBuilder.Cylinder(banner, "BannerHemBottom",
+                new Vector3(0f, -height * 0.50f, 0.025f), 0.04f, width * 1.02f,
+                trim, new Vector3(0f, 0f, 90f), false);
+        }
+
+        // Drapeau segmenté et épais, avec hampe/ourlet et pointe volumique.
+        private static void Flag3D(Transform parent, Vector3 pos, int side,
+            float width, float height, Material cloth, Material trim)
+        {
+            Transform flag = PrimitiveBuilder.Group(parent, "Flag3D", pos);
+            for (int i = 0; i < 3; i++)
+            {
+                float f = i / 2f;
+                PrimitiveBuilder.RoundedBox(flag, "FlagSegment",
+                    new Vector3(-side * width * (0.18f + f * 0.34f),
+                        -f * height * 0.10f, Mathf.Sin(f * Mathf.PI) * 0.055f),
+                    new Vector3(width * 0.38f, height * (1f - f * 0.16f), 0.085f),
+                    0.035f, cloth, new Vector3(0f, side * (8f + f * 13f), side * 4f), false);
+            }
+            PrimitiveBuilder.Cylinder(flag, "FlagHem",
+                new Vector3(-side * width * 0.03f, 0f, 0f), 0.035f, height,
+                trim, Vector3.zero, false);
+            PrimitiveBuilder.Cone(flag, "FlagTip",
+                new Vector3(-side * width * 0.96f, -height * 0.12f, 0.02f),
+                height * 0.30f, width * 0.34f, trim,
+                new Vector3(0f, 0f, side > 0 ? 90f : -90f), false);
+        }
+
         private static readonly Color[] GarlandColors =
         {
             DesignSystem.CoralRed, DesignSystem.PremiumGold,
@@ -148,9 +265,13 @@ namespace PereNoelDash
         }
 
         /// <summary>Portail d'entrée de zone : piliers + poutre + enseigne + guirlande.</summary>
-        private static void ZoneGateway(Transform t, EnvironmentZone zone)
+        private static void ZoneGateway(Transform t, TrackId track, EnvironmentZone zone)
         {
             Transform gate = PrimitiveBuilder.Group(t, "ZoneGateway", new Vector3(0f, 0f, -8.6f));
+            // Emprise réduite (1.3.0) : le portail et son enseigne ne
+            // recouvrent plus le HUD haut au passage près de la caméra,
+            // lisibilité du nom de zone préservée (texte inchangé).
+            gate.localScale = new Vector3(0.94f, 0.90f, 1f);
             Color accent = EnvironmentZones.GetPalette(zone).AccentColor;
             Material accentMat = MaterialLibrary.GetPulsing(accent, 0.3f, 1.9f, 1.8f, 0.30f);
             Material gold = MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.55f);
@@ -173,13 +294,15 @@ namespace PereNoelDash
             }
             // Enseigne centrale de la zone.
             PrimitiveBuilder.RoundedBox(gate, "GateSign", new Vector3(0f, 5.55f, 0f),
-                new Vector3(3.6f, 0.85f, 0.18f), 0.10f, PrimitiveBuilder.MatHex(0x7C2D3E));
+                new Vector3(5.2f, 0.85f, 0.18f), 0.10f, PrimitiveBuilder.MatHex(0x7C2D3E));
             PrimitiveBuilder.Box(gate, "GateSignGlow", new Vector3(0f, 5.55f, -0.11f),
-                new Vector3(3.66f, 0.90f, 0.03f), accentMat, Vector3.zero, false);
-            PrimitiveBuilder.Label(gate, "GateSignText", new Vector3(0f, 5.55f, -0.16f),
-                ZoneDisplayName(zone), DesignSystem.SoftWhite, 0.46f);
+                new Vector3(5.26f, 0.90f, 0.03f), accentMat, Vector3.zero, false);
+            TextMesh gateText = PrimitiveBuilder.Label(gate, "GateSignText",
+                new Vector3(0f, 5.55f, -0.16f), ZoneDisplayName(track, zone),
+                DesignSystem.SoftWhite, 0.42f);
+            PrimitiveBuilder.FitLabel(gateText, 4.85f, 0.62f);
             PrimitiveBuilder.Sphere(gate, "GateSignSnow", new Vector3(0f, 6.02f, 0f),
-                new Vector3(3.7f, 0.30f, 0.42f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                new Vector3(5.3f, 0.30f, 0.42f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
                 Vector3.zero, false);
             StringLights(gate, new Vector3(-4.85f, 4.30f, -0.30f),
                 new Vector3(4.85f, 4.30f, -0.30f), 13, 0.55f, 0.2f);
@@ -188,25 +311,24 @@ namespace PereNoelDash
             {
                 Transform pivot = PrimitiveBuilder.Group(gate, "Anim_GateBanner",
                     new Vector3(side * 4.85f, 4.15f, -0.55f));
-                PrimitiveBuilder.Box(pivot, "GateBannerCloth", new Vector3(0f, -0.72f, 0f),
-                    new Vector3(0.78f, 1.40f, 0.05f), MaterialLibrary.GetBanner(),
-                    Vector3.zero, false);
+                BannerCloth3D(pivot, new Vector3(0f, -0.72f, 0f), 0.78f, 1.40f,
+                    MaterialLibrary.GetBanner(), PrimitiveBuilder.MatHex(0x8F1224));
                 RegisterAnim(pivot, EnvironmentAnimMode.SwayZ, side > 0 ? 2.1f : 0.7f, 0.9f, 0.85f);
             }
         }
 
-        private static string ZoneDisplayName(EnvironmentZone zone)
+        private static string ZoneDisplayName(TrackId track, EnvironmentZone zone)
         {
             switch (zone)
             {
                 case EnvironmentZone.Village: return "VILLAGE DE NOËL";
-                case EnvironmentZone.PineForest: return "FORÊT ENCHANTÉE";
+                case EnvironmentZone.PineForest: return "FORÊT DE SAPINS";
                 case EnvironmentZone.Station: return "GARE DE NOËL";
                 case EnvironmentZone.FrozenLakeBridge: return "LAC GELÉ";
                 case EnvironmentZone.IceTunnel: return "TUNNEL DE GLACE";
                 case EnvironmentZone.CastleApproach: return "CHÂTEAU DE GLACE";
-                case EnvironmentZone.NeonDistrict: return "MÉTROPOLE NÉON";
-                case EnvironmentZone.JungleRuins: return "JUNGLE MYSTÉRIEUSE";
+                case EnvironmentZone.NeonDistrict: return "VILLE FUTURISTE";
+                case EnvironmentZone.JungleRuins: return "JUNGLE TROPICALE";
                 case EnvironmentZone.CandyDesert: return "DÉSERT DORÉ";
                 default: return "FROST RUN";
             }
@@ -255,10 +377,10 @@ namespace PereNoelDash
                             new Vector3(side * 4.30f, 0.45f, z), 0.11f, 0.90f,
                             MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x6B4423)),
                             Vector3.zero, false);
-                        SmallSphere(t, "JungleGlowFlower",
-                            new Vector3(side * 4.30f, 0.98f, z), 0.20f,
+                        Flower3D(t, new Vector3(side * 4.30f, 0.48f, z), 0.78f,
                             MaterialLibrary.GetPulsing(DesignSystem.Hex(0xFF4FD8),
-                                i * 0.18f, 1.7f), Vector3.zero, false);
+                                i * 0.18f, 1.7f),
+                            MaterialLibrary.Get(DesignSystem.PremiumGold, 1.25f), i * 0.7f);
                     }
                     else if (desert)
                     {
@@ -340,7 +462,7 @@ namespace PereNoelDash
         }
 
         /// <summary>Dispatch des zones + portail d'entrée + transition douce.</summary>
-        private static void BuildZone(Transform t, EnvironmentZone zone, int index, System.Random rng)
+        private static void BuildZone(Transform t, TrackId track, EnvironmentZone zone, int index, System.Random rng)
         {
             BuildZoneCommon(t, zone, index, rng);
             switch (zone)
@@ -357,11 +479,11 @@ namespace PereNoelDash
             }
             if (index == 0)
             {
-                ZoneGateway(t, zone);
+                ZoneGateway(t, track, zone);
                 // Transition progressive : deux props signature de la zone
                 // précédente subsistent en arrière-plan latéral, la nouvelle
                 // zone occupe déjà le premier plan. Pas de coupure brutale.
-                EnvironmentZone previous = EnvironmentZones.GetPreviousZone(zone);
+                EnvironmentZone previous = EnvironmentZones.GetPreviousZone(track, zone);
                 SignatureProp(t, previous, -1, 6.5f, rng);
                 SignatureProp(t, previous, 1, -1.5f, rng);
             }
@@ -1269,9 +1391,9 @@ namespace PereNoelDash
                     PrimitiveBuilder.Sphere(t, "Bush", new Vector3(side * 4.85f, 0.28f, z),
                         new Vector3(1.05f, 0.65f, 0.90f), PrimitiveBuilder.MatHex(0x2F6B3A),
                         Vector3.zero, false);
-                    SmallSphere(t, "GlowFlower", new Vector3(side * 4.60f, 0.58f, z - 0.2f), 0.17f,
+                    Flower3D(t, new Vector3(side * 4.60f, 0.04f, z - 0.2f), 0.82f,
                         MaterialLibrary.GetPulsing(DesignSystem.Hex(0xFF4FD8), i * 0.17f, 1.8f),
-                        Vector3.zero, false);
+                        MaterialLibrary.Get(DesignSystem.PremiumGold, 1.25f), i * 0.9f + side);
                 }
                 // Torches dorées à flamme pulsante + halo.
                 for (int i = 0; i < 2; i++)

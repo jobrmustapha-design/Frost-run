@@ -63,6 +63,7 @@ namespace PereNoelDash
 
         private static Camera _sharedCamera;
         private Vector3 _badgeBaseScale = Vector3.one;
+        private bool _badgeScaleCaptured;
         private Vector3 _badgeBaseLocalPos;
         private bool _badgeBaseCaptured;
         private float _time;
@@ -85,15 +86,21 @@ namespace PereNoelDash
         private void Start()
         {
             FitBadgeLabel();
-            if (Badge != null) _badgeBaseScale = Badge.localScale;
+            CaptureBadgeScale();
+        }
+
+        private void CaptureBadgeScale()
+        {
+            if (Badge == null || _badgeScaleCaptured) return;
+            _badgeBaseScale = Badge.localScale;
+            _badgeScaleCaptured = true;
         }
 
         private void OnEnable()
         {
             _time = 0f;
             FitBadgeLabel();
-            if (Badge != null && _badgeBaseScale == Vector3.one)
-                _badgeBaseScale = Badge.localScale;
+            CaptureBadgeScale();
             ClearMotion();
             if (!ActiveViews.Contains(this)) ActiveViews.Add(this);
         }
@@ -190,6 +197,7 @@ namespace PereNoelDash
             }
             if (Motion != ObstacleMotion.None) UpdateMotion();
 
+            CaptureBadgeScale();
             if (Badge == null || !Badge.gameObject.activeSelf) return;
             // Au-delà de 70 m le badge est illisible et coûte un billboard :
             // on le laisse fixe (il réapparaîtra en approchant).
@@ -206,7 +214,7 @@ namespace PereNoelDash
             if (_sharedCamera != null)
             {
                 float dist = Vector3.Distance(_sharedCamera.transform.position, Badge.position);
-                distScale = Mathf.Clamp(dist / 18f, 1f, 1.45f);
+                distScale = Mathf.Clamp(dist / 20f, 1f, 1.28f);
             }
             Badge.localScale = _badgeBaseScale * (pulse * distScale);
         }

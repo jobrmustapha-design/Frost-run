@@ -62,11 +62,11 @@ namespace PereNoelDash
 
             switch (kind)
             {
-                case ObstacleKind.GiftCrates: BuildGiftCrates(t, variant); break;
-                case ObstacleKind.FallenPine: BuildFallenPine(t); break;
-                case ObstacleKind.IceBlocks: BuildIceBlocks(t, variant); break;
-                case ObstacleKind.GiantSnowball: BuildGiantSnowball(t, view); break;
-                case ObstacleKind.IceWall: BuildIceWall(t); break;
+                case ObstacleKind.GiftCrates: BuildGiftCrates(t, track, variant); break;
+                case ObstacleKind.FallenPine: BuildFallenPine(t, track); break;
+                case ObstacleKind.IceBlocks: BuildIceBlocks(t, track, variant); break;
+                case ObstacleKind.GiantSnowball: BuildGiantSnowball(t, track, view); break;
+                case ObstacleKind.IceWall: BuildIceWall(t, track); break;
                 case ObstacleKind.Wagon: BuildWagon(t, length, variant, false); view.TopY = WagonRoofY; break;
                 case ObstacleKind.ChristmasTrain: BuildTrain(t, length, variant); view.TopY = TrackPlanner.TrainRoofHeight; break;
                 case ObstacleKind.JumpBarrier: BuildJump(t, track); break;
@@ -78,11 +78,41 @@ namespace PereNoelDash
             // Kits premium (inactifs par défaut, activés par ObstacleView
             // quand le planificateur assigne le mouvement correspondant).
             if (kind == ObstacleKind.ChristmasTrain) BuildIncomingTrainKit(t, length, view);
-            if (kind == ObstacleKind.Snowman) BuildSlideTrailKit(t, view);
+            if (kind == ObstacleKind.Snowman) BuildSlideTrailKit(t, track, view);
 
             view.CauseFr = "Collision avec : " + NameFr(track, kind) + " !";
             view.CauseEn = "You crashed into the " + NameEn(track, kind) + "!";
             BuildBadge(t, action, kind, length, hasRamp, view);
+
+            // Fusion statique 1.3.0 : le corps de l'obstacle est combiné
+            // par matériau quantifié sur la palette partagée (le badge,
+            // couleurs d'action exactes, est fusionné à part sans
+            // quantification). Les groupes pilotés (badge billboard,
+            // kits train arrivant/doré, traînée, boule roulante) sont
+            // fusionnés séparément dans leur propre scope pour garder
+            // leurs animations/activations.
+            MergeOptions bodyOptions = MergeOptions.Decor;
+            bodyOptions.ExcludedGroups = new[]
+            {
+                "Badge", "WarningBeacon", "GoldenTrim",
+                "SlideTrail", "RollingBall",
+            };
+            EnvironmentMeshMerger.MergeStaticDecor(root, bodyOptions);
+            if (view.Badge != null)
+                EnvironmentMeshMerger.MergeStaticDecor(view.Badge.gameObject,
+                    MergeOptions.Gameplay(null));
+            if (view.WarningVisual != null)
+                EnvironmentMeshMerger.MergeStaticDecor(
+                    view.WarningVisual.gameObject, MergeOptions.Gameplay(null));
+            if (view.GoldenVisual != null)
+                EnvironmentMeshMerger.MergeStaticDecor(
+                    view.GoldenVisual.gameObject, MergeOptions.Gameplay(null));
+            if (view.SlideTrailVisual != null)
+                EnvironmentMeshMerger.MergeStaticDecor(
+                    view.SlideTrailVisual.gameObject, MergeOptions.Gameplay(null));
+            if (view.RollingVisual != null)
+                EnvironmentMeshMerger.MergeStaticDecor(
+                    view.RollingVisual.gameObject, MergeOptions.Gameplay(null));
             return root;
         }
 
@@ -102,22 +132,32 @@ namespace PereNoelDash
             for (int side = -1; side <= 1; side += 2)
             {
                 PrimitiveBuilder.Sphere(warning, "BeaconLight",
-                    new Vector3(side * 0.82f, 2.78f, -0.12f), 0.30f, beaconRed,
+                    new Vector3(side * 0.84f, 2.86f, -0.14f), 0.44f, beaconRed,
                     Vector3.zero, false);
                 PrimitiveBuilder.Sphere(warning, "BeaconCore",
-                    new Vector3(side * 0.82f, 2.78f, -0.24f), 0.16f, beaconGold,
+                    new Vector3(side * 0.84f, 2.86f, -0.30f), 0.24f, beaconGold,
                     Vector3.zero, false);
                 PrimitiveBuilder.Cylinder(warning, "BeaconPost",
                     new Vector3(side * 0.82f, 2.58f, -0.05f), 0.045f, 0.22f,
                     PrimitiveBuilder.MatHex(0x1F2937), Vector3.zero, false);
             }
             // Faisceau de phare vers le joueur (-Z), voile transparent.
+            // 1.3.0 : plus large/long et phare central émissif, le train
+            // arrivant doit s'imposer dès l'entrée dans le brouillard.
             PrimitiveBuilder.Cone(warning, "HeadlightBeam",
-                new Vector3(0f, 1.55f, -2.6f), 1.05f, 4.6f,
-                MaterialLibrary.GetTransparent(new Color(1f, 0.88f, 0.62f, 0.16f), 1.2f),
+                new Vector3(0f, 1.55f, -3.4f), 1.55f, 6.2f,
+                MaterialLibrary.GetTransparent(new Color(1f, 0.88f, 0.62f, 0.22f), 1.5f),
                 new Vector3(90f, 0f, 0f), false);
+            PrimitiveBuilder.Sphere(warning, "HeadlightCore",
+                new Vector3(0f, 1.55f, -0.30f), 0.52f,
+                MaterialLibrary.Get(new Color(1f, 0.90f, 0.66f), 2.6f),
+                Vector3.zero, false);
+            PrimitiveBuilder.Torus(warning, "HeadlightRing",
+                new Vector3(0f, 1.55f, -0.34f), 0.34f, 0.07f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.4f),
+                Vector3.zero, false);
             PrimitiveBuilder.Label(warning, "WarningMark",
-                new Vector3(0f, 3.30f, -0.20f), "!", DesignSystem.CoralRed, 0.85f);
+                new Vector3(0f, 3.42f, -0.20f), "!", DesignSystem.CoralRed, 0.95f);
             warning.gameObject.SetActive(false);
             view.WarningVisual = warning;
 
@@ -148,12 +188,13 @@ namespace PereNoelDash
         }
 
         // ---------- Traînée de neige du bonhomme qui glisse latéralement ----------
-        private static void BuildSlideTrailKit(Transform t, ObstacleView view)
+        private static void BuildSlideTrailKit(Transform t, TrackId track, ObstacleView view)
         {
             Transform trail = PrimitiveBuilder.Group(t, "SlideTrail",
                 new Vector3(0.75f, 0.10f, 0.15f));
-            Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
-            Material ice = MaterialLibrary.Get(DesignSystem.ElectricCyan, 0.8f);
+            ObstaclePalette palette = PaletteFor(track);
+            Material white = palette.Cap;
+            Material ice = MaterialLibrary.Get(palette.Accent, 0.8f);
             for (int i = 0; i < 5; i++)
             {
                 PrimitiveBuilder.Sphere(trail, "SnowSpray",
@@ -176,20 +217,24 @@ namespace PereNoelDash
             switch (action)
             {
                 case ObstacleAction.Jump:
-                    text = "↑ SAUTE"; color = DesignSystem.SuccessGreen; y = 1.52f; break;
+                    text = "↑ SAUTE"; color = DesignSystem.SuccessGreen; y = 1.46f; break;
                 case ObstacleAction.Slide:
-                    text = "↓ GLISSE"; color = PrimitiveBuilder.Hex(0xF97316); y = 2.22f; break;
+                    text = "↓ GLISSE"; color = PrimitiveBuilder.Hex(0xF97316); y = 2.12f; break;
                 case ObstacleAction.Dodge:
-                    text = "←→ ESQUIVE"; color = DesignSystem.CoralRed; y = 2.48f; break;
+                    text = "←→ ESQUIVE"; color = DesignSystem.CoralRed; y = 2.34f; break;
                 default:
                     text = "RAMPE !"; color = DesignSystem.PremiumGold; y = 2.00f; break;
             }
 
             float badgeZ = 0f;
-            if (kind == ObstacleKind.ChristmasTrain) { y = 3.45f; badgeZ = -length * 0.5f + 0.6f; if (hasRamp) text = "↑ RAMPE / ESQUIVE"; }
-            else if (kind == ObstacleKind.Wagon) { y = 3.15f; badgeZ = -length * 0.5f + 0.6f; }
-            else if (kind == ObstacleKind.GiantSnowball) { y = 2.55f; }
+            if (kind == ObstacleKind.ChristmasTrain) { y = 3.28f; badgeZ = -length * 0.5f + 0.6f; if (hasRamp) text = "↑ RAMPE / ESQUIVE"; }
+            else if (kind == ObstacleKind.Wagon) { y = 3.00f; badgeZ = -length * 0.5f + 0.6f; }
+            else if (kind == ObstacleKind.GiantSnowball) { y = 2.42f; }
             Transform badge = PrimitiveBuilder.Group(parent, "Badge", new Vector3(0f, y, badgeZ));
+            // Échelle de base réduite (1.3.0) : panneau lisible mais qui
+            // ne recouvre plus le HUD haut ; ObstacleView applique son
+            // pulse/échelle distance par-dessus cette base.
+            badge.localScale = Vector3.one * 0.84f;
             // Cadre couleur action (émissif léger) + panneau bleu nuit + texte Baloo2.
             PrimitiveBuilder.Box(badge, "BadgeBorder", new Vector3(0f, 0f, 0.02f),
                 new Vector3(1.78f, 0.56f, 0.05f), MaterialLibrary.Get(color, 0.45f), Vector3.zero, false);
@@ -207,19 +252,92 @@ namespace PereNoelDash
             view.FitBadgeLabel();
         }
 
-        // ---------- noms / causes ----------
+        // ---------- noms / causes (par circuit) ----------
         private static string NameFr(TrackId track, ObstacleKind kind)
         {
             switch (kind)
             {
-                case ObstacleKind.JumpBarrier: return track == TrackId.IceKingdom ? "barrière givrée" : "barrière";
+                case ObstacleKind.JumpBarrier:
+                    switch (track)
+                    {
+                        case TrackId.ChristmasVillage: return "caisses du marché";
+                        case TrackId.EnchantedForest: return "champignons lumineux";
+                        case TrackId.TropicalIsland: return "planches de surf";
+                        case TrackId.VolcanoKingdom: return "rochers de lave";
+                        case TrackId.FantasyMountains: return "rochers d'altitude";
+                        case TrackId.NeonCity: return "barrière laser";
+                        case TrackId.Jungle: return "tronc moussu";
+                        case TrackId.GoldenDesert: return "rocher du désert";
+                        default: return "barrière givrée";
+                    }
                 case ObstacleKind.GiftCrates: return "caisses de cadeaux";
-                case ObstacleKind.FallenPine: return "sapin tombé";
-                case ObstacleKind.IceBlocks: return "blocs de glace";
-                case ObstacleKind.SlideArch: return track == TrackId.IceKingdom ? "branche givrée" : "arche suspendue";
-                case ObstacleKind.Snowman: return "bonhomme de neige";
-                case ObstacleKind.GiantSnowball: return "boule de neige géante";
-                case ObstacleKind.IceWall: return "mur de glace";
+                case ObstacleKind.FallenPine:
+                    return track == TrackId.TropicalIsland ? "palmier tombé"
+                        : track == TrackId.NeonCity ? "poutre tombée"
+                        : track == TrackId.VolcanoKingdom ? "pilier de basalte"
+                        : "sapin tombé";
+                case ObstacleKind.IceBlocks:
+                    switch (track)
+                    {
+                        case TrackId.VolcanoKingdom: return "blocs de basalte";
+                        case TrackId.GoldenDesert: return "blocs de grès";
+                        case TrackId.Jungle: return "blocs de temple";
+                        case TrackId.EnchantedForest: return "blocs moussus";
+                        case TrackId.TropicalIsland: return "caisses du port";
+                        case TrackId.NeonCity: return "blocs holographiques";
+                        case TrackId.FantasyMountains: return "blocs de cristal";
+                        default: return "blocs de glace";
+                    }
+                case ObstacleKind.SlideArch:
+                    switch (track)
+                    {
+                        case TrackId.ChristmasVillage: return "auvent du marché";
+                        case TrackId.EnchantedForest: return "arche de racines";
+                        case TrackId.TropicalIsland: return "arche de palmiers";
+                        case TrackId.VolcanoKingdom: return "arche de basalte";
+                        case TrackId.FantasyMountains: return "arche rocheuse";
+                        case TrackId.NeonCity: return "enseigne néon";
+                        case TrackId.Jungle: return "arche de lianes";
+                        case TrackId.GoldenDesert: return "arche de pierre";
+                        default: return "branche givrée";
+                    }
+                case ObstacleKind.Snowman:
+                    switch (track)
+                    {
+                        case TrackId.ChristmasVillage: return "stand de marché";
+                        case TrackId.EnchantedForest: return "champignon géant";
+                        case TrackId.TropicalIsland: return "parasol géant";
+                        case TrackId.VolcanoKingdom: return "gardien de lave";
+                        case TrackId.FantasyMountains: return "rocher et pin";
+                        case TrackId.NeonCity: return "drone de sécurité";
+                        case TrackId.Jungle: return "plante carnivore";
+                        case TrackId.GoldenDesert: return "chariot de marché";
+                        default: return "bonhomme de neige";
+                    }
+                case ObstacleKind.GiantSnowball:
+                    switch (track)
+                    {
+                        case TrackId.VolcanoKingdom: return "boule de lave";
+                        case TrackId.TropicalIsland: return "ballon de plage géant";
+                        case TrackId.GoldenDesert: return "boule de sable";
+                        case TrackId.NeonCity: return "sphère holographique";
+                        case TrackId.Jungle: return "boule de lianes";
+                        case TrackId.EnchantedForest: return "boule de mousse";
+                        case TrackId.FantasyMountains: return "boule de roche";
+                        default: return "boule de neige géante";
+                    }
+                case ObstacleKind.IceWall:
+                    switch (track)
+                    {
+                        case TrackId.VolcanoKingdom: return "mur de basalte";
+                        case TrackId.GoldenDesert: return "mur de grès";
+                        case TrackId.Jungle: return "mur du temple";
+                        case TrackId.EnchantedForest: return "mur de racines";
+                        case TrackId.TropicalIsland: return "palissade du port";
+                        case TrackId.NeonCity: return "mur holographique";
+                        case TrackId.FantasyMountains: return "mur de cristal";
+                        default: return "mur de glace";
+                    }
                 case ObstacleKind.Wagon: return "wagon de Noël";
                 case ObstacleKind.ChristmasTrain: return "train de Noël";
                 default: return "rampe";
@@ -230,14 +348,26 @@ namespace PereNoelDash
         {
             switch (kind)
             {
-                case ObstacleKind.JumpBarrier: return "frosty barrier";
+                case ObstacleKind.JumpBarrier: return "barrier";
                 case ObstacleKind.GiftCrates: return "gift crates";
-                case ObstacleKind.FallenPine: return "fallen pine";
-                case ObstacleKind.IceBlocks: return "ice blocks";
-                case ObstacleKind.SlideArch: return "frosty branch";
-                case ObstacleKind.Snowman: return "snowman";
-                case ObstacleKind.GiantSnowball: return "giant snowball";
-                case ObstacleKind.IceWall: return "ice wall";
+                case ObstacleKind.FallenPine: return "fallen tree";
+                case ObstacleKind.IceBlocks: return "blocks";
+                case ObstacleKind.SlideArch: return "arch";
+                case ObstacleKind.Snowman:
+                    switch (track)
+                    {
+                        case TrackId.ChristmasVillage: return "market stall";
+                        case TrackId.EnchantedForest: return "giant mushroom";
+                        case TrackId.TropicalIsland: return "giant umbrella";
+                        case TrackId.VolcanoKingdom: return "lava guardian";
+                        case TrackId.FantasyMountains: return "boulder";
+                        case TrackId.NeonCity: return "security drone";
+                        case TrackId.Jungle: return "carnivorous plant";
+                        case TrackId.GoldenDesert: return "market cart";
+                        default: return "snowman";
+                    }
+                case ObstacleKind.GiantSnowball: return "giant ball";
+                case ObstacleKind.IceWall: return "wall";
                 case ObstacleKind.Wagon: return "Christmas wagon";
                 case ObstacleKind.ChristmasTrain: return "Christmas train";
                 default: return "ramp";
@@ -343,6 +473,97 @@ namespace PereNoelDash
                     PrimitiveBuilder.MatHex(0xFF4655), Vector3.zero, false);
                 PrimitiveBuilder.Cylinder(t, "MushroomStem", new Vector3(0.55f, 0.72f, -0.18f), 0.045f, 0.12f,
                     PrimitiveBuilder.Mat(DesignSystem.SoftWhite), Vector3.zero, false);
+            }
+            else if (track == TrackId.ChristmasVillage)
+            {
+                // Barrière du marché : caisses + tonneaux + guirlande.
+                Material wood = MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x9A6B3F));
+                PrimitiveBuilder.Box(t, "MarketCrateL", new Vector3(-0.55f, 0.36f, 0f),
+                    new Vector3(0.85f, 0.72f, 0.80f), wood, new Vector3(0f, 7f, 0f));
+                PrimitiveBuilder.Cylinder(t, "MarketBarrel", new Vector3(0.52f, 0.42f, 0f),
+                    0.40f, 0.84f, MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0xB07A45)));
+                PrimitiveBuilder.Torus(t, "BarrelRing", new Vector3(0.52f, 0.62f, 0f),
+                    0.41f, 0.035f, PrimitiveBuilder.MatHex(0x5C3D24), new Vector3(90f, 0f, 0f), false);
+                PrimitiveBuilder.Box(t, "GiftOnCrate", new Vector3(-0.50f, 0.92f, -0.05f),
+                    new Vector3(0.52f, 0.40f, 0.52f), PrimitiveBuilder.MatHex(0xD62839),
+                    new Vector3(0f, -12f, 0f));
+                PrimitiveBuilder.Sphere(t, "SnowCap", new Vector3(0.52f, 0.88f, 0f),
+                    new Vector3(0.78f, 0.16f, 0.78f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                    Vector3.zero, false);
+                Color[] bulbs = { DesignSystem.CoralRed, DesignSystem.PremiumGold, DesignSystem.ElectricCyan };
+                for (int i = 0; i < 6; i++)
+                    PrimitiveBuilder.Sphere(t, "GarlandBulb",
+                        new Vector3(-0.80f + i * 0.32f, 0.78f - Mathf.Sin(i / 5f * Mathf.PI) * 0.14f, -0.44f),
+                        0.085f, MaterialLibrary.Get(bulbs[i % 3], 1.8f), Vector3.zero, false);
+            }
+            else if (track == TrackId.EnchantedForest)
+            {
+                // Champignons lumineux à enjamber.
+                for (int i = 0; i < 3; i++)
+                {
+                    float x = -0.62f + i * 0.62f;
+                    float h = i == 1 ? 0.95f : 0.72f;
+                    PrimitiveBuilder.Cylinder(t, "MushStem", new Vector3(x, h * 0.38f, 0f),
+                        0.20f, h * 0.76f, PrimitiveBuilder.MatHex(0xF2E8D8));
+                    PrimitiveBuilder.Sphere(t, "MushCap", new Vector3(x, h, 0f),
+                        new Vector3(0.95f, 0.42f, 0.95f),
+                        MaterialLibrary.GetPulsing(DesignSystem.Hex(
+                            i == 0 ? 0xB388FF : i == 1 ? 0x4FE3C1 : 0xFF8FD8), i * 0.3f, 1.6f, 1.5f, 0.3f));
+                    PrimitiveBuilder.Sphere(t, "MushSpot", new Vector3(x + 0.18f, h + 0.16f, -0.22f),
+                        0.13f, MaterialLibrary.Get(DesignSystem.SoftWhite, 1f), Vector3.zero, false);
+                }
+                PrimitiveBuilder.Sphere(t, "MossBase", new Vector3(0f, 0.05f, 0.18f),
+                    new Vector3(1.9f, 0.20f, 0.8f), PrimitiveBuilder.MatHex(0x1E4D33),
+                    Vector3.zero, false);
+            }
+            else if (track == TrackId.TropicalIsland)
+            {
+                // Planches de surf + caisse du port.
+                for (int i = 0; i < 2; i++)
+                    PrimitiveBuilder.Capsule(t, "Surfboard",
+                        new Vector3(-0.55f + i * 0.55f, 0.52f, -0.05f), 0.50f, 1.55f,
+                        PrimitiveBuilder.MatHex(i == 0 ? 0xFF7A59 : 0x14B8A6),
+                        new Vector3(0f, 0f, 90f - (i == 0 ? 7f : -7f)));
+                PrimitiveBuilder.Box(t, "PortCrate", new Vector3(0.62f, 0.34f, 0.05f),
+                    new Vector3(0.68f, 0.68f, 0.68f), PrimitiveBuilder.MatHex(0xFFD166),
+                    new Vector3(0f, 10f, 0f));
+                PrimitiveBuilder.Star(t, "Starfish", new Vector3(0.62f, 0.74f, -0.28f), 0.34f,
+                    PrimitiveBuilder.MatHex(0xFF9F6B), Vector3.zero, false);
+                PrimitiveBuilder.Sphere(t, "SandMound", new Vector3(-0.2f, 0.04f, 0.30f),
+                    new Vector3(1.7f, 0.18f, 0.7f), PrimitiveBuilder.MatHex(0xF0D9A0),
+                    Vector3.zero, false);
+            }
+            else if (track == TrackId.VolcanoKingdom)
+            {
+                // Rochers de lave fumants.
+                Material basalt = PrimitiveBuilder.MatHex(0x33262B);
+                Material lava = MaterialLibrary.Get(DesignSystem.Hex(0xFF5A1E), 1.9f);
+                PrimitiveBuilder.Sphere(t, "LavaRockMain", new Vector3(-0.30f, 0.44f, 0f),
+                    new Vector3(1.30f, 0.95f, 0.85f), basalt);
+                PrimitiveBuilder.Sphere(t, "LavaRockSide", new Vector3(0.55f, 0.34f, 0.08f),
+                    new Vector3(0.88f, 0.72f, 0.72f), PrimitiveBuilder.MatHex(0x453038));
+                PrimitiveBuilder.Box(t, "LavaCrackA", new Vector3(-0.35f, 0.58f, -0.42f),
+                    new Vector3(0.55f, 0.09f, 0.05f), lava, new Vector3(0f, 0f, 24f), false);
+                PrimitiveBuilder.Box(t, "LavaCrackB", new Vector3(0.45f, 0.42f, -0.38f),
+                    new Vector3(0.42f, 0.08f, 0.05f), lava, new Vector3(0f, 0f, -30f), false);
+                PrimitiveBuilder.Cone(t, "EmberSpike", new Vector3(0.05f, 0.92f, -0.05f),
+                    0.20f, 0.55f, lava, Vector3.zero, false);
+            }
+            else if (track == TrackId.FantasyMountains)
+            {
+                // Rochers d'altitude + cristal.
+                Material rock = PrimitiveBuilder.MatHex(0x6E7A8A);
+                PrimitiveBuilder.Sphere(t, "RockMain", new Vector3(-0.32f, 0.42f, 0f),
+                    new Vector3(1.25f, 0.92f, 0.85f), rock);
+                PrimitiveBuilder.Sphere(t, "RockSide", new Vector3(0.55f, 0.32f, 0.06f),
+                    new Vector3(0.85f, 0.68f, 0.70f), PrimitiveBuilder.MatHex(0x55647A));
+                PrimitiveBuilder.Cone(t, "RockCrystal", new Vector3(0.08f, 0.88f, -0.10f),
+                    0.20f, 0.62f,
+                    MaterialLibrary.GetTransparent(new Color(0.55f, 0.90f, 1f, 0.85f), 1f),
+                    new Vector3(0f, 0f, -10f), false);
+                PrimitiveBuilder.Sphere(t, "RockSnow", new Vector3(-0.32f, 0.88f, 0f),
+                    new Vector3(0.85f, 0.16f, 0.60f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                    Vector3.zero, false);
             }
             else // Désert : rocher
             {
@@ -463,6 +684,113 @@ namespace PereNoelDash
                         PrimitiveBuilder.Sphere(t, "Flower", new Vector3(x + 0.08f, 1.30f, -0.14f), 0.10f,
                             MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFF4FD8), 0.5f), Vector3.zero, false);
                 }
+            }
+            else if (track == TrackId.ChristmasVillage)
+            {
+                // Auvent de stand de marché suspendu.
+                Material wood = MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x9A6B3F));
+                for (int side = -1; side <= 1; side += 2)
+                    PrimitiveBuilder.Cylinder(t, "StallPost", new Vector3(side * 1.0f, 0.80f, 0f),
+                        0.09f, 1.60f, wood);
+                for (int i = 0; i < 6; i++)
+                    PrimitiveBuilder.Box(t, "AwningStripe",
+                        new Vector3(-0.92f + i * 0.37f, 1.48f, 0f),
+                        new Vector3(0.37f, 0.42f, 0.85f),
+                        PrimitiveBuilder.MatHex(i % 2 == 0 ? 0xD62839 : 0xFFF8EC),
+                        new Vector3(10f, 0f, 0f), false);
+                PrimitiveBuilder.Sphere(t, "AwningSnow", new Vector3(0f, 1.74f, 0.05f),
+                    new Vector3(2.25f, 0.18f, 0.85f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                    Vector3.zero, false);
+                Color[] bulbs = { DesignSystem.PremiumGold, DesignSystem.CoralRed, DesignSystem.ElectricCyan };
+                for (int i = 0; i < 6; i++)
+                    PrimitiveBuilder.Sphere(t, "AwningBulb",
+                        new Vector3(-0.85f + i * 0.34f, 1.20f, -0.42f), 0.08f,
+                        MaterialLibrary.Get(bulbs[i % 3], 1.9f), Vector3.zero, false);
+                PrimitiveBuilder.Star(t, "AwningStar", new Vector3(0f, 1.30f, -0.48f), 0.32f,
+                    MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
+            }
+            else if (track == TrackId.EnchantedForest)
+            {
+                // Arche de racines + champignons pendants.
+                Material bark = MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x4A3524));
+                for (int side = -1; side <= 1; side += 2)
+                    PrimitiveBuilder.Cylinder(t, "RootPost", new Vector3(side * 1.0f, 0.80f, 0f),
+                        0.16f, 1.60f, bark, new Vector3(0f, 0f, side * 6f));
+                PrimitiveBuilder.Cylinder(t, "RootBeam", new Vector3(0f, 1.48f, 0f),
+                    0.17f, 2.25f, bark, new Vector3(0f, 0f, 90f));
+                for (int i = 0; i < 5; i++)
+                {
+                    float x = -0.80f + i * 0.40f;
+                    PrimitiveBuilder.Sphere(t, "RootLeaf", new Vector3(x, 1.62f, 0f),
+                        0.42f, PrimitiveBuilder.MatHex(i % 2 == 0 ? 0x2F9E6B : 0x37D995),
+                        Vector3.zero, false);
+                    PrimitiveBuilder.Cylinder(t, "GlowStem", new Vector3(x, 1.28f, -0.15f),
+                        0.035f, 0.22f, PrimitiveBuilder.MatHex(0xF2E8D8), Vector3.zero, false);
+                    PrimitiveBuilder.Sphere(t, "GlowCap", new Vector3(x, 1.16f, -0.15f),
+                        new Vector3(0.30f, 0.18f, 0.30f),
+                        MaterialLibrary.GetPulsing(DesignSystem.Hex(0x4FE3C1), i * 0.25f, 1.7f),
+                        Vector3.zero, false);
+                }
+            }
+            else if (track == TrackId.TropicalIsland)
+            {
+                // Arche de palmiers penchés.
+                Material trunk = PrimitiveBuilder.MatHex(0x8B5E34);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    PrimitiveBuilder.Cylinder(t, "PalmPost", new Vector3(side * 1.02f, 0.85f, 0f),
+                        0.13f, 1.75f, trunk, new Vector3(0f, 0f, side * 14f));
+                    for (int i = 0; i < 4; i++)
+                    {
+                        float angle = i / 4f * Mathf.PI * 2f;
+                        PrimitiveBuilder.Sphere(t, "PalmFrond",
+                            new Vector3(side * 0.72f + Mathf.Cos(angle) * 0.55f, 1.78f,
+                                Mathf.Sin(angle) * 0.55f),
+                            new Vector3(1.15f, 0.13f, 0.34f), PrimitiveBuilder.MatHex(0x1F9D66),
+                            new Vector3(0f, -angle * Mathf.Rad2Deg, -14f), false);
+                    }
+                }
+                PrimitiveBuilder.Cylinder(t, "PalmBeam", new Vector3(0f, 1.52f, 0f),
+                    0.10f, 2.0f, trunk, new Vector3(0f, 0f, 90f));
+                for (int i = 0; i < 4; i++)
+                    PrimitiveBuilder.Sphere(t, "Coconut",
+                        new Vector3(-0.60f + i * 0.40f, 1.30f, -0.12f), 0.17f,
+                        PrimitiveBuilder.MatHex(0x6B4423), Vector3.zero, false);
+            }
+            else if (track == TrackId.VolcanoKingdom)
+            {
+                // Arche de basalte + stalactites de lave.
+                Material basalt = PrimitiveBuilder.MatHex(0x33262B);
+                Material lava = MaterialLibrary.Get(DesignSystem.Hex(0xFF5A1E), 1.9f);
+                for (int side = -1; side <= 1; side += 2)
+                    PrimitiveBuilder.Cone(t, "BasaltPost", new Vector3(side * 1.0f, 0.85f, 0f),
+                        0.34f, 1.75f, basalt, new Vector3(0f, 0f, side * -5f));
+                PrimitiveBuilder.Box(t, "BasaltLintel", new Vector3(0f, 1.52f, 0f),
+                    new Vector3(2.35f, 0.45f, 0.55f), basalt);
+                PrimitiveBuilder.Box(t, "LintelLava", new Vector3(0f, 1.27f, -0.20f),
+                    new Vector3(2.35f, 0.09f, 0.08f), lava, Vector3.zero, false);
+                for (int i = 0; i < 4; i++)
+                    PrimitiveBuilder.Cone(t, "LavaDrip",
+                        new Vector3(-0.72f + i * 0.48f, 1.12f, -0.10f), 0.09f, 0.34f, lava,
+                        new Vector3(0f, 0f, 180f), false);
+            }
+            else if (track == TrackId.FantasyMountains)
+            {
+                // Arche rocheuse + stalactites de cristal.
+                Material rock = PrimitiveBuilder.MatHex(0x55647A);
+                for (int side = -1; side <= 1; side += 2)
+                    PrimitiveBuilder.Box(t, "RockPost", new Vector3(side * 1.0f, 0.80f, 0f),
+                        new Vector3(0.42f, 1.60f, 0.55f), rock, new Vector3(0f, side * 9f, 0f));
+                PrimitiveBuilder.Box(t, "RockLintel", new Vector3(0f, 1.55f, 0f),
+                    new Vector3(2.45f, 0.50f, 0.65f), rock);
+                PrimitiveBuilder.Sphere(t, "LintelSnow", new Vector3(0f, 1.85f, 0f),
+                    new Vector3(2.45f, 0.20f, 0.65f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                    Vector3.zero, false);
+                for (int i = 0; i < 4; i++)
+                    PrimitiveBuilder.Cone(t, "CrystalStalactite",
+                        new Vector3(-0.72f + i * 0.48f, 1.14f, -0.12f), 0.10f, 0.40f,
+                        MaterialLibrary.GetTransparent(new Color(0.55f, 0.90f, 1f, 0.85f), 1f),
+                        new Vector3(0f, 0f, 180f), false);
             }
             else // Désert : arche de pierre
             {
@@ -639,6 +967,127 @@ namespace PereNoelDash
                         PrimitiveBuilder.MatHex(0x1B2340), Vector3.zero, false);
                 }
             }
+            else if (track == TrackId.ChristmasVillage)
+            {
+                // Stand de marché complet (bloque la voie).
+                Material wood = MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x9A6B3F));
+                PrimitiveBuilder.Box(t, "StallBody", new Vector3(0f, 0.70f, 0f),
+                    new Vector3(1.70f, 1.05f, 0.95f), wood);
+                for (int side = -1; side <= 1; side += 2)
+                    PrimitiveBuilder.Cylinder(t, "StallPost", new Vector3(side * 0.82f, 1.45f, -0.42f),
+                        0.06f, 1.15f, wood, Vector3.zero, false);
+                for (int i = 0; i < 5; i++)
+                    PrimitiveBuilder.Box(t, "StallAwning",
+                        new Vector3(-0.76f + i * 0.38f, 2.08f, 0f),
+                        new Vector3(0.38f, 0.08f, 1.25f),
+                        PrimitiveBuilder.MatHex(i % 2 == 0 ? 0xD62839 : 0xFFF8EC),
+                        new Vector3(12f, 0f, 0f), false);
+                PrimitiveBuilder.Sphere(t, "StallSnow", new Vector3(0f, 2.22f, 0.08f),
+                    new Vector3(1.95f, 0.20f, 1.15f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                    Vector3.zero, false);
+                int[] giftColors = { 0xD62839, 0x0E7490, 0x166534 };
+                for (int i = 0; i < 3; i++)
+                    PrimitiveBuilder.Box(t, "StallGift",
+                        new Vector3(-0.50f + i * 0.50f, 1.38f, -0.28f),
+                        new Vector3(0.40f, 0.34f, 0.40f),
+                        PrimitiveBuilder.MatHex(giftColors[i]), new Vector3(0f, i * 15f, 0f));
+                PrimitiveBuilder.Label(t, "StallSign", new Vector3(0f, 1.82f, -0.52f),
+                    "MARCHÉ", DesignSystem.PremiumGold, 0.30f);
+            }
+            else if (track == TrackId.EnchantedForest)
+            {
+                // Champignon géant lumineux.
+                PrimitiveBuilder.Cylinder(t, "GiantStem", new Vector3(0f, 0.70f, 0f),
+                    0.42f, 1.40f, PrimitiveBuilder.MatHex(0xF2E8D8));
+                PrimitiveBuilder.Sphere(t, "GiantCap", new Vector3(0f, 1.62f, 0f),
+                    new Vector3(1.95f, 0.85f, 1.80f),
+                    MaterialLibrary.GetPulsing(DesignSystem.Hex(0xB388FF), 0.3f, 1.6f, 1.5f, 0.3f));
+                for (int i = 0; i < 5; i++)
+                {
+                    float angle = i / 5f * Mathf.PI * 2f;
+                    PrimitiveBuilder.Sphere(t, "GiantSpot",
+                        new Vector3(Mathf.Cos(angle) * 0.62f, 1.92f, Mathf.Sin(angle) * 0.55f),
+                        0.24f, MaterialLibrary.Get(DesignSystem.SoftWhite, 1.1f),
+                        Vector3.zero, false);
+                }
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    PrimitiveBuilder.Sphere(t, "GiantEye", new Vector3(side * 0.20f, 0.95f, -0.40f),
+                        0.13f, PrimitiveBuilder.MatHex(0x1B2340), Vector3.zero, false);
+                    PrimitiveBuilder.Cylinder(t, "GiantArm", new Vector3(side * 0.62f, 0.85f, 0f),
+                        0.09f, 0.75f, PrimitiveBuilder.MatHex(0xF2E8D8),
+                        new Vector3(0f, 0f, side * 58f), false);
+                }
+                PrimitiveBuilder.Disc(t, "GiantGlowPool", new Vector3(0f, 0.03f, 0f), 1.15f, 0.03f,
+                    MaterialLibrary.GetTransparent(new Color(0.65f, 0.55f, 1f, 0.25f), 0.8f));
+            }
+            else if (track == TrackId.TropicalIsland)
+            {
+                // Parasol géant + tonneaux du port.
+                PrimitiveBuilder.Cylinder(t, "UmbrellaPole", new Vector3(0f, 1.0f, 0f),
+                    0.07f, 2.0f, PrimitiveBuilder.MatHex(0xF2E8D8), new Vector3(0f, 0f, 6f));
+                PrimitiveBuilder.Cone(t, "UmbrellaTop", new Vector3(-0.22f, 2.12f, 0f),
+                    1.30f, 0.62f, PrimitiveBuilder.MatHex(0xFF7A59));
+                PrimitiveBuilder.Cone(t, "UmbrellaStripe", new Vector3(-0.22f, 2.20f, 0f),
+                    0.85f, 0.45f, PrimitiveBuilder.MatHex(0xFFF3D6), Vector3.zero, false);
+                for (int i = 0; i < 3; i++)
+                    PrimitiveBuilder.Cylinder(t, "PortBarrel",
+                        new Vector3(-0.62f + i * 0.62f, 0.46f, -0.18f), 0.34f, 0.92f,
+                        MaterialLibrary.GetWood(PrimitiveBuilder.Hex(
+                            i == 1 ? 0xB07A45 : 0x9A6B3F)));
+                PrimitiveBuilder.Torus(t, "LifeRing", new Vector3(0.55f, 1.30f, -0.42f),
+                    0.36f, 0.12f, PrimitiveBuilder.MatHex(0xFF7A59));
+                PrimitiveBuilder.Sphere(t, "SandBase", new Vector3(0f, 0.04f, 0.25f),
+                    new Vector3(1.9f, 0.20f, 1.1f), PrimitiveBuilder.MatHex(0xF0D9A0),
+                    Vector3.zero, false);
+            }
+            else if (track == TrackId.VolcanoKingdom)
+            {
+                // Gardien de lave (mini).
+                Material basalt = PrimitiveBuilder.MatHex(0x33262B);
+                Material lava = MaterialLibrary.Get(DesignSystem.Hex(0xFF5A1E), 1.9f);
+                PrimitiveBuilder.Box(t, "GuardianBody", new Vector3(0f, 0.95f, 0f),
+                    new Vector3(1.25f, 1.55f, 0.95f), basalt);
+                PrimitiveBuilder.Box(t, "GuardianCore", new Vector3(0f, 1.05f, -0.50f),
+                    new Vector3(0.52f, 0.78f, 0.07f), lava, Vector3.zero, false);
+                PrimitiveBuilder.Box(t, "GuardianHead", new Vector3(0f, 2.05f, 0f),
+                    new Vector3(0.92f, 0.82f, 0.85f), basalt);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    PrimitiveBuilder.Sphere(t, "GuardianEye",
+                        new Vector3(side * 0.23f, 2.12f, -0.45f), 0.16f, lava, Vector3.zero, false);
+                    PrimitiveBuilder.Cone(t, "GuardianHorn",
+                        new Vector3(side * 0.52f, 2.68f, 0f), 0.15f, 0.68f, basalt,
+                        new Vector3(0f, 0f, side * -24f), false);
+                    PrimitiveBuilder.Box(t, "GuardianArm",
+                        new Vector3(side * 0.82f, 1.05f, 0f), new Vector3(0.40f, 1.45f, 0.48f),
+                        basalt, new Vector3(0f, 0f, side * 9f));
+                    PrimitiveBuilder.Box(t, "GuardianFist",
+                        new Vector3(side * 0.95f, 0.28f, -0.10f), new Vector3(0.52f, 0.5f, 0.55f),
+                        PrimitiveBuilder.MatHex(0x453038));
+                }
+            }
+            else if (track == TrackId.FantasyMountains)
+            {
+                // Rocher + pin d'altitude.
+                Material rock = PrimitiveBuilder.MatHex(0x6E7A8A);
+                PrimitiveBuilder.Sphere(t, "Boulder", new Vector3(-0.25f, 0.72f, 0f),
+                    new Vector3(1.45f, 1.45f, 1.25f), rock);
+                PrimitiveBuilder.Sphere(t, "BoulderSnow", new Vector3(-0.25f, 1.42f, 0f),
+                    new Vector3(1.05f, 0.30f, 0.90f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                    Vector3.zero, false);
+                PrimitiveBuilder.Cylinder(t, "PineTrunk", new Vector3(0.68f, 0.65f, 0.10f),
+                    0.14f, 1.30f, MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x5C3D24)),
+                    new Vector3(0f, 0f, -7f));
+                PrimitiveBuilder.Cone(t, "PineTier1", new Vector3(0.76f, 1.65f, 0.10f),
+                    0.72f, 1.35f, PrimitiveBuilder.MatHex(0x2E6B4A));
+                PrimitiveBuilder.Cone(t, "PineTier2", new Vector3(0.82f, 2.35f, 0.10f),
+                    0.48f, 1.05f, PrimitiveBuilder.MatHex(0x2E6B4A));
+                PrimitiveBuilder.Cone(t, "PineCrystal", new Vector3(-0.75f, 0.55f, -0.35f),
+                    0.20f, 1.05f,
+                    MaterialLibrary.GetTransparent(new Color(0.55f, 0.90f, 1f, 0.85f), 1f),
+                    new Vector3(0f, 0f, 14f), false);
+            }
             else // Désert : chariot de marché
             {
                 Material wood = PrimitiveBuilder.MatHex(0x8B5E34);
@@ -784,10 +1233,92 @@ namespace PereNoelDash
                     MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
             }
         }
+
+        // ---------- palette d'obstacle par circuit (reskins V2.0) ----------
+        private struct ObstaclePalette
+        {
+            public Material Block;      // blocs / mur
+            public Material BlockSolid; // pics / dessus
+            public Material Cap;        // chapeau (neige, sable, mousse…)
+            public Color Accent;
+            public bool Snowy;
+        }
+
+        private static ObstaclePalette PaletteFor(TrackId track)
+        {
+            switch (track)
+            {
+                case TrackId.VolcanoKingdom:
+                    return new ObstaclePalette
+                    {
+                        Block = PrimitiveBuilder.MatHex(0x453038),
+                        BlockSolid = MaterialLibrary.Get(DesignSystem.Hex(0xFF5A1E), 1.6f),
+                        Cap = PrimitiveBuilder.MatHex(0x33262B),
+                        Accent = DesignSystem.Hex(0xFF7A2A), Snowy = false,
+                    };
+                case TrackId.GoldenDesert:
+                    return new ObstaclePalette
+                    {
+                        Block = PrimitiveBuilder.MatHex(0xC9A86A),
+                        BlockSolid = PrimitiveBuilder.MatHex(0xA8843F),
+                        Cap = PrimitiveBuilder.MatHex(0xE7B958),
+                        Accent = DesignSystem.Hex(0x14B8A6), Snowy = false,
+                    };
+                case TrackId.Jungle:
+                    return new ObstaclePalette
+                    {
+                        Block = PrimitiveBuilder.MatHex(0x9A8B6F),
+                        BlockSolid = PrimitiveBuilder.MatHex(0x77694F),
+                        Cap = PrimitiveBuilder.MatHex(0x2F9E44),
+                        Accent = DesignSystem.PremiumGold, Snowy = false,
+                    };
+                case TrackId.EnchantedForest:
+                    return new ObstaclePalette
+                    {
+                        Block = PrimitiveBuilder.MatHex(0x4E6B52),
+                        BlockSolid = MaterialLibrary.Get(DesignSystem.Hex(0x4FE3C1), 1.2f),
+                        Cap = PrimitiveBuilder.MatHex(0x2F9E6B),
+                        Accent = DesignSystem.Hex(0x7CF2C8), Snowy = false,
+                    };
+                case TrackId.TropicalIsland:
+                    return new ObstaclePalette
+                    {
+                        Block = MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0xB07A45)),
+                        BlockSolid = PrimitiveBuilder.MatHex(0xFF7A59),
+                        Cap = PrimitiveBuilder.MatHex(0xF0D9A0),
+                        Accent = DesignSystem.Hex(0x14B8A6), Snowy = false,
+                    };
+                case TrackId.NeonCity:
+                    return new ObstaclePalette
+                    {
+                        Block = MaterialLibrary.GetTransparent(new Color(0.30f, 0.75f, 1f, 0.55f), 1.1f),
+                        BlockSolid = MaterialLibrary.Get(DesignSystem.Hex(0xFF4FD8), 1.6f),
+                        Cap = MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.2f),
+                        Accent = DesignSystem.Hex(0xFF4FD8), Snowy = false,
+                    };
+                case TrackId.FantasyMountains:
+                    return new ObstaclePalette
+                    {
+                        Block = PrimitiveBuilder.MatHex(0x6E7A8A),
+                        BlockSolid = MaterialLibrary.GetTransparent(new Color(0.55f, 0.90f, 1f, 0.85f), 1f),
+                        Cap = PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                        Accent = DesignSystem.Hex(0x8FE3FF), Snowy = false,
+                    };
+                default: // glace + village : neige
+                    return new ObstaclePalette
+                    {
+                        Block = MaterialLibrary.GetIceTransparent(new Color(0.62f, 0.86f, 1f, 0.82f), 0.25f),
+                        BlockSolid = PrimitiveBuilder.MatHex(0x9FD8FF),
+                        Cap = PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                        Accent = DesignSystem.ElectricCyan, Snowy = true,
+                    };
+            }
+        }
+
         // ================= Nouveaux obstacles FROST RUN =================
 
         // ---------- Caisses de cadeaux basses (SAUTE, hauteur ≈ 0,95) ----------
-        private static void BuildGiftCrates(Transform t, int variant)
+        private static void BuildGiftCrates(Transform t, TrackId track, int variant)
         {
             int[] colors = { 0xD62839, 0x0E7490, 0x166534 };
             Material wood = PrimitiveBuilder.MatHex(0x8B5E34);
@@ -808,19 +1339,22 @@ namespace PereNoelDash
             PrimitiveBuilder.Box(t, "GiftTopRibbon", new Vector3(shift, 0.79f, -0.05f),
                 new Vector3(0.60f, 0.40f, 0.16f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
                 new Vector3(0f, 14f, 0f), false);
-            PrimitiveBuilder.Sphere(t, "SnowCap", new Vector3(-0.48f + shift, 0.63f, 0f),
-                new Vector3(0.80f, 0.14f, 0.72f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+            PrimitiveBuilder.Sphere(t, "CrateCap", new Vector3(-0.48f + shift, 0.63f, 0f),
+                new Vector3(0.80f, 0.14f, 0.72f), PaletteFor(track).Cap,
                 Vector3.zero, false);
             PrimitiveBuilder.Star(t, "CrateStar", new Vector3(shift, 0.78f, -0.36f), 0.26f,
                 MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.8f));
         }
 
         // ---------- Sapin tombé (SAUTE) ----------
-        private static void BuildFallenPine(Transform t)
+        private static void BuildFallenPine(Transform t, TrackId track)
         {
             Material bark = PrimitiveBuilder.MatHex(0x5C3D24);
-            Material pine = PrimitiveBuilder.MatHex(0x166534);
-            Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            Material pine = PrimitiveBuilder.MatHex(
+                track == TrackId.TropicalIsland ? 0x1F9D66
+                : track == TrackId.VolcanoKingdom ? 0x33262B
+                : track == TrackId.NeonCity ? 0x232B4D : 0x166534);
+            Material white = PaletteFor(track).Cap;
             // Tronc couché en travers de la voie.
             PrimitiveBuilder.Cylinder(t, "Trunk", new Vector3(0f, 0.34f, 0.10f), 0.17f, 2.05f,
                 bark, new Vector3(0f, 0f, 90f));
@@ -846,10 +1380,11 @@ namespace PereNoelDash
         }
 
         // ---------- Blocs de glace (SAUTE) ----------
-        private static void BuildIceBlocks(Transform t, int variant)
+        private static void BuildIceBlocks(Transform t, TrackId track, int variant)
         {
-            Material ice = MaterialLibrary.GetIceTransparent(new Color(0.62f, 0.86f, 1f, 0.82f), 0.25f);
-            Material iceSolid = PrimitiveBuilder.MatHex(0x9FD8FF);
+            ObstaclePalette palette = PaletteFor(track);
+            Material ice = palette.Block;
+            Material iceSolid = palette.BlockSolid;
             float shift = (variant - 1) * 0.18f;
             PrimitiveBuilder.RoundedBox(t, "IceBlockL", new Vector3(-0.50f + shift, 0.34f, 0f),
                 new Vector3(0.92f, 0.68f, 0.82f), 0.10f, ice, new Vector3(0f, 7f, 0f));
@@ -857,47 +1392,61 @@ namespace PereNoelDash
                 new Vector3(0.86f, 0.60f, 0.78f), 0.10f, ice, new Vector3(0f, -10f, 0f));
             PrimitiveBuilder.RoundedBox(t, "IceBlockTop", new Vector3(shift, 0.82f, -0.04f),
                 new Vector3(0.62f, 0.42f, 0.62f), 0.09f, iceSolid, new Vector3(0f, 18f, 0f));
-            PrimitiveBuilder.Sphere(t, "SnowCap", new Vector3(shift, 1.05f, -0.04f),
-                new Vector3(0.58f, 0.14f, 0.54f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+            PrimitiveBuilder.Sphere(t, "BlockCap", new Vector3(shift, 1.05f, -0.04f),
+                new Vector3(0.58f, 0.14f, 0.54f), palette.Cap,
                 Vector3.zero, false);
             for (int i = 0; i < 4; i++)
                 PrimitiveBuilder.Cone(t, "IceSpike",
                     new Vector3(-0.78f + i * 0.52f, 0.20f, -0.42f), 0.09f, 0.40f, iceSolid,
                     new Vector3(-24f, 0f, 0f), false);
-            PrimitiveBuilder.Star(t, "IceStar", new Vector3(shift, 0.82f, -0.38f), 0.24f,
-                MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.4f));
+            PrimitiveBuilder.Star(t, "BlockStar", new Vector3(shift, 0.82f, -0.38f), 0.24f,
+                MaterialLibrary.Get(palette.Accent, 1.4f));
         }
 
         // ---------- Boule de neige géante roulante (ESQUIVE) ----------
-        private static void BuildGiantSnowball(Transform t, ObstacleView view)
+        private static void BuildGiantSnowball(Transform t, TrackId track, ObstacleView view)
         {
             Transform ball = PrimitiveBuilder.Group(t, "RollingBall", new Vector3(0f, 0.95f, 0f));
             view.RollingVisual = ball;
-            Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            ObstaclePalette palette = PaletteFor(track);
+            Material white = palette.Snowy
+                ? PrimitiveBuilder.Mat(DesignSystem.SoftWhite)
+                : track == TrackId.TropicalIsland ? PrimitiveBuilder.MatHex(0xFF7A59)
+                : track == TrackId.GoldenDesert ? PrimitiveBuilder.MatHex(0xE7B958)
+                : track == TrackId.Jungle || track == TrackId.EnchantedForest
+                    ? PrimitiveBuilder.MatHex(0x2F9E44)
+                : palette.Block;
             PrimitiveBuilder.Sphere(ball, "BallCore", Vector3.zero, 1.90f, white);
             // Bosses + écharpe + carotte plantée : elle roule, tout tourne.
             PrimitiveBuilder.Sphere(ball, "BallLumpA", new Vector3(0.55f, 0.55f, -0.55f), 0.62f, white);
             PrimitiveBuilder.Sphere(ball, "BallLumpB", new Vector3(-0.62f, -0.35f, -0.50f), 0.55f, white);
             PrimitiveBuilder.Torus(ball, "BallScarf", new Vector3(0f, 0.15f, 0f), 0.92f, 0.13f,
-                PrimitiveBuilder.MatHex(0xD62839), new Vector3(78f, 0f, 18f));
-            PrimitiveBuilder.Cone(ball, "BallCarrot", new Vector3(0.25f, 0.55f, -0.95f), 0.11f, 0.55f,
-                PrimitiveBuilder.MatHex(0xF97316), new Vector3(-90f, 0f, 0f), false);
+                palette.Snowy ? PrimitiveBuilder.MatHex(0xD62839)
+                              : MaterialLibrary.Get(palette.Accent, 1.2f),
+                new Vector3(78f, 0f, 18f));
+            if (palette.Snowy)
+                PrimitiveBuilder.Cone(ball, "BallCarrot", new Vector3(0.25f, 0.55f, -0.95f), 0.11f, 0.55f,
+                    PrimitiveBuilder.MatHex(0xF97316), new Vector3(-90f, 0f, 0f), false);
+            else
+                PrimitiveBuilder.Cone(ball, "BallSpike", new Vector3(0.25f, 0.55f, -0.95f), 0.16f, 0.55f,
+                    palette.BlockSolid, new Vector3(-90f, 0f, 0f), false);
             for (int side = -1; side <= 1; side += 2)
                 PrimitiveBuilder.Sphere(ball, "CoalEye", new Vector3(side * 0.30f, 0.62f, -0.82f),
                     0.10f, PrimitiveBuilder.MatHex(0x1F2937), Vector3.zero, false);
             PrimitiveBuilder.Star(ball, "BallStar", new Vector3(-0.45f, 0.78f, -0.62f), 0.30f,
                 MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.9f));
-            // Traînée de neige au sol.
-            PrimitiveBuilder.Sphere(t, "SnowTrail", new Vector3(0f, 0.05f, 0.85f),
-                new Vector3(1.30f, 0.18f, 1.10f), white, Vector3.zero, false);
+            // Traînée au sol (neige, sable, mousse… selon circuit).
+            PrimitiveBuilder.Sphere(t, "BallTrail", new Vector3(0f, 0.05f, 0.85f),
+                new Vector3(1.30f, 0.18f, 1.10f), palette.Cap, Vector3.zero, false);
         }
 
         // ---------- Mur de glace plein (ESQUIVE) ----------
-        private static void BuildIceWall(Transform t)
+        private static void BuildIceWall(Transform t, TrackId track)
         {
-            Material ice = MaterialLibrary.GetIceTransparent(new Color(0.55f, 0.82f, 1f, 0.88f), 0.30f);
-            Material iceSolid = PrimitiveBuilder.MatHex(0x9FD8FF);
-            Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            ObstaclePalette palette = PaletteFor(track);
+            Material ice = palette.Block;
+            Material iceSolid = palette.BlockSolid;
+            Material white = palette.Cap;
             PrimitiveBuilder.RoundedBox(t, "WallMain", new Vector3(0f, 1.02f, 0f),
                 new Vector3(1.98f, 2.04f, 0.62f), 0.12f, ice);
             PrimitiveBuilder.Box(t, "WallSnowTop", new Vector3(0f, 2.10f, 0f),
@@ -910,9 +1459,9 @@ namespace PereNoelDash
                 PrimitiveBuilder.Cone(t, "WallIcicle", new Vector3(x + 0.18f, 1.78f, -0.34f),
                     0.05f, 0.34f, iceSolid, new Vector3(0f, 0f, 180f), false);
             }
-            // Flocon gravé lumineux au centre (face joueur).
+            // Étoile gravée lumineuse au centre (face joueur).
             PrimitiveBuilder.Star(t, "WallStar", new Vector3(0f, 1.25f, -0.36f), 0.62f,
-                MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.5f));
+                MaterialLibrary.Get(palette.Accent, 1.5f));
             PrimitiveBuilder.Torus(t, "WallRing", new Vector3(0f, 1.25f, -0.34f), 0.46f, 0.045f,
                 MaterialLibrary.Get(DesignSystem.SoftWhite, 0.9f), Vector3.zero, false);
             for (int side = -1; side <= 1; side += 2)

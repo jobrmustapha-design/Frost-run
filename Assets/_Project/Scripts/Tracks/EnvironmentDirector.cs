@@ -5,9 +5,14 @@ using UnityEngine.Rendering;
 namespace PereNoelDash
 {
     /// <summary>
-    /// Directeur d'environnement automatique : fait alterner les zones
-    /// du monde FROST RUN au fil de la distance SANS modifier
-    /// SegmentSpawner (hors périmètre environnement).
+    /// Directeur d'environnement automatique (V2.0, 9 circuits) :
+    ///  - circuits à zones internes (glace, village) : alternance de zones
+    ///    DANS le circuit choisi, jamais d'alternance entre circuits ;
+    ///  - autres circuits : décor du spawner (variantes signatures),
+    ///    ambiance fog/ambient signature appliquée chaque frame ;
+    ///  - météo effective appliquée (neige globale uniquement si le profil
+    ///    du circuit prévoit de la neige : glace + village en Auto) ;
+    ///  - branchement des surcharges OWNER sur CircuitCatalog.
     ///
     /// Principe : il observe les slots du spawner ; pour chaque slot, la
     /// distance de son centre = distance joueur + CenterZ. La zone et
@@ -20,13 +25,18 @@ namespace PereNoelDash
     ///  - le fondu d'ambiance fog/ambient entre zones (38 m),
     ///  - la pulsation des guirlandes (MaterialLibrary.TickPulsing),
     ///  - l'animation des aurores boréales (existante + ruban violet),
-    ///  - le culling : arrière-plan Far_ coupé au-delà de 85 m,
-    ///    ombres coupées au-delà de 48 m.
+    ///  - le culling générique (DecorCulling) : décor masqué au-delà
+    ///    du brouillard, Far_ et ombres coupés par paliers, particules
+    ///    budgétées par distance et qualité adaptative,
+    ///  - l'overlay fog de tempête (rafales) si la météo prévoit la neige.
     ///
     /// DÉSACTIVATION : mettre EnvironmentZones.ManualIntegration = true
     /// avant le premier segment si SegmentSpawner pilote les zones
     /// lui-même via CreateZoneSegment (voir EnvironmentZones).
     /// </summary>
+    // Ordre tardif : l'overlay tempête s'applique après l'ambiance des
+    // zones et après le fog de PowerUpManager.
+    [DefaultExecutionOrder(500)]
     public class EnvironmentDirector : MonoBehaviour
     {
         private SegmentSpawner _spawner;
@@ -38,10 +48,7 @@ namespace PereNoelDash
         {
             public GameObject Decor;
             public int Key = -1;
-            public Renderer[] FarRenderers;
-            public Renderer[] AllRenderers;
-            public bool FarVisible = true;
-            public bool ShadowsOn = true;
+            public readonly DecorCullingState Culling = new DecorCullingState();
         }
 
         private SlotState[] _states;
@@ -57,11 +64,31 @@ namespace PereNoelDash
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
         {
+            WireOwnerOverrides();
             if (EnvironmentZones.ManualIntegration) return;
             if (FindFirstObjectByType<EnvironmentDirector>() != null) return;
             GameObject go = new GameObject("EnvironmentDirector");
             DontDestroyOnLoad(go);
             go.AddComponent<EnvironmentDirector>();
+        }
+
+        /// <summary>
+        /// Branche les surcharges OWNER (dashboard admin) sur les délégués
+        /// de CircuitCatalog : déblocage forcé, activation, difficulté,
+        /// récompenses, météo (enabled + mode) et mode TEST.
+        /// </summary>
+        public static void WireOwnerOverrides()
+        {
+            CircuitCatalog.OwnerTestMode = () => OwnerOverrides.TestModeEnabled;
+            CircuitCatalog.OwnerForceUnlocked = OwnerOverrides.IsTrackForceUnlocked;
+            CircuitCatalog.OwnerTrackEnabled = OwnerOverrides.IsTrackEnabled;
+            CircuitCatalog.OwnerDifficultyMultiplier =
+                OwnerOverrides.TrackDifficultyMultiplier;
+            CircuitCatalog.OwnerRewardMultiplier =
+                OwnerOverrides.TrackRewardMultiplier;
+            CircuitCatalog.OwnerWeatherEnabled = OwnerOverrides.WeatherEnabledFor;
+            CircuitCatalog.OwnerWeatherMode =
+                track => (int)OwnerOverrides.WeatherModeFor(track);
         }
 
         /// <summary>
@@ -74,11 +101,12 @@ namespace PereNoelDash
         {
             if (slot == null || slot.Root == null) return;
             EnsurePool();
-            int key = EnvironmentZones.PoolKey(zone, segmentIndexInZone);
+            TrackId track = _spawner != null ? _spawner.CurrentTrack : TrackId.IceKingdom;
+            int key = EnvironmentZones.PoolKey(track, zone, segmentIndexInZone);
             GameObject decor = TakeFromPool(key);
             if (decor == null)
                 decor = TrackEnvironmentFactory.CreateZoneSegment(
-                    TrackId.IceKingdom, zone, segmentIndexInZone);
+                    track, zone, segmentIndexInZone);
             decor.transform.SetParent(slot.Root, false);
             decor.transform.localPosition = Vector3.zero;
             decor.transform.localRotation = Quaternion.identity;
@@ -126,9 +154,12 @@ namespace PereNoelDash
                 return;
             }
 
-            // Pulsations + aurores : toujours, même hors course (menu).
+            // Pulsations toujours ; aurores uniquement sur circuits neige.
             MaterialLibrary.TickPulsing(Time.time);
-            AnimateAurora();
+            TrackId auroraTrack = _spawner != null
+                ? _spawner.CurrentTrack : CircuitCatalog.SelectedTrack;
+            if (CircuitCatalog.SnowAllowed(auroraTrack)) AnimateAurora();
+            else HideAurora();
 
             if (_spawner == null)
             {
@@ -142,15 +173,23 @@ namespace PereNoelDash
                 for (int i = 0; i < _states.Length; i++) _states[i] = new SlotState();
             }
 
-            if (_spawner.CurrentTrack != TrackId.IceKingdom)
+            TrackId track = _spawner.CurrentTrack;
+            float distance = GameManager.Instance != null ? GameManager.Instance.Distance : 0f;
+
+            // Ambiance signature du circuit (fondu de zones ou palette fixe)
+            // + météo effective (neige globale strictement conditionnée).
+            EnvironmentZones.ApplyAmbienceForDistance(distance, track);
+            ApplyWeather(track, distance);
+            ApplyStars(track);
+            CircuitAmbience.Update(track);
+
+            if (!EnvironmentZones.HasInternalZones(track))
             {
                 if (_activeOnIce) RestoreSpawnerDecors();
+                ApplyStormOverlay(Time.deltaTime);
                 return;
             }
             _activeOnIce = true;
-
-            float distance = GameManager.Instance != null ? GameManager.Instance.Distance : 0f;
-            EnvironmentZones.ApplyAmbienceForDistance(distance);
 
             SegmentSpawner.SegmentSlot[] slots = _spawner.Slots;
             for (int i = 0; i < slots.Length; i++)
@@ -158,9 +197,9 @@ namespace PereNoelDash
                 SegmentSpawner.SegmentSlot slot = slots[i];
                 SlotState state = _states[i];
                 float centerDistance = distance + slot.CenterZ;
-                EnvironmentZone zone = EnvironmentZones.GetZoneForDistance(centerDistance);
+                EnvironmentZone zone = EnvironmentZones.GetZoneForDistance(centerDistance, track);
                 int index = EnvironmentZones.GetSegmentIndexInZone(centerDistance);
-                int key = EnvironmentZones.PoolKey(zone, index);
+                int key = EnvironmentZones.PoolKey(track, zone, index);
 
                 if (state.Key != key || state.Decor == null)
                 {
@@ -168,65 +207,103 @@ namespace PereNoelDash
                     GameObject decor = TakeFromPool(key);
                     if (decor == null)
                         decor = TrackEnvironmentFactory.CreateZoneSegment(
-                            TrackId.IceKingdom, zone, index);
+                            track, zone, index);
                     decor.transform.SetParent(slot.Root, false);
                     decor.transform.localPosition = Vector3.zero;
                     decor.transform.localRotation = Quaternion.identity;
                     decor.SetActive(true);
                     state.Decor = decor;
                     state.Key = key;
-                    CacheRenderers(state, decor);
-                    state.FarVisible = true;
-                    state.ShadowsOn = true;
+                    state.Culling.Cache(decor);
                 }
                 // Le spawner réactive son décor au recyclage : on le remasque.
                 if (slot.Decor != null && slot.Decor.activeSelf)
                     slot.Decor.SetActive(false);
 
-                ApplyCulling(state, slot.CenterZ);
+                state.Culling.Apply(slot.CenterZ);
             }
+            ApplyStormOverlay(Time.deltaTime);
         }
 
-        private void CacheRenderers(SlotState state, GameObject decor)
+        // ---------- météo effective (règle neige absolue) ----------
+        // La neige ambiante globale suit le profil du circuit choisi,
+        // modulé par l'occasion (village) et l'état de course. Hors
+        // circuits neige (Auto) : débit strictement nul, aucun flocon.
+        private GameObject _stars;
+        private bool _starsSearched;
+
+        /// <summary>Étoiles du ciel uniquement la nuit : désert et île en
+        /// plein soleil n'ont ni étoiles ni points blancs type neige.</summary>
+        private void ApplyStars(TrackId track)
         {
-            // Allocations uniquement lors d'un changement de décor (recyclage).
-            state.AllRenderers = decor.GetComponentsInChildren<Renderer>(true);
-            var far = new List<Renderer>();
-            for (int i = 0; i < state.AllRenderers.Length; i++)
+            if (!_starsSearched)
             {
-                if (state.AllRenderers[i].name.StartsWith("MergedFar_"))
-                    far.Add(state.AllRenderers[i]);
+                _starsSearched = true;
+                _stars = GameObject.Find("Stars");
             }
-            state.FarRenderers = far.ToArray();
+            if (_stars == null) return;
+            bool night = track != TrackId.GoldenDesert
+                && track != TrackId.TropicalIsland
+                && track != TrackId.VolcanoKingdom; // ciel de fumée, pas d'étoiles
+            if (_stars.activeSelf != night) _stars.SetActive(night);
         }
 
-        private void ApplyCulling(SlotState state, float centerZ)
+        private void ApplyWeather(TrackId track, float distance)
         {
-            bool farVisible = centerZ < 85f;
-            if (farVisible != state.FarVisible && state.FarRenderers != null)
-            {
-                state.FarVisible = farVisible;
-                for (int i = 0; i < state.FarRenderers.Length; i++)
-                    if (state.FarRenderers[i] != null)
-                        state.FarRenderers[i].enabled = farVisible;
-            }
-            bool shadowsOn = centerZ < 48f;
-            if (shadowsOn != state.ShadowsOn && state.AllRenderers != null)
-            {
-                state.ShadowsOn = shadowsOn;
-                for (int i = 0; i < state.AllRenderers.Length; i++)
-                {
-                    Renderer renderer = state.AllRenderers[i];
-                    if (renderer == null) continue;
-                    if (!shadowsOn)
-                        renderer.shadowCastingMode = ShadowCastingMode.Off;
-                    // Réactivation : seuls les meshes fusionnés non transparents
-                    // projettent (les pièces d'origine lointaines restent off,
-                    // sans impact visible à cette distance).
-                    else if (renderer.name.StartsWith("Merged_"))
-                        renderer.shadowCastingMode = ShadowCastingMode.On;
-                }
-            }
+            EffectsManager effects = EffectsManager.Instance;
+            if (effects == null) return;
+            WeatherProfile weather = EnvironmentZones.GetTrackWeatherAt(track, distance);
+            GameManager gm = GameManager.Instance;
+            bool racing = gm != null &&
+                (gm.State == GameState.Playing || gm.State == GameState.Countdown);
+            float intensity = weather.HasSnow
+                ? Mathf.Clamp01(weather.Intensity) * (racing ? 1f : 0.45f)
+                    * AdaptiveQuality.ParticleScale
+                : 0f;
+            effects.SetAmbientSnow(weather.HasSnow && intensity > 0.01f, intensity);
+        }
+
+        // ---------- overlay tempête (polish fog, météo pilotable) ----------
+        // Renforce le fog de PowerUpManager : densité qui respire par
+        // rafales, couleur blanc-bleu lumineuse, ambiance refroidie.
+        // Ne s'applique que si la météo du circuit prévoit de la neige
+        // (V2.0 : pas de tempête de neige sur un circuit non-neige).
+        private float _stormBlend;
+
+        private void ApplyStormOverlay(float dt)
+        {
+            PowerUpManager powerUps = PowerUpManager.Instance;
+            bool storm = powerUps != null &&
+                         powerUps.ActiveEvent == WorldEventType.Snowstorm &&
+                         EnvironmentZones.GetTrackWeather(
+                             _spawner != null ? _spawner.CurrentTrack
+                                              : TrackId.IceKingdom).HasSnow;
+            float target = storm ? 1f : 0f;
+            _stormBlend = Mathf.MoveTowards(_stormBlend, target, dt * 0.45f);
+            if (_stormBlend <= 0.001f) return;
+
+            float time = Time.time;
+            // Rafales : deux sinusoïdes désynchronisées = voile vivant.
+            float gust = 0.5f + 0.5f * Mathf.Sin(time * 0.55f) *
+                         Mathf.Sin(time * 0.23f + 1.7f);
+            float fogStart = Mathf.Lerp(14f, 7f, gust);
+            float fogEnd = Mathf.Lerp(52f, 38f, gust);
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogStartDistance = Mathf.Lerp(
+                RenderSettings.fogStartDistance, fogStart, _stormBlend);
+            RenderSettings.fogEndDistance = Mathf.Lerp(
+                RenderSettings.fogEndDistance, fogEnd, _stormBlend);
+            RenderSettings.fogColor = Color.Lerp(
+                RenderSettings.fogColor,
+                new Color(0.80f, 0.88f, 1f), 0.75f * _stormBlend);
+            // Ambiance refroidie/assombrie : les guirlandes ressortent.
+            RenderSettings.ambientSkyColor = Color.Lerp(
+                RenderSettings.ambientSkyColor,
+                new Color(0.22f, 0.32f, 0.55f), 0.5f * _stormBlend);
+            RenderSettings.ambientEquatorColor = Color.Lerp(
+                RenderSettings.ambientEquatorColor,
+                new Color(0.20f, 0.28f, 0.45f), 0.5f * _stormBlend);
         }
 
         private void RestoreSpawnerDecors()
@@ -247,7 +324,15 @@ namespace PereNoelDash
             }
         }
 
-        // ---------- aurores boréales animées ----------
+        // ---------- aurores boréales animées (circuits neige uniquement) ----------
+        private void HideAurora()
+        {
+            if (_aurora == null) _aurora = GameObject.Find("Aurora");
+            if (_aurora != null && _aurora.activeSelf) _aurora.SetActive(false);
+            if (_auroraRibbon != null && _auroraRibbon.gameObject.activeSelf)
+                _auroraRibbon.gameObject.SetActive(false);
+        }
+
         private void AnimateAurora()
         {
             if (_aurora == null)
@@ -271,6 +356,7 @@ namespace PereNoelDash
                     return;
                 }
             }
+            if (!_aurora.activeSelf) _aurora.SetActive(true);
             float time = Time.time;
             // Ondulation lente + respiration d'intensité de l'aurore existante.
             _aurora.transform.localRotation = _auroraBaseRotation *
