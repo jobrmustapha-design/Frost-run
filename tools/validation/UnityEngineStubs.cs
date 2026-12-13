@@ -966,6 +966,7 @@ namespace UnityEngine
         public static object FromJson(string json, Type type) { return System.Text.Json.JsonSerializer.Deserialize(json, type, Options); }
         public static void FromJsonOverwrite(string json, object objectToOverwrite) { }
     }
+    public static class ScreenCapture { public static void CaptureScreenshot(string filename) { } public static void CaptureScreenshot(string filename, int superSize) { } }
     public class ResourceRequest : AsyncOperation { public Object asset { get { return null; } } }
     public static class Resources
     {
