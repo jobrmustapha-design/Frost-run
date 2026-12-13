@@ -1,0 +1,64 @@
+# Père Noël Dash — Unity .gitignore (standard)
+# Générés par Unity — jamais commités
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+[Rr]ecordings/
+sysinfo.txt
+
+# Builds / artefacts
+*.apk
+*.aab
+*.ipa
+*.unitypackage
+*.app
+
+# Secrets — JAMAIS dans le repo (keystore, licences, env)
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+*.ulf
+*.alf
+.env
+.env.*
+
+# IDE / OS
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.csproj
+*.sln
+*.suo
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Crash / logs
+crashlytics-build.properties
+*.log
+
+# Outils locaux de validation (sorties seulement ; les stubs sont versionnés)
+tools/validation/bin/
+tools/validation/obj/
+tools/validation/out/
+
+# Divers Unity
+/[Aa]ssets/[Aa]ssetStoreTools*
+/[Aa]ssets/Plugins/Editor/JetBrains*
+*.pdf.meta

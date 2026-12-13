@@ -1,0 +1,219 @@
+// Père Noël Dash — ProjectSetup (Editor uniquement, dossier Editor/).
+// Menu « Père Noël Dash/Setup Project » : crée les dossiers, génère les 3 scènes
+// (Bootstrap / MainMenu / Gameplay) avec caméra + lumière + GameBootstrap du
+// coordinateur (résolu par réflexion : PereNoelDash.GameBootstrap), enregistre
+// les scènes dans EditorBuildSettings et règle PlayerSettings (portrait,
+// Android minSdk 24 / target 35, iOS 15+, icône si présente).
+// Idempotent : ne recrée pas une scène existante (voir menu Recreate pour forcer).
+using System;
+using System.IO;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
+
+namespace PereNoelDash.Editor
+{
+    public static class ProjectSetup
+    {
+        public const string ScenesFolder = "Assets/_Project/Scenes";
+        public const string BootstrapScene = ScenesFolder + "/Bootstrap.unity";
+        public const string MainMenuScene = ScenesFolder + "/MainMenu.unity";
+        public const string GameplayScene = ScenesFolder + "/Gameplay.unity";
+        public const string BundleId = "com.aimadepractical.perenoeldash";
+        public const string IconPath = "Assets/_Project/Art/AppIcon.png";
+
+        private static readonly string[] ScenePaths = { BootstrapScene, MainMenuScene, GameplayScene };
+
+        private static readonly string[] Folders =
+        {
+            "Assets/_Project", "Assets/_Project/Art", "Assets/_Project/Audio",
+            "Assets/_Project/Data", "Assets/_Project/Prefabs", "Assets/_Project/Resources",
+            "Assets/_Project/Resources/Audio", "Assets/_Project/Resources/Fonts",
+            "Assets/_Project/Scenes", "Assets/_Project/Scripts", "Assets/_Project/Settings",
+        };
+
+        [MenuItem("Père Noël Dash/Setup Project")]
+        public static void SetupProjectMenu()
+        {
+            bool ok = EnsureProject(overwriteScenes: false, out string report);
+            EditorUtility.DisplayDialog("Père Noël Dash — Setup",
+                report + (ok ? "\n\nPrêt : ouvrez Bootstrap.unity puis Play." :
+                               "\n\n⚠ GameBootstrap introuvable : vérifiez le code du coordinateur."),
+                "OK");
+        }
+
+        [MenuItem("Père Noël Dash/Recreate Scenes (overwrite)")]
+        public static void RecreateScenesMenu()
+        {
+            if (!EditorUtility.DisplayDialog("Recréer les scènes ?",
+                    "Les 3 scènes Bootstrap/MainMenu/Gameplay seront écrasées (le contenu est généré par code au runtime).",
+                    "Recréer", "Annuler")) return;
+            bool ok = EnsureProject(overwriteScenes: true, out string report);
+            EditorUtility.DisplayDialog("Père Noël Dash — Setup", report, "OK");
+            if (!ok) Debug.LogWarning("[Setup] GameBootstrap introuvable après recréation.");
+        }
+
+        /// <summary>Point d'entrée réutilisé par BuildTools/CI. Retourne false si
+        /// le type PereNoelDash.GameBootstrap est absent (build à bloquer).</summary>
+        public static bool EnsureProject(bool overwriteScenes, out string report)
+        {
+            var lines = new System.Text.StringBuilder();
+            CreateFolders();
+            lines.AppendLine("• Dossiers vérifiés.");
+
+            VolumeProfile volumeProfile = UrpSetup.EnsureUrpAssets();
+            lines.AppendLine(volumeProfile != null
+                ? "• URP configuré et assigné (Graphics + Quality), volume global prêt."
+                : "• ⚠ ÉCHEC configuration URP (voir Console).");
+
+            Type bootstrapType = FindGameBootstrapType();
+            if (bootstrapType == null)
+                lines.AppendLine("• ⚠ Type PereNoelDash.GameBootstrap introuvable (placeholder créé).");
+
+            foreach (string path in ScenePaths)
+            {
+                if (File.Exists(path) && !overwriteScenes)
+                {
+                    lines.AppendLine("• Scène conservée : " + path);
+                    continue;
+                }
+                CreateScene(path, bootstrapType, volumeProfile);
+                lines.AppendLine("• Scène générée : " + path);
+            }
+
+            AssetDatabase.Refresh();
+            RegisterBuildScenes();
+            lines.AppendLine("• EditorBuildSettings : Bootstrap, MainMenu, Gameplay (dans cet ordre).");
+
+            ApplyPlayerSettings();
+            lines.AppendLine("• PlayerSettings : portrait, " + BundleId + ", Android 24→35 ARM64 IL2CPP, iOS 15+.");
+
+            AssetDatabase.SaveAssets();
+            report = lines.ToString();
+            Debug.Log("[Setup] " + report);
+            return bootstrapType != null;
+        }
+
+        private static void CreateFolders()
+        {
+            foreach (string folder in Folders)
+            {
+                if (AssetDatabase.IsValidFolder(folder)) continue;
+                string parent = Path.GetDirectoryName(folder).Replace('\\', '/');
+                string leaf = Path.GetFileName(folder);
+                if (!AssetDatabase.IsValidFolder(parent)) Directory.CreateDirectory(parent);
+                AssetDatabase.CreateFolder(parent, leaf);
+            }
+        }
+
+        private static Type FindGameBootstrapType()
+        {
+            Type t = Type.GetType("PereNoelDash.GameBootstrap, Assembly-CSharp");
+            if (t != null) return t;
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                try { t = asm.GetType("PereNoelDash.GameBootstrap"); }
+                catch { t = null; }
+                if (t != null) return t;
+            }
+            return null;
+        }
+
+        private static void CreateScene(string path, Type bootstrapType, VolumeProfile volumeProfile)
+        {
+            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            var camGo = new GameObject("Main Camera");
+            camGo.tag = "MainCamera";
+            var cam = camGo.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0x10 / 255f, 0x1A / 255f, 0x38 / 255f, 1f); // MidnightNavy
+            cam.fieldOfView = 60f;
+            cam.nearClipPlane = 0.1f;
+            cam.farClipPlane = 300f;
+            camGo.transform.position = new Vector3(0f, 6f, -10f);
+            camGo.transform.rotation = Quaternion.Euler(18f, 0f, 0f);
+            camGo.AddComponent<AudioListener>();
+
+            var lightGo = new GameObject("Directional Light");
+            var light = lightGo.AddComponent<Light>();
+            light.type = LightType.Directional;
+            light.color = new Color(1f, 0.95f, 0.88f, 1f);
+            light.intensity = 1.1f;
+            light.shadows = LightShadows.Soft;
+            lightGo.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+
+            // Ambiance par défaut (les circuits règlent ensuite ciel/brouillard).
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogDensity = 0.008f;
+            RenderSettings.fogColor = new Color(0x27 / 255f, 0x4B / 255f, 0x7A / 255f, 1f);
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.45f, 0.6f, 0.9f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.25f, 0.3f, 0.45f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.1f, 0.12f, 0.2f, 1f);
+            RenderSettings.sun = light;
+
+            UrpSetup.AddGlobalVolumeToScene(volumeProfile, cam);
+
+            var bootGo = new GameObject("GameBootstrap");
+            if (bootstrapType != null && typeof(MonoBehaviour).IsAssignableFrom(bootstrapType))
+                bootGo.AddComponent(bootstrapType);
+            else
+                Debug.LogWarning("[Setup] GameBootstrap absent : GameObject vide créé dans " + path);
+
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            if (!EditorSceneManager.SaveScene(scene, path))
+                throw new IOException("Échec de sauvegarde de la scène " + path);
+        }
+
+        private static void RegisterBuildScenes()
+        {
+            var scenes = new EditorBuildSettingsScene[ScenePaths.Length];
+            for (int i = 0; i < ScenePaths.Length; i++)
+                scenes[i] = new EditorBuildSettingsScene(ScenePaths[i], true);
+            EditorBuildSettings.scenes = scenes;
+        }
+
+        private static void ApplyPlayerSettings()
+        {
+            PlayerSettings.companyName = "AI Made Practical";
+            PlayerSettings.productName = "Père Noël Dash";
+            PlayerSettings.bundleVersion = "1.0.0";
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+            PlayerSettings.allowedAutorotateToPortrait = true;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = false;
+            PlayerSettings.allowedAutorotateToLandscapeRight = false;
+            PlayerSettings.colorSpace = ColorSpace.Linear;
+            PlayerSettings.runInBackground = false;
+
+            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, BundleId);
+            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.iOS, BundleId);
+            PlayerSettings.Android.bundleVersionCode = 1;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
+            PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel35;
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.SetApiCompatibilityLevel(BuildTargetGroup.Android, ApiCompatibilityLevel.NET_Standard_2_1);
+
+            PlayerSettings.iOS.targetOSVersionString = "15.0";
+            PlayerSettings.iOS.buildNumber = "1";
+            PlayerSettings.SetScriptingBackend(BuildTargetGroup.iOS, ScriptingImplementation.IL2CPP);
+            PlayerSettings.SetApiCompatibilityLevel(BuildTargetGroup.iOS, ApiCompatibilityLevel.NET_Standard_2_1);
+
+            var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(IconPath);
+            if (icon != null)
+            {
+                PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.Android, new[] { icon }, IconKind.Any);
+                PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.iOS, new[] { icon }, IconKind.Any);
+            }
+            else
+            {
+                Debug.LogWarning("[Setup] Icône absente : " + IconPath);
+            }
+        }
+    }
+}

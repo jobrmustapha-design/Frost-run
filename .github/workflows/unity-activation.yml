@@ -1,0 +1,37 @@
+# =============================================================================
+# Père Noël Dash — Demande d'activation Unity (.alf), à lancer UNE fois
+# (et à relancer si la version d'Unity change).
+# -----------------------------------------------------------------------------
+# 1. Actions → ce workflow → Run workflow
+# 2. Télécharger l'artefact « Unity_v6000.3.30f1.alf »
+# 3. https://license.unity3d.com/manual → connexion compte Unity gratuit →
+#    téléverser le .alf → « Unity Personal » → télécharger le .ulf
+# 4. Coller le contenu du .ulf dans le secret GitHub UNITY_LICENSE
+#    (+ UNITY_EMAIL / UNITY_PASSWORD) — voir unity-android.yml.
+# Aucun secret n'est nécessaire pour CE workflow.
+# =============================================================================
+name: Unity — Demande d'activation (.alf)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  activation:
+    name: Générer le fichier .alf
+    runs-on: ubuntu-latest
+    steps:
+      - name: Demande d'activation
+        uses: game-ci/unity-request-activation-file@v2
+        id: getManualLicenseFile
+        with:
+          unityVersion: 6000.3.30f1
+
+      - name: Upload .alf
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.getManualLicenseFile.outputs.filePath }}
+          path: ${{ steps.getManualLicenseFile.outputs.filePath }}
+          retention-days: 7

@@ -1,0 +1,74 @@
+# =============================================================================
+# Père Noël Dash — Build Android (APK) via GameCI
+# -----------------------------------------------------------------------------
+# SECRETS À CRÉER PAR MUSTAPHA dans GitHub → Settings → Secrets and variables
+# → Actions (jamais de mot de passe dans le chat, jamais de secret en dur ici) :
+#   UNITY_LICENSE   : contenu du fichier de licence .ulf (activation Personal)
+#   UNITY_EMAIL     : e-mail du compte Unity gratuit de Mustapha
+#   UNITY_PASSWORD  : mot de passe de ce compte Unity
+#
+# ACTIVATION PERSONAL (une seule fois par version d'Unity) :
+#   1. Lancer le workflow « Unity — Demande d'activation (.alf) »
+#      (.github/workflows/unity-activation.yml) → télécharger l'artefact .alf
+#   2. Aller sur https://license.unity3d.com/manual , se connecter avec le
+#      compte Unity gratuit, téléverser le .alf, choisir « Unity Personal »
+#   3. Télécharger le fichier .ulf obtenu, coller TOUT son contenu dans le
+#      secret UNITY_LICENSE ci-dessus.
+#   Sans ces secrets, ce workflow échoue à l'étape d'activation : c'est normal.
+# =============================================================================
+name: Unity — Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unity-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Build Android (APK)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-6000.3.30f1-${{ hashFiles('Packages/manifest.json', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-Android-6000.3.30f1-
+            Library-Android-
+
+      - name: Build Android APK (GameCI)
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: 6000.3.30f1
+          targetPlatform: Android
+          buildName: PereNoelDash
+          buildsPath: build
+          # BuildTools régénère les scènes manquantes puis build l'APK.
+          buildMethod: PereNoelDash.Editor.BuildTools.BuildAndroidApk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PereNoelDash-Android-APK
+          path: |
+            build/**/*.apk
+            Builds/**/*.apk
+          if-no-files-found: error
+          retention-days: 30
