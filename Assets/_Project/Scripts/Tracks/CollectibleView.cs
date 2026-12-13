@@ -8,11 +8,20 @@ namespace PereNoelDash
     /// Niko, anneaux roses énormes supprimés) : rotation/flottement discrets
     /// sur le nœud "Visual", halo seulement pour power-ups/cadeau doré.
     /// </summary>
+    /// <summary>Animation du visuel selon la nature du collectible premium.</summary>
+    public enum CollectibleSpinMode
+    {
+        Normal = 0, // pièce/cadeau/power-up : rotation Y + flottement
+        Ring = 1,   // anneau boost : face au joueur, rotation Z lente, pulse
+        Streak = 2  // étoile filante : pas de spin, traînée qui frémit
+    }
+
     public class CollectibleView : MonoBehaviour
     {
         public CollectibleType Type;
         public PowerUpType PowerUp;              // ancien enum (compat)
         public FrostPowerUpType FrostPowerUp;    // nouveau catalogue
+        public CollectibleSpinMode SpinMode;
 
         [HideInInspector] public Transform Visual;
         [HideInInspector] public Transform Halo;
@@ -83,16 +92,38 @@ namespace PereNoelDash
                 return;
             }
 
-            // Pièce étoile : flip rapide lisible ; cadeau : rotation lente ;
-            // power-up : rotation + flottement marqué.
-            float spinSpeed = Type == CollectibleType.Star ? 210f
-                : Type == CollectibleType.PowerUp ? 100f : 85f;
-            float bobAmp = Type == CollectibleType.PowerUp ? 0.11f
-                : Type == CollectibleType.Star ? 0.045f : 0.06f;
-            Visual.localRotation = Quaternion.Euler(0f, _phase * 57.3f + _time * spinSpeed, 0f);
-            Vector3 p = _visualBasePos;
-            p.y += Mathf.Sin(_time * 3.4f + _phase) * bobAmp;
-            Visual.localPosition = p;
+            if (SpinMode == CollectibleSpinMode.Ring)
+            {
+                // Anneau boost : il reste face au joueur, tourne lentement
+                // sur lui-même et pulse pour appeler la trajectoire.
+                Visual.localRotation = Quaternion.Euler(0f, 0f, _time * 55f);
+                float ringPulse = 1f + Mathf.Sin(_time * 6f + _phase) * 0.07f;
+                Visual.localScale = new Vector3(ringPulse, ringPulse, 1f);
+                Vector3 rp = _visualBasePos;
+                rp.y += Mathf.Sin(_time * 2.6f + _phase) * 0.05f;
+                Visual.localPosition = rp;
+            }
+            else if (SpinMode == CollectibleSpinMode.Streak)
+            {
+                // Étoile filante : orientation fixe (traînée en arrière),
+                // frémissement d'échelle seulement.
+                float flicker = 1f + Mathf.Sin(_time * 18f + _phase) * 0.10f;
+                Visual.localScale = new Vector3(flicker, flicker, 1f);
+                Visual.localPosition = _visualBasePos;
+            }
+            else
+            {
+                // Pièce étoile : flip rapide lisible ; cadeau : rotation lente ;
+                // power-up : rotation + flottement marqué.
+                float spinSpeed = Type == CollectibleType.Star ? 210f
+                    : Type == CollectibleType.PowerUp ? 100f : 85f;
+                float bobAmp = Type == CollectibleType.PowerUp ? 0.11f
+                    : Type == CollectibleType.Star ? 0.045f : 0.06f;
+                Visual.localRotation = Quaternion.Euler(0f, _phase * 57.3f + _time * spinSpeed, 0f);
+                Vector3 p = _visualBasePos;
+                p.y += Mathf.Sin(_time * 3.4f + _phase) * bobAmp;
+                Visual.localPosition = p;
+            }
 
             if (Halo != null)
             {

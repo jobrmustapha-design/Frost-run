@@ -79,7 +79,138 @@ namespace PereNoelDash
             return root;
         }
 
+        // ================= Collectibles premium (directeur d'événements) =================
+        // Spawnés/poolés par PowerUpManager (bonus planifiés + événements),
+        // pas par TrackManager. Racine à placer par le directeur.
+
+        /// <summary>Anneau boost Ø ~1,9, face au joueur, centre à placer y≈1,15.</summary>
+        public static GameObject CreateBoostRing()
+        {
+            GameObject root = new GameObject("BoostRing");
+            Transform visual = PrimitiveBuilder.Group(root.transform, "Visual", Vector3.zero);
+            PrimitiveBuilder.Torus(visual, "RingOuter", Vector3.zero, 0.95f, 0.09f,
+                MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.9f));
+            PrimitiveBuilder.Torus(visual, "RingInner", new Vector3(0f, 0f, 0.05f),
+                0.78f, 0.045f, MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.0f));
+            for (int i = 0; i < 4; i++)
+            {
+                float a = i * Mathf.PI * 0.5f + 0.4f;
+                PrimitiveBuilder.Star(visual, "RingStar",
+                    new Vector3(Mathf.Cos(a) * 0.95f, Mathf.Sin(a) * 0.95f, -0.06f), 0.26f,
+                    MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
+            }
+            // Chevrons de vitesse au sol de l'anneau : « passe ici, accélère ».
+            for (int i = 0; i < 2; i++)
+            {
+                PrimitiveBuilder.Box(visual, "RingChevron",
+                    new Vector3(-0.22f, -1.02f, 0.35f + i * 0.55f),
+                    new Vector3(0.55f, 0.05f, 0.20f),
+                    MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.6f),
+                    new Vector3(0f, 32f, 0f), false);
+                PrimitiveBuilder.Box(visual, "RingChevron",
+                    new Vector3(0.22f, -1.02f, 0.35f + i * 0.55f),
+                    new Vector3(0.55f, 0.05f, 0.20f),
+                    MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.6f),
+                    new Vector3(0f, -32f, 0f), false);
+            }
+            Transform halo = BuildHalo(root.transform, DesignSystem.ElectricCyan, 1.02f);
+            CollectibleView view = root.AddComponent<CollectibleView>();
+            view.Type = CollectibleType.Star;
+            view.SpinMode = CollectibleSpinMode.Ring;
+            view.Visual = visual;
+            view.Halo = halo;
+            return root;
+        }
+
+        /// <summary>Étoile filante à intercepter : étoile dorée + traînée.</summary>
+        public static GameObject CreateShootingStar()
+        {
+            GameObject root = new GameObject("ShootingStar");
+            Transform visual = PrimitiveBuilder.Group(root.transform, "Visual", Vector3.zero);
+            PrimitiveBuilder.Star(visual, "StarMain", Vector3.zero, 0.78f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.3f));
+            PrimitiveBuilder.Star(visual, "StarCore", new Vector3(0f, 0f, -0.06f), 0.46f,
+                MaterialLibrary.Get(DesignSystem.SoftWhite, 1.8f));
+            // Traînée conique vers l'arrière-haut (+Z/+Y), dégradé d'étoiles.
+            for (int i = 0; i < 4; i++)
+            {
+                float k = i + 1f;
+                PrimitiveBuilder.Cone(visual, "TrailCone",
+                    new Vector3(0f, 0.22f * k, 0.45f * k), 0.20f - i * 0.035f, 0.85f,
+                    MaterialLibrary.GetTransparent(
+                        new Color(1f, 0.82f, 0.35f, 0.55f - i * 0.11f), 1.4f),
+                    new Vector3(115f, 0f, 0f), false);
+                PrimitiveBuilder.Star(visual, "TrailStar",
+                    new Vector3((i % 2 == 0 ? 0.22f : -0.22f), 0.30f * k, 0.55f * k),
+                    0.20f - i * 0.03f,
+                    MaterialLibrary.Get(DesignSystem.PremiumGold, 1.6f));
+            }
+            Transform halo = BuildHalo(root.transform, DesignSystem.PremiumGold, 0.55f);
+            CollectibleView view = root.AddComponent<CollectibleView>();
+            view.Type = CollectibleType.GoldenGift;
+            view.SpinMode = CollectibleSpinMode.Streak;
+            view.Visual = visual;
+            view.Halo = halo;
+            return root;
+        }
+
+        /// <summary>Cadeau doré RARE : plus grand, couronné, halo marqué.</summary>
+        public static GameObject CreateRareGoldenGift()
+        {
+            GameObject root = new GameObject("RareGoldenGift");
+            Transform visual = PrimitiveBuilder.Group(root.transform, "Visual", Vector3.zero);
+            Transform scaled = PrimitiveBuilder.Group(visual, "Scaled", Vector3.zero);
+            scaled.localScale = new Vector3(1.45f, 1.45f, 1.45f);
+            BuildGift(scaled, DesignSystem.PremiumGold, DesignSystem.CoralRed, 0.46f, true);
+            PrimitiveBuilder.Star(scaled, "CrownStar", new Vector3(0f, 0.52f, -0.05f), 0.34f,
+                MaterialLibrary.GetMetallic(DesignSystem.SoftWhite, 1.3f));
+            for (int side = -1; side <= 1; side += 2)
+                PrimitiveBuilder.Torus(scaled, "CrownRing",
+                    new Vector3(side * 0.30f, 0.38f, 0f), 0.13f, 0.035f,
+                    MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.0f),
+                    new Vector3(20f, side * 30f, 0f), false);
+            Transform halo = BuildHalo(root.transform, DesignSystem.PremiumGold, 0.62f);
+            CollectibleView view = root.AddComponent<CollectibleView>();
+            view.Type = CollectibleType.GoldenGift;
+            view.Visual = visual;
+            view.Halo = halo;
+            return root;
+        }
+
+        /// <summary>Cadeau parachute de la pluie de cadeaux (événement).</summary>
+        public static GameObject CreateParachuteGift(bool golden)
+        {
+            GameObject root = new GameObject(golden ? "ParachuteGoldenGift" : "ParachuteGift");
+            Transform visual = PrimitiveBuilder.Group(root.transform, "Visual", Vector3.zero);
+            BuildGift(visual,
+                golden ? DesignSystem.PremiumGold : PrimitiveBuilder.Hex(0xD62839),
+                golden ? DesignSystem.CoralRed : DesignSystem.PremiumGold,
+                golden ? 0.46f : 0.40f, golden);
+            // Voile de parachute + suspentes.
+            PrimitiveBuilder.Sphere(visual, "Canopy", new Vector3(0f, 0.72f, 0f),
+                new Vector3(1.05f, 0.42f, 1.05f),
+                PrimitiveBuilder.MatHex(golden ? 0xFFC247 : 0x43C8FF));
+            PrimitiveBuilder.Sphere(visual, "CanopyStripe", new Vector3(0f, 0.78f, 0f),
+                new Vector3(0.55f, 0.30f, 1.08f),
+                PrimitiveBuilder.Mat(DesignSystem.SoftWhite), Vector3.zero, false);
+            for (int i = 0; i < 4; i++)
+            {
+                float a = i * Mathf.PI * 0.5f + 0.4f;
+                PrimitiveBuilder.Cylinder(visual, "ShroudLine",
+                    new Vector3(Mathf.Cos(a) * 0.30f, 0.38f, Mathf.Sin(a) * 0.30f),
+                    0.012f, 0.62f, PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                    new Vector3(Mathf.Sin(a) * 24f, 0f, -Mathf.Cos(a) * 24f), false);
+            }
+            Transform halo = golden ? BuildHalo(root.transform, DesignSystem.PremiumGold, 0.50f) : null;
+            CollectibleView view = root.AddComponent<CollectibleView>();
+            view.Type = golden ? CollectibleType.GoldenGift : CollectibleType.Gift;
+            view.Visual = visual;
+            view.Halo = halo;
+            return root;
+        }
+
         /// <summary>Halo discret : anneau fin + voile très léger (jamais énorme).</summary>
+
         private static Transform BuildHalo(Transform parent, Color color, float radius)
         {
             Transform halo = PrimitiveBuilder.Group(parent, "Halo", Vector3.zero);

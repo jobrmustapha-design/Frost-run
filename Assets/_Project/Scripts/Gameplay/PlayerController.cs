@@ -75,6 +75,8 @@ namespace PereNoelDash
         public float RocketRemaining { get { return _rocketRemaining; } }
         public float InvincibilityRemaining { get { return _invincibleRemaining; } }
         public bool IceSliding { get { return _iceRemaining > 0f; } }
+        /// <summary>Séquence d'anneaux boost en cours (FOV + grâce).</summary>
+        public bool IsBoostKicking { get { return _boostKickRemaining > 0f; } }
 
         /// <summary>Erreurs récentes (fenêtre glissante) : lu par le poursuivant.</summary>
         public int RecentErrorCount
@@ -101,6 +103,8 @@ namespace PereNoelDash
         public event Action<int> OnLaneChanged;
         /// <summary>Trébuchement : nombre d'erreurs récentes après ce choc.</summary>
         public event Action<int> OnStumble;
+        /// <summary>Anneau boost franchi (directeur d'événements).</summary>
+        public event Action OnBoostRing;
         /// <summary>Crash fatal : cause localisée (capture par le poursuivant).</summary>
         public event Action<string> OnCrash;
 
@@ -147,6 +151,7 @@ namespace PereNoelDash
         private float _rocketRemaining;
         private float _invincibleRemaining;
         private float _abilityActiveRemaining;
+        private float _boostKickRemaining;
         private bool _slideOnLand;
         private float _bufferedJumpUntil = -1f;
         private float _bufferedSlideUntil = -1f;
@@ -246,6 +251,7 @@ namespace PereNoelDash
             _rocketRemaining = 0f;
             _invincibleRemaining = 0f;
             _abilityActiveRemaining = 0f;
+            _boostKickRemaining = 0f;
             AbilityCharge = 0f;
             AbilityCooldownRemaining = 0f;
             _slideOnLand = false;
@@ -426,6 +432,22 @@ namespace PereNoelDash
             _stumbleUntil = Time.time + StumbleSeconds;
             LastStumbleTime = Time.time;
             PlayAnim("stumble", true);
+        }
+
+        /// <summary>
+        /// Anneau boost franchi : coup de FOV + courte invincibilité qui
+        /// couvre l'accélération (la génération est validée à la vitesse de
+        /// progression ; le boost ne doit jamais rendre une rangée injuste).
+        /// L'accélération elle-même vient de GameManager.ApplyNeonBoost.
+        /// </summary>
+        public void ApplyBoostKick(float seconds)
+        {
+            if (_dead) return;
+            _boostKickRemaining = Mathf.Max(_boostKickRemaining, seconds);
+            _invincibleRemaining = Mathf.Max(_invincibleRemaining, 0.9f);
+            PlaySfx("combo", 1.3f);
+            Haptics.Tick();
+            if (OnBoostRing != null) OnBoostRing.Invoke();
         }
 
         /// <summary>Plaque de glace franchie : les voies glissent un moment.</summary>
@@ -624,9 +646,18 @@ namespace PereNoelDash
                 return;
             }
 
-            TickTimers(dt);
-            TickLane(dt);
-            TickVertical(dt);
+            // Sous-pas d'intégration (<= 1/60 s) : à bas FPS (dt plafonné
+            // à 0,33 s), un saut intégré en une frame culminait à 0,22 m
+            // au lieu de 2,12 m. Le sous-découpage rend saut/glissade/
+            // voies identiques quelle que soit la cadence d'affichage.
+            int steps = Mathf.Clamp(Mathf.CeilToInt(dt / (1f / 60f)), 1, 20);
+            float subDt = dt / steps;
+            for (int i = 0; i < steps; i++)
+            {
+                TickTimers(subDt);
+                TickLane(subDt);
+                TickVertical(subDt);
+            }
             TickLean(dt);
 
             if (_animator != null)
@@ -649,6 +680,7 @@ namespace PereNoelDash
             _shieldRemaining = Mathf.Max(0f, _shieldRemaining - dt);
             _magnetRemaining = Mathf.Max(0f, _magnetRemaining - dt);
             _invincibleRemaining = Mathf.Max(0f, _invincibleRemaining - dt);
+            _boostKickRemaining = Mathf.Max(0f, _boostKickRemaining - dt);
             AbilityCooldownRemaining = Mathf.Max(0f, AbilityCooldownRemaining - dt);
             _abilityActiveRemaining = Mathf.Max(0f, _abilityActiveRemaining - dt);
 
@@ -790,7 +822,7 @@ namespace PereNoelDash
             float speed01 = GM != null
                 ? Mathf.Clamp01((GM.EffectiveSpeed - 11f) / 16f) : 0f;
             float target = BaseCameraFov + speed01 * 5f;
-            if (IsSprinting || IsRocketing) target = BoostCameraFov;
+            if (IsSprinting || IsRocketing || IsBoostKicking) target = BoostCameraFov;
             if (IsStumbling) target -= 4f;
             _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, target, 1f - Mathf.Exp(-4.5f * dt));
         }

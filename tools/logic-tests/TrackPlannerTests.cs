@@ -17,7 +17,7 @@ public static class TrackPlannerTests
     public static void Run(Action<string, bool> check)
     {
         Console.WriteLine("== Génération de piste FROST RUN (simulation) ==");
-        int seeds = 8;
+        int seeds = 16; // 16 x 60 km = 960 km simulés
         float targetDistance = 60000f; // 60 km par seed
         long totalBeats = 0;
         long impossibleBeats = 0;
@@ -28,6 +28,13 @@ public static class TrackPlannerTests
         double obstaclesAfter500 = 0;
         double distanceAfter500 = 0;
         var kindCounts = new Dictionary<ObstacleKind, long>();
+        // Passe premium 1.2.0 : compteurs + descripteurs consommés comme
+        // le directeur d'événements (PowerUpManager) le fait en jeu.
+        long incoming = 0, golden = 0, lateral = 0, mobile = 0;
+        long sequences = 0, narrow = 0, bonuses = 0;
+        var motionCounts = new Dictionary<ObstacleMotion, long>();
+        var bonusCounts = new Dictionary<PlannedBonusKind, long>();
+        long badDescriptors = 0;
 
         for (int seed = 1; seed <= seeds; seed++)
         {
@@ -45,6 +52,24 @@ public static class TrackPlannerTests
                 float beatDistance = planner.NextBeatDistance;
                 PlannedBeat beat = planner.GenerateNext(SpeedAt(beatDistance), buffer);
                 totalBeats++;
+                foreach (MotionDescriptor d in planner.PendingMotions)
+                {
+                    long mc; motionCounts.TryGetValue(d.Motion, out mc);
+                    motionCounts[d.Motion] = mc + 1;
+                    if (d.Lane < -1 || d.Lane > 1 || d.BeatDistance < beatDistance - 0.01f)
+                        badDescriptors++;
+                    if (d.Motion == ObstacleMotion.IncomingTrain &&
+                        (d.Ratio <= 1f || d.Ratio > 1.45f || d.Speed <= 0f))
+                        badDescriptors++;
+                }
+                planner.PendingMotions.Clear();
+                foreach (BonusDescriptor b in planner.PendingBonuses)
+                {
+                    long bc; bonusCounts.TryGetValue(b.Kind, out bc);
+                    bonusCounts[b.Kind] = bc + 1;
+                    if (b.Lane < -1 || b.Lane > 1) badDescriptors++;
+                }
+                planner.PendingBonuses.Clear();
                 if (beat.SpacingAfter > maxSpacing) maxSpacing = beat.SpacingAfter;
 
                 // Nettoyer les intervalles terminés.
@@ -132,6 +157,13 @@ public static class TrackPlannerTests
                     distanceAfter500 += beat.SpacingAfter;
                 }
             }
+            incoming += planner.IncomingTrainCount;
+            golden += planner.GoldenTrainCount;
+            lateral += planner.LateralSlideCount;
+            mobile += planner.MobileObstacleCount;
+            sequences += planner.SequenceCount;
+            narrow += planner.NarrowPassageCount;
+            bonuses += planner.BonusCount;
         }
 
         double densityPer100m = obstaclesAfter500 / Math.Max(1.0, distanceAfter500) * 100.0;
@@ -162,6 +194,46 @@ public static class TrackPlannerTests
             CountOf(kindCounts, ObstacleKind.SlideArch) > 100 &&
             CountOf(kindCounts, ObstacleKind.Snowman) > 100);
         check("rampes de toit présentes", CountOf(kindCounts, ObstacleKind.TrainRamp) > 50);
+
+        // ---- Passe premium 1.2.0 ----
+        Console.WriteLine("  premium: trainsArrivants=" + incoming + " dorés=" + golden +
+            " glissementsLatéraux=" + lateral + " mobiles=" + mobile +
+            " séquences=" + sequences + " passagesÉtroits=" + narrow +
+            " bonus=" + bonuses + " descripteursInvalides=" + badDescriptors);
+        foreach (KeyValuePair<ObstacleMotion, long> kv in motionCounts)
+            Console.WriteLine("    mouvement " + kv.Key + " : " + kv.Value);
+        foreach (KeyValuePair<PlannedBonusKind, long> kv in bonusCounts)
+            Console.WriteLine("    bonus " + kv.Key + " : " + kv.Value);
+        check("trains arrivants présents (>100)", incoming > 100);
+        check("trains dorés présents (>10)", golden > 10);
+        check("obstacles mobiles télégraphiés présents (>100)", mobile > 100);
+        check("séquences sauts/glissades présentes (>20)", sequences > 20);
+        check("passages étroits présents (>20)", narrow > 20);
+        check("bonus rares/anneaux présents (>50)", bonuses > 50);
+        check("descripteurs premium valides (voie/ratio/vitesse)", badDescriptors == 0);
+
+        // Demande explicite de train doré (événement GoldenTrain) :
+        // honorée en distance bornée, de façon déterministe.
+        var goldenPlanner = new TrackPlanner(424242);
+        var goldenBuffer = new List<PlannedObstacle>(6);
+        while (goldenPlanner.NextBeatDistance < 600f)
+        {
+            goldenPlanner.GenerateNext(SpeedAt(goldenPlanner.NextBeatDistance), goldenBuffer);
+            goldenPlanner.PendingMotions.Clear();
+            goldenPlanner.PendingBonuses.Clear();
+        }
+        goldenPlanner.RequestGoldenTrain();
+        float requestAt = goldenPlanner.NextBeatDistance;
+        int goldenBefore = goldenPlanner.GoldenTrainCount;
+        while (goldenPlanner.NextBeatDistance < requestAt + 4000f &&
+               goldenPlanner.GoldenTrainCount == goldenBefore)
+        {
+            goldenPlanner.GenerateNext(SpeedAt(goldenPlanner.NextBeatDistance), goldenBuffer);
+            goldenPlanner.PendingMotions.Clear();
+            goldenPlanner.PendingBonuses.Clear();
+        }
+        check("train doré demandé honoré sous 4 km",
+            goldenPlanner.GoldenTrainCount > goldenBefore);
     }
 
     private static long CountOf(Dictionary<ObstacleKind, long> counts, ObstacleKind kind)

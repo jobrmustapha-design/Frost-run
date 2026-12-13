@@ -61,6 +61,76 @@ namespace PereNoelDash
         public int SafeLane;        // voie conseillée (pièces / power-up) -1/0/+1
         public int ObstacleCount;   // obstacles émis dans la liste fournie
         public bool HasLongObstacle;
+        public bool HasIncomingTrain; // train qui ARRIVE face au joueur
+        public bool IsSequenceBeat;   // rangée d'une séquence sauts/glissades
+    }
+
+    /// <summary>
+    /// Mouvement d'un obstacle planifié (passe premium « gameplay addictif »).
+    /// INVARIANT DE JUSTICE : un mouvement ne change JAMAIS l'exigence de la
+    /// voie, ni la voie de collision, ni la distance d'arrivée validée.
+    ///  - IncomingTrain : le front arrive exactement à la distance de la
+    ///    rangée validée, mais le train est affiché plus loin et se rapproche
+    ///    plus vite que le défilement (ratio (vitesse+vitesseTrain)/vitesse,
+    ///    piloté en distance de course par ObstacleView : déterministe même
+    ///    si la vitesse de défilement change). Klaxon + gyrophare dès que le
+    ///    front est à 72 m visuels, soit >= ~1,9 s d'avertissement.
+    ///  - LateralSlide : le bonhomme part de la voie voisine LIBRE à cette
+    ///    rangée et glisse dans sa voie de collision, arrivée terminée dès
+    ///    z = 22 m (badge déjà sur la voie de destination).
+    ///  - Oscillate / BobbingArch / RollingWeave : balancement DANS la voie
+    ///    (amplitude &lt;= 0,42 m), l'action requise reste identique.
+    /// </summary>
+    public enum ObstacleMotion
+    {
+        None = 0,
+        IncomingTrain = 1,
+        LateralSlide = 2,
+        Oscillate = 3,
+        BobbingArch = 4,
+        RollingWeave = 5
+    }
+
+    /// <summary>
+    /// Descripteur de mouvement émis par le planificateur, consommé par le
+    /// directeur d'événements (PowerUpManager) qui le relie à l'ObstacleView
+    /// spawnée par TrackManager (même Kind/voie/longueur). File bornée.
+    /// </summary>
+    public struct MotionDescriptor
+    {
+        public ObstacleKind Kind;
+        public int Lane;            // voie de collision (destination)
+        public float Length;
+        public float BeatDistance;  // distance d'arrivée du front (train)
+        public ObstacleMotion Motion;
+        public float Speed;         // vitesse propre du train (m/s)
+        public float Ratio;         // rapprochement visuel / défilement
+        public float Amplitude;     // balancement latéral/vertical (m)
+        public float Phase;
+        public int SourceLane;      // LateralSlide : voie de départ (libre)
+        public bool Golden;         // train doré spécial
+    }
+
+    /// <summary>Bonus rares / séquences de vitesse émis par le planificateur.</summary>
+    public enum PlannedBonusKind
+    {
+        None = 0,
+        GoldenGiftRare = 1,     // cadeau doré rare, grosse récompense
+        ShootingStar = 2,       // étoile filante à intercepter sur sa voie
+        BoostRingSequence = 3,  // 4 anneaux boost enchaînés
+        CoinArcGuide = 4,       // arc de pièces guidant un saut de séquence
+        CoinLineLow = 5         // ligne basse guidant une glissade de séquence
+    }
+
+    /// <summary>
+    /// Bonus planifié en distance absolue, toujours sur une voie atteignable
+    /// et hors de l'emprise d'un train/wagon. Consommé par PowerUpManager.
+    /// </summary>
+    public struct BonusDescriptor
+    {
+        public PlannedBonusKind Kind;
+        public float Distance;  // distance d'arrivée / de collecte
+        public int Lane;
     }
 
     /// <summary>
@@ -114,6 +184,46 @@ namespace PereNoelDash
         private ObstacleKind _lastKind;
         private int _sameKindStreak;
 
+        // ---- Passe premium : mouvements, séquences, bonus, événements ----
+        private readonly List<MotionDescriptor> _pendingMotions = new List<MotionDescriptor>(24);
+        private readonly List<BonusDescriptor> _pendingBonuses = new List<BonusDescriptor>(12);
+        private float _nextIncomingAllowedAt;
+        private float _nextGoldenGiftAt;
+        private float _nextShootingStarAt;
+        private float _nextBoostRingsAt;
+        private float _narrowCooldownUntil;
+        private float _sequenceCooldownUntil;
+        private int _sequenceRemaining;   // rangées de séquence restantes (à venir)
+        private bool _sequenceIsJump;
+        private bool _beatWasSequence;
+        private bool _beatSequenceIsJump;
+        private bool _beatHadIncoming;
+        private bool _pendingGoldenTrain;
+
+        // Compteurs de simulation (tests logiques / debug, lecture seule).
+        public int IncomingTrainCount { get; private set; }
+        public int GoldenTrainCount { get; private set; }
+        public int LateralSlideCount { get; private set; }
+        public int MobileObstacleCount { get; private set; }
+        public int SequenceCount { get; private set; }
+        public int NarrowPassageCount { get; private set; }
+        public int BonusCount { get; private set; }
+
+        /// <summary>Mouvements en attente de liaison à une ObstacleView.</summary>
+        public List<MotionDescriptor> PendingMotions { get { return _pendingMotions; } }
+        /// <summary>Bonus en attente de spawn par le directeur d'événements.</summary>
+        public List<BonusDescriptor> PendingBonuses { get { return _pendingBonuses; } }
+
+        /// <summary>
+        /// Événement « train spécial doré » : le prochain train éligible
+        /// devient un train doré qui arrive face au joueur (validé comme les
+        /// autres). Appelé par le directeur d'événements (PowerUpManager).
+        /// </summary>
+        public void RequestGoldenTrain() { _pendingGoldenTrain = true; }
+        /// <summary>Annule une demande non honorée (fin d'événement).</summary>
+        public void CancelGoldenTrainRequest() { _pendingGoldenTrain = false; }
+        public bool GoldenTrainPending { get { return _pendingGoldenTrain; } }
+
         public TrackPlanner(int seed) { Reset(seed); }
 
         public float NextBeatDistance { get { return _nextBeatDistance; } }
@@ -136,6 +246,26 @@ namespace PereNoelDash
             _lastSafeLane = 0;
             _lastKind = ObstacleKind.None;
             _sameKindStreak = 0;
+            _pendingMotions.Clear();
+            _pendingBonuses.Clear();
+            _nextIncomingAllowedAt = 450f;
+            _nextGoldenGiftAt = 700f + (float)_rng.NextDouble() * 350f;
+            _nextShootingStarAt = 1150f + (float)_rng.NextDouble() * 500f;
+            _nextBoostRingsAt = 540f + (float)_rng.NextDouble() * 260f;
+            _narrowCooldownUntil = 0f;
+            _sequenceCooldownUntil = 380f;
+            _sequenceRemaining = 0;
+            _sequenceIsJump = true;
+            _beatWasSequence = false;
+            _beatHadIncoming = false;
+            _pendingGoldenTrain = false;
+            IncomingTrainCount = 0;
+            GoldenTrainCount = 0;
+            LateralSlideCount = 0;
+            MobileObstacleCount = 0;
+            SequenceCount = 0;
+            NarrowPassageCount = 0;
+            BonusCount = 0;
         }
 
         /// <summary>Difficulté 0..1 selon la distance (montée asymptotique).</summary>
@@ -224,6 +354,7 @@ namespace PereNoelDash
                 else requirements[i] = (int)LaneRequirement.Free;
             }
 
+            _beatWasSequence = false;
             BuildCandidate(distance, difficulty, requirements, longBlockedLanes, output);
 
             // Validation + mutation jusqu'à rangée juste.
@@ -265,8 +396,21 @@ namespace PereNoelDash
             int safeLane = PickSafeLane(requirements, reachable);
             _lastSafeLane = safeLane;
 
+            // Mouvements premium : assignés APRÈS validation, ils ne changent
+            // ni exigence, ni voie, ni distance d'arrivée (voir ObstacleMotion).
+            _beatHadIncoming = false;
+            AssignMotions(distance, speed, difficulty, requirements, longBlockedLanes, output);
+
+            // Démarrage éventuel d'une séquence (sauts enchaînés / glissades
+            // en série) à la rangée suivante : décidé maintenant pour que
+            // l'espacement d'entrée soit déjà assez grand (>= 0,70 s).
+            MaybeStartSequence(distance, difficulty);
+
             // Espacement jusqu'à la rangée suivante.
             float spacing = ComputeSpacing(distance, speed, difficulty, output);
+
+            // Bonus rares / anneaux boost / guidage de séquence.
+            EmitBonuses(distance, spacing, safeLane, requirements);
             _nextBeatDistance = distance + spacing;
             _prevBeatDistance = distance;
             for (int i = 0; i < 3; i++) _prevReachable[i] = reachable[i];
@@ -278,6 +422,8 @@ namespace PereNoelDash
             beat.SafeLane = safeLane;
             beat.ObstacleCount = output.Count;
             beat.HasLongObstacle = hasLong;
+            beat.HasIncomingTrain = _beatHadIncoming;
+            beat.IsSequenceBeat = _beatWasSequence;
             return beat;
         }
 
@@ -313,8 +459,27 @@ namespace PereNoelDash
                 return;
             }
 
+            _beatWasSequence = false;
             int freeLanes = 3 - longBlockedLanes;
             double roll = _rng.NextDouble();
+
+            // Séquence en cours : 3 rangées uniformes SAUTE (arcs de pièces
+            // guidants) ou GLISSE (lignes basses), espacement élargi à
+            // >= 0,70 s par ComputeSpacing. Si un train occupe une voie, les
+            // voies libres portent quand même l'action de la séquence.
+            if (_sequenceRemaining > 0)
+            {
+                _sequenceRemaining--;
+                _beatWasSequence = true;
+                _beatSequenceIsJump = _sequenceIsJump;
+                for (int lane = -1; lane <= 1; lane++)
+                {
+                    if (requirements[lane + 1] != (int)LaneRequirement.Free) continue;
+                    AddObstacle(output, requirements, distance, lane,
+                        _sequenceIsJump ? JumpKind() : ObstacleKind.SlideArch);
+                }
+                return;
+            }
 
             // Obstacle sur un toit de train à rampe (bonus, chemin sol intact).
             // Seulement de temps en temps et jamais collé au précédent.
@@ -342,6 +507,25 @@ namespace PereNoelDash
             bool canWagon = distance > 110f && freeLanes >= 2 && longBlockedLanes < 2;
             double trainChance = 0.10 + difficulty * 0.16;
             double wagonChance = 0.10 + difficulty * 0.08;
+            // Événement train doré demandé : un train arrive très vite.
+            if (_pendingGoldenTrain && distance > 450f) trainChance = 0.60;
+
+            // Passage étroit : deux wagons latéraux, couloir central unique
+            // avec saut/glissade. Validé comme les autres patrons, cooldown
+            // pour rester un moment fort, pas une routine.
+            if (freeLanes == 3 && difficulty > 0.28f &&
+                distance > _narrowCooldownUntil && roll < 0.045 + difficulty * 0.05)
+            {
+                _narrowCooldownUntil = distance + 200f + (float)_rng.NextDouble() * 160f;
+                NarrowPassageCount++;
+                AddLongObstacle(output, requirements, distance, -1, ObstacleKind.Wagon,
+                    7f + (float)_rng.NextDouble() * 2.5f, false);
+                AddLongObstacle(output, requirements, distance, 1, ObstacleKind.Wagon,
+                    7f + (float)_rng.NextDouble() * 2.5f, false);
+                AddObstacle(output, requirements, distance, 0,
+                    _rng.NextDouble() < 0.55 ? JumpKind() : ObstacleKind.SlideArch);
+                return;
+            }
 
             if (canTrain && roll < trainChance)
             {
@@ -647,6 +831,233 @@ namespace PereNoelDash
             return _lastSafeLane;
         }
 
+        // ================= Mouvements / séquences / bonus (premium) =================
+
+        private void MaybeStartSequence(float distance, float difficulty)
+        {
+            if (_sequenceRemaining > 0 || distance < 380f ||
+                distance < _sequenceCooldownUntil) return;
+            if (_rng.NextDouble() >= 0.045 + difficulty * 0.02) return;
+            _sequenceRemaining = 3;
+            _sequenceIsJump = _rng.NextDouble() < 0.55;
+            _sequenceCooldownUntil = distance + 430f + (float)_rng.NextDouble() * 320f;
+            SequenceCount++;
+        }
+
+        /// <summary>
+        /// Assigne les mouvements aux obstacles RETENUS après validation.
+        /// Aucun mouvement ne modifie l'exigence validée (voir ObstacleMotion).
+        /// </summary>
+        private void AssignMotions(float distance, float speed, float difficulty,
+            int[] requirements, int longBlockedLanes, List<PlannedObstacle> output)
+        {
+            int rampIndexToRemove = -1;
+            for (int i = 0; i < output.Count; i++)
+            {
+                PlannedObstacle o = output[i];
+                if (o.OnRoof || o.Kind == ObstacleKind.TrainRamp) continue;
+
+                if (o.Kind == ObstacleKind.ChristmasTrain)
+                {
+                    // Train qui ARRIVE : seulement sur scène dégagée (aucun
+                    // autre long obstacle), après 450 m, avec cooldown.
+                    bool eligible = distance > 450f && longBlockedLanes == 0 &&
+                        distance >= _nextIncomingAllowedAt;
+                    if (eligible && (_pendingGoldenTrain ||
+                        _rng.NextDouble() < 0.34 + difficulty * 0.18))
+                    {
+                        bool golden = _pendingGoldenTrain || _rng.NextDouble() < 0.13;
+                        _pendingGoldenTrain = false;
+                        if (o.HasRamp)
+                        {
+                            // La rampe resterait en arrière : on la retire,
+                            // le train arrivant s'esquive (ou toit en super
+                            // saut). Le sol reste le chemin validé.
+                            o.HasRamp = false;
+                            output[i] = o;
+                            for (int j = 0; j < output.Count; j++)
+                                if (output[j].Kind == ObstacleKind.TrainRamp &&
+                                    output[j].Lane == o.Lane)
+                                    rampIndexToRemove = j;
+                        }
+                        float trainSpeed = 5f + difficulty * 4f + (golden ? 1f : 0f);
+                        MotionDescriptor d = MakeDescriptor(o, distance,
+                            ObstacleMotion.IncomingTrain);
+                        d.Speed = trainSpeed;
+                        d.Ratio = Math.Min(1.45f, (speed + trainSpeed) / speed);
+                        d.Golden = golden;
+                        PushMotion(d);
+                        _beatHadIncoming = true;
+                        IncomingTrainCount++;
+                        if (golden) GoldenTrainCount++;
+                        _nextIncomingAllowedAt = distance + (golden
+                            ? 540f + (float)_rng.NextDouble() * 320f
+                            : 270f + (float)_rng.NextDouble() * 230f);
+                    }
+                    continue;
+                }
+
+                if (o.Kind == ObstacleKind.Snowman && distance > 300f &&
+                    _rng.NextDouble() < 0.30 + difficulty * 0.25)
+                {
+                    // Glisse latérale depuis une voie voisine LIBRE à cette
+                    // rangée (sinon le bonhomme traverserait un obstacle).
+                    int source = -2;
+                    int firstTry = _rng.NextDouble() < 0.5 ? o.Lane - 1 : o.Lane + 1;
+                    for (int k = 0; k < 2; k++)
+                    {
+                        int candidate = k == 0 ? firstTry : o.Lane * 2 - firstTry;
+                        if (candidate < -1 || candidate > 1) continue;
+                        if (requirements[candidate + 1] == (int)LaneRequirement.Free)
+                        {
+                            source = candidate;
+                            break;
+                        }
+                    }
+                    if (source >= -1)
+                    {
+                        MotionDescriptor d = MakeDescriptor(o, distance,
+                            ObstacleMotion.LateralSlide);
+                        d.SourceLane = source;
+                        PushMotion(d);
+                        LateralSlideCount++;
+                        MobileObstacleCount++;
+                    }
+                    continue;
+                }
+
+                if (o.Kind == ObstacleKind.GiantSnowball &&
+                    _rng.NextDouble() < 0.55)
+                {
+                    MotionDescriptor d = MakeDescriptor(o, distance,
+                        ObstacleMotion.RollingWeave);
+                    d.Amplitude = 0.42f;
+                    PushMotion(d);
+                    MobileObstacleCount++;
+                    continue;
+                }
+
+                if (o.Kind == ObstacleKind.SlideArch &&
+                    _rng.NextDouble() < 0.30 + difficulty * 0.12)
+                {
+                    MotionDescriptor d = MakeDescriptor(o, distance,
+                        ObstacleMotion.BobbingArch);
+                    d.Amplitude = 0.09f; // le bas reste toujours à hauteur de tête
+                    PushMotion(d);
+                    MobileObstacleCount++;
+                    continue;
+                }
+
+                if (RequirementOf(o.Kind) == LaneRequirement.Jump &&
+                    _rng.NextDouble() < 0.20 + difficulty * 0.16)
+                {
+                    MotionDescriptor d = MakeDescriptor(o, distance,
+                        ObstacleMotion.Oscillate);
+                    d.Amplitude = 0.32f;
+                    PushMotion(d);
+                    MobileObstacleCount++;
+                    continue;
+                }
+
+                if (o.Kind == ObstacleKind.IceWall && _rng.NextDouble() < 0.25)
+                {
+                    MotionDescriptor d = MakeDescriptor(o, distance,
+                        ObstacleMotion.Oscillate);
+                    d.Amplitude = 0.18f;
+                    PushMotion(d);
+                    MobileObstacleCount++;
+                }
+            }
+            if (rampIndexToRemove >= 0) output.RemoveAt(rampIndexToRemove);
+        }
+
+        private MotionDescriptor MakeDescriptor(PlannedObstacle o, float beatDistance,
+            ObstacleMotion motion)
+        {
+            MotionDescriptor d;
+            d.Kind = o.Kind;
+            d.Lane = o.Lane;
+            d.Length = o.Length;
+            d.BeatDistance = beatDistance;
+            d.Motion = motion;
+            d.Speed = 0f;
+            d.Ratio = 1f;
+            d.Amplitude = 0f;
+            d.Phase = (float)_rng.NextDouble() * 6.283f;
+            d.SourceLane = o.Lane;
+            d.Golden = false;
+            return d;
+        }
+
+        private void PushMotion(MotionDescriptor descriptor)
+        {
+            _pendingMotions.Add(descriptor);
+            // File bornée : si le directeur ne consomme pas (tests, preview),
+            // on jette les plus anciens plutôt que de grossir sans fin.
+            while (_pendingMotions.Count > 96) _pendingMotions.RemoveAt(0);
+        }
+
+        private void PushBonus(PlannedBonusKind kind, float distance, int lane)
+        {
+            BonusDescriptor b;
+            b.Kind = kind;
+            b.Distance = distance;
+            b.Lane = lane;
+            _pendingBonuses.Add(b);
+            while (_pendingBonuses.Count > 48) _pendingBonuses.RemoveAt(0);
+            BonusCount++;
+        }
+
+        private void EmitBonuses(float distance, float spacing, int safeLane,
+            int[] requirements)
+        {
+            // Guidage de séquence : arc de pièces sur le saut, ligne basse
+            // sous l'arche, au centre si possible, sinon voie sûre.
+            if (_beatWasSequence)
+            {
+                int guideLane = requirements[1] ==
+                    (int)(_beatSequenceIsJump ? LaneRequirement.Jump : LaneRequirement.Slide)
+                    ? 0 : safeLane;
+                PushBonus(_beatSequenceIsJump
+                        ? PlannedBonusKind.CoinArcGuide
+                        : PlannedBonusKind.CoinLineLow,
+                    distance, guideLane);
+            }
+
+            // Bonus rares à mi-rangée, sur la voie sûre atteignable : jamais
+            // dans un train (le front du prochain long est à la rangée
+            // suivante, le corps s'étend vers l'avant, mi-rangée est libre).
+            float midGap = distance + spacing * 0.5f;
+            if (distance >= _nextGoldenGiftAt)
+            {
+                PushBonus(PlannedBonusKind.GoldenGiftRare, midGap, safeLane);
+                _nextGoldenGiftAt = distance + 760f + (float)_rng.NextDouble() * 560f;
+            }
+            else if (distance >= _nextBoostRingsAt && distance > 420f)
+            {
+                PushBonus(PlannedBonusKind.BoostRingSequence, midGap, safeLane);
+                _nextBoostRingsAt = distance + 570f + (float)_rng.NextDouble() * 430f;
+            }
+            else if (distance >= _nextShootingStarAt)
+            {
+                // Voie cible jamais bloquée par un train à cette rangée :
+                // l'étoile doit pouvoir être interceptée en sécurité.
+                int lane = safeLane;
+                int start = _rng.Next(0, 3);
+                for (int k = 0; k < 3; k++)
+                {
+                    int candidate = (start + k) % 3 - 1;
+                    if (requirements[candidate + 1] != (int)LaneRequirement.Blocked)
+                    {
+                        lane = candidate;
+                        break;
+                    }
+                }
+                PushBonus(PlannedBonusKind.ShootingStar, midGap + spacing, lane);
+                _nextShootingStarAt = distance + 960f + (float)_rng.NextDouble() * 720f;
+            }
+        }
+
         private float ComputeSpacing(float distance, float speed, float difficulty,
             List<PlannedObstacle> output)
         {
@@ -663,10 +1074,16 @@ namespace PereNoelDash
             }
             if (hasSnowball) interval += 0.10f;
             if (hasTrainStart) interval += 0.04f;
+            if (_beatHadIncoming) interval += 0.06f; // souffle après le train arrivant
+            // Séquence (entrée ou enchaînement) : saut->saut exige >= 0,60 s,
+            // on garantit >= 0,70 s pour que la séquence reste intacte.
+            bool sequenceSpacing = _sequenceRemaining > 0 || _beatWasSequence;
+            if (sequenceSpacing && interval < 0.70f) interval = 0.70f;
             float spacing = speed * interval;
             // Bornes : jamais un trou, jamais un mur.
             if (spacing < 8.0f) spacing = 8.0f;
-            if (spacing > 15.5f) spacing = 15.5f;
+            float maxSpacing = sequenceSpacing ? 16.5f : 15.5f;
+            if (spacing > maxSpacing) spacing = maxSpacing;
             return spacing;
         }
     }

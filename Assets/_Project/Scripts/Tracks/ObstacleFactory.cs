@@ -75,6 +75,11 @@ namespace PereNoelDash
                 default: BuildTrainRamp(t); break;
             }
 
+            // Kits premium (inactifs par défaut, activés par ObstacleView
+            // quand le planificateur assigne le mouvement correspondant).
+            if (kind == ObstacleKind.ChristmasTrain) BuildIncomingTrainKit(t, length, view);
+            if (kind == ObstacleKind.Snowman) BuildSlideTrailKit(t, view);
+
             view.CauseFr = "Collision avec : " + NameFr(track, kind) + " !";
             view.CauseEn = "You crashed into the " + NameEn(track, kind) + "!";
             BuildBadge(t, action, kind, length, hasRamp, view);
@@ -82,6 +87,85 @@ namespace PereNoelDash
         }
 
         public const float WagonRoofY = 2.35f;
+
+        // ---------- Kit train ARRIVANT : gyrophare, faisceau, garniture dorée ----------
+        // Construit une fois par train poolé, groupes inactifs tant que le
+        // planificateur n'a pas assigné IncomingTrain / Golden.
+        private static void BuildIncomingTrainKit(Transform t, float length, ObstacleView view)
+        {
+            float frontZ = -length * 0.5f;
+
+            Transform warning = PrimitiveBuilder.Group(t, "WarningBeacon",
+                new Vector3(0f, 0f, frontZ));
+            Material beaconRed = MaterialLibrary.Get(DesignSystem.CoralRed, 2.4f);
+            Material beaconGold = MaterialLibrary.Get(DesignSystem.PremiumGold, 2.2f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.Sphere(warning, "BeaconLight",
+                    new Vector3(side * 0.82f, 2.78f, -0.12f), 0.30f, beaconRed,
+                    Vector3.zero, false);
+                PrimitiveBuilder.Sphere(warning, "BeaconCore",
+                    new Vector3(side * 0.82f, 2.78f, -0.24f), 0.16f, beaconGold,
+                    Vector3.zero, false);
+                PrimitiveBuilder.Cylinder(warning, "BeaconPost",
+                    new Vector3(side * 0.82f, 2.58f, -0.05f), 0.045f, 0.22f,
+                    PrimitiveBuilder.MatHex(0x1F2937), Vector3.zero, false);
+            }
+            // Faisceau de phare vers le joueur (-Z), voile transparent.
+            PrimitiveBuilder.Cone(warning, "HeadlightBeam",
+                new Vector3(0f, 1.55f, -2.6f), 1.05f, 4.6f,
+                MaterialLibrary.GetTransparent(new Color(1f, 0.88f, 0.62f, 0.16f), 1.2f),
+                new Vector3(90f, 0f, 0f), false);
+            PrimitiveBuilder.Label(warning, "WarningMark",
+                new Vector3(0f, 3.30f, -0.20f), "!", DesignSystem.CoralRed, 0.85f);
+            warning.gameObject.SetActive(false);
+            view.WarningVisual = warning;
+
+            Transform golden = PrimitiveBuilder.Group(t, "GoldenTrim", Vector3.zero);
+            Material gold = MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.0f);
+            Material goldGlow = MaterialLibrary.Get(DesignSystem.PremiumGold, 1.9f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.Box(golden, "GoldenStripe",
+                    new Vector3(side * 1.01f, 2.18f, 0f),
+                    new Vector3(0.05f, 0.22f, length * 0.97f), gold, Vector3.zero, false);
+                int bulbs = Mathf.Max(3, Mathf.RoundToInt(length / 2.0f));
+                for (int i = 0; i < bulbs; i++)
+                {
+                    float z = -length * 0.5f + length * (i + 0.5f) / bulbs;
+                    PrimitiveBuilder.Sphere(golden, "GoldenBulb",
+                        new Vector3(side * 0.92f, TrackPlanner.TrainRoofHeight + 0.14f, z),
+                        0.15f, goldGlow, Vector3.zero, false);
+                }
+            }
+            PrimitiveBuilder.Star(golden, "GoldenCrownStar",
+                new Vector3(0f, 3.05f, frontZ - 0.18f), 0.72f, gold);
+            PrimitiveBuilder.Torus(golden, "GoldenFrontRing",
+                new Vector3(0f, 1.78f, frontZ - 0.24f), 0.48f, 0.07f, gold,
+                Vector3.zero, false);
+            golden.gameObject.SetActive(false);
+            view.GoldenVisual = golden;
+        }
+
+        // ---------- Traînée de neige du bonhomme qui glisse latéralement ----------
+        private static void BuildSlideTrailKit(Transform t, ObstacleView view)
+        {
+            Transform trail = PrimitiveBuilder.Group(t, "SlideTrail",
+                new Vector3(0.75f, 0.10f, 0.15f));
+            Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            Material ice = MaterialLibrary.Get(DesignSystem.ElectricCyan, 0.8f);
+            for (int i = 0; i < 5; i++)
+            {
+                PrimitiveBuilder.Sphere(trail, "SnowSpray",
+                    new Vector3(i * 0.22f, 0.05f + i * 0.07f, (i % 2) * 0.18f - 0.09f),
+                    new Vector3(0.42f - i * 0.05f, 0.20f, 0.34f), white,
+                    Vector3.zero, false);
+                PrimitiveBuilder.Star(trail, "IceSpark",
+                    new Vector3(i * 0.24f, 0.28f + i * 0.05f, -0.12f), 0.14f, ice);
+            }
+            trail.gameObject.SetActive(false);
+            view.SlideTrailVisual = trail;
+        }
 
         // ---------- badge de lisibilité ----------
         private static void BuildBadge(Transform parent, ObstacleAction action, ObstacleKind kind, float length, bool hasRamp, ObstacleView view)

@@ -48,6 +48,28 @@ namespace PereNoelDash
         public SegmentSlot[] Slots { get { return _slots; } }
         public float TotalLength { get { return SegmentCount * TrackLayout.SegmentLength; } }
 
+        /// <summary>
+        /// Horizon de génération en z monde (bord avant du segment le plus
+        /// lointain, ~+120). Le directeur d'événements (PowerUpManager) s'en
+        /// sert pour spawner les bonus planifiés juste avant qu'ils entrent
+        /// dans le brouillard, sans les faire apparaître en plein écran.
+        /// </summary>
+        public float HorizonZ
+        {
+            get
+            {
+                EnsureInitialized();
+                float max = float.MinValue;
+                for (int i = 0; i < _slots.Length; i++)
+                {
+                    float edge = _slots[i].Root.position.z +
+                        TrackLayout.SegmentLength * 0.5f;
+                    if (edge > max) max = edge;
+                }
+                return max;
+            }
+        }
+
         /// <summary>Émis quand un slot est recyclé à l'avant (à re-remplir).</summary>
         public event Action<SegmentSlot> OnSegmentRecycled;
 
