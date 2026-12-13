@@ -14,6 +14,16 @@ namespace PereNoelDash
     }
 
     /// <summary>
+    /// Expression faciale pilotable (sourcils, bouche, yeux, joues).
+    /// Auto = déduite de l'état d'animation (comportement historique).
+    /// SetExpression(expr, durée) force une expression puis revient à Auto.
+    /// </summary>
+    public enum HeroExpression
+    {
+        Auto, Neutral, Smile, Joy, Fear, Determined, Hurt
+    }
+
+    /// <summary>
     /// Animation 100 % procédurale sur la hiérarchie nommée de HeroFactory.
     /// Aucun Animator Controller, aucune allocation par frame (structs,
     /// MaterialPropertyBlock et EmitParams réutilisés, listes préallouées).
@@ -53,6 +63,8 @@ namespace PereNoelDash
         public float SpeedFactor { get; private set; }
         /// <summary>Personnage courant (profil de démarche + poses signatures).</summary>
         public CharacterId Character { get; private set; }
+        /// <summary>Expression forcée courante (Auto = pilotée par l'état).</summary>
+        public HeroExpression Expression { get; private set; }
 
         private CharacterAnimProfile _profile;
         private bool _signature;          // pose signature en cours (victoire/présentation)
@@ -63,6 +75,13 @@ namespace PereNoelDash
         private Transform _legL, _legR, _shinL, _shinR, _accessory;
         private Transform _beard, _hat, _pompon, _hotte;
         private Transform _hairTail, _backpack, _browL, _browR, _mouth;
+        private Transform _mouthFear, _mouthJoy;
+        private readonly List<Transform> _mouthBaseParts = new List<Transform>();
+        private readonly List<Transform> _cheeks = new List<Transform>();
+        private readonly List<Vector3> _cheekBaseScales = new List<Vector3>();
+        private float _expressionTimer;      // > 0 : retour Auto à échéance
+        private float _eyeExpressionScale = 1f;
+        private int _mouthVariant = -1;      // 0 base, 1 peur, 2 joie
         private bool _accessoryIsScarf;
         private Vector3 _browLBasePos, _browRBasePos, _mouthBaseScale = Vector3.one;
         private Transform _stars, _shadow, _shieldRing, _flash;
@@ -192,6 +211,25 @@ namespace PereNoelDash
         {
             SpeedFactor = Mathf.Clamp(factor, 0f, 2f);
         }
+
+        /// <summary>
+        /// Force une expression faciale (sourcils + bouche + yeux + joues),
+        /// indépendamment de l'état d'animation. duration &gt; 0 : retour
+        /// automatique à Auto après ce délai ; duration = 0 : jusqu'au
+        /// prochain SetExpression(HeroExpression.Auto). Exemples :
+        /// SetExpression(HeroExpression.Fear, 0.8f) au frôlement d'obstacle,
+        /// SetExpression(HeroExpression.Joy, 1.2f) à la collecte d'un bonus.
+        /// </summary>
+        public void SetExpression(HeroExpression expression, float duration = 0f)
+        {
+            EnsureRefs();
+            Expression = expression;
+            _expressionTimer = expression == HeroExpression.Auto
+                ? 0f : Mathf.Max(0f, duration);
+        }
+
+        /// <summary>Revient à l'expression automatique pilotée par l'état.</summary>
+        public void ClearExpression() { SetExpression(HeroExpression.Auto); }
 
         // ---------- nouveaux états refonte FROST RUN ----------
 
@@ -477,6 +515,11 @@ namespace PereNoelDash
             float springDt = Mathf.Min(dt, 1f / 30f); // stabilité des ressorts
             _stateTime += dt;
             _globalTime += dt;
+            if (_expressionTimer > 0f)
+            {
+                _expressionTimer -= dt;
+                if (_expressionTimer <= 0f) Expression = HeroExpression.Auto;
+            }
             _landSquash = Mathf.Max(0f, _landSquash - dt * 4.5f);
 
             TrackRootMotion(dt);
@@ -496,9 +539,12 @@ namespace PereNoelDash
             }
             if (State == HeroAnimState.Present)
             {
-                // Tour complet lent, easing aux extrémités du cycle.
-                _presentAngle += dt * 52f;
-                if (_presentAngle >= 360f) _presentAngle -= 360f;
+                // Oscillation douce de face (±28°) : en sélection, le
+                // visage reste toujours visible (un tour complet 52°/s +
+                // l'auto-rotation UI mettaient le héros de dos la plupart
+                // du temps, vérifié sur captures 1.2.0). Le glisser
+                // tactile reste libre de tourner le modèle.
+                _presentAngle = Mathf.Sin(_stateTime * 0.85f) * 28f;
                 transform.localRotation = Quaternion.Euler(0f, _presentAngle, 0f);
             }
 
@@ -606,8 +652,8 @@ namespace PereNoelDash
                     _headBaseScale.z * headWiden);
             }
 
-            UpdateBlinkAndLook(dt);
             UpdateExpression(dt);
+            UpdateBlinkAndLook(dt);
             UpdateShadow();
             UpdateSnowRate();
             UpdateRingAndFlash(dt);
@@ -727,36 +773,78 @@ namespace PereNoelDash
             joint.localRotation = baseRot * Quaternion.Euler(spring.Angle);
         }
 
+        /// <summary>Expression effective : forcée si demandée, sinon
+        /// déduite de l'état d'animation.</summary>
+        private HeroExpression EffectiveExpression()
+        {
+            if (Expression != HeroExpression.Auto) return Expression;
+            switch (State)
+            {
+                case HeroAnimState.Fear:
+                case HeroAnimState.Captured: return HeroExpression.Fear;
+                case HeroAnimState.Stumble:
+                case HeroAnimState.Crash: return HeroExpression.Hurt;
+                case HeroAnimState.Collect:
+                case HeroAnimState.Celebrate:
+                case HeroAnimState.Victory:
+                case HeroAnimState.Present: return HeroExpression.Joy;
+                case HeroAnimState.FastRun:
+                case HeroAnimState.Slide: return HeroExpression.Determined;
+                case HeroAnimState.Jump:
+                case HeroAnimState.Roll: return HeroExpression.Smile;
+                default: return HeroExpression.Neutral;
+            }
+        }
+
         /// <summary>
-        /// Expression faciale par état : sourcils relevés en peur, froncés
-        /// en course rapide, bouche grande en victoire, petite en capture.
-        /// Zéro allocation (positions/échelles de structs uniquement).
+        /// Expression faciale complète : sourcils (hauteur + inclinaison),
+        /// bouche (échelle + bascule base/peur « O »/grand rire), yeux
+        /// (écarquillés en peur, plissés de joie), joues qui gonflent en
+        /// joie. Zéro allocation ; SetActive uniquement au changement.
         /// </summary>
         private void UpdateExpression(float dt)
         {
             float browY = 0f, browTilt = 0f, mouthScale = 1f;
-            switch (State)
+            float eyeScale = 1f, cheekScale = 1f;
+            int variant = 0;
+            switch (EffectiveExpression())
             {
-                case HeroAnimState.Fear:
-                case HeroAnimState.Captured:
-                    browY = 0.028f; browTilt = -14f; mouthScale = 0.62f; break;
-                case HeroAnimState.Stumble:
-                    browY = 0.022f; browTilt = -10f; mouthScale = 0.78f; break;
-                case HeroAnimState.Crash:
-                    browY = -0.012f; browTilt = 10f; mouthScale = 0.70f; break;
-                case HeroAnimState.FastRun:
-                    browY = -0.016f; browTilt = 16f; mouthScale = 1.08f; break;
-                case HeroAnimState.Collect:
-                case HeroAnimState.Celebrate:
-                case HeroAnimState.Victory:
-                case HeroAnimState.Present:
-                    browY = 0.014f; mouthScale = 1.22f; break;
-                case HeroAnimState.Jump:
-                case HeroAnimState.Roll:
-                    browY = 0.010f; mouthScale = 1.12f; break;
-                case HeroAnimState.Slide:
-                    browTilt = 8f; mouthScale = 1.05f; break;
+                case HeroExpression.Fear:
+                    browY = 0.034f; browTilt = -16f; mouthScale = 1f;
+                    eyeScale = 1.30f; cheekScale = 0.82f; variant = 1; break;
+                case HeroExpression.Hurt:
+                    browY = 0.018f; browTilt = -12f; mouthScale = 0.72f;
+                    eyeScale = State == HeroAnimState.Crash ? 0.30f : 1.16f;
+                    cheekScale = 0.9f; break;
+                case HeroExpression.Joy:
+                    browY = 0.016f; browTilt = 4f; mouthScale = 1f;
+                    eyeScale = 0.70f; cheekScale = 1.22f; variant = 2; break;
+                case HeroExpression.Smile:
+                    browY = 0.010f; mouthScale = 1.14f;
+                    eyeScale = 0.92f; cheekScale = 1.10f; break;
+                case HeroExpression.Determined:
+                    browY = -0.018f; browTilt = 17f; mouthScale = 1.06f;
+                    eyeScale = 0.94f; break;
+                default: // Neutral : micro-vie, sourcils qui respirent.
+                    browY = Mathf.Sin(_globalTime * 1.7f) * 0.004f;
+                    mouthScale = 1f + Mathf.Sin(_globalTime * 2.4f) * 0.03f;
+                    break;
             }
+            // Tremblement des sourcils en peur (vie, pas un masque figé).
+            if (variant == 1)
+                browY += Mathf.Sin(_globalTime * 43f) * 0.004f;
+            _eyeExpressionScale = eyeScale;
+
+            if (variant != _mouthVariant)
+            {
+                _mouthVariant = variant;
+                for (int i = 0; i < _mouthBaseParts.Count; i++)
+                    if (_mouthBaseParts[i] != null)
+                        _mouthBaseParts[i].gameObject.SetActive(variant == 0);
+                if (_mouthFear != null) _mouthFear.gameObject.SetActive(variant == 1);
+                if (_mouthJoy != null) _mouthJoy.gameObject.SetActive(variant == 2);
+            }
+
             float k = 1f - Mathf.Exp(-dt * 12f);
             if (_browL != null)
             {
@@ -780,18 +868,20 @@ namespace PereNoelDash
                     _mouthBaseScale.z);
                 _mouth.localScale = Vector3.Lerp(_mouth.localScale, target, k);
             }
+            for (int i = 0; i < _cheeks.Count; i++)
+            {
+                if (_cheeks[i] == null) continue;
+                Vector3 target = _cheekBaseScales[i] * cheekScale;
+                _cheeks[i].localScale = Vector3.Lerp(_cheeks[i].localScale, target, k);
+            }
         }
 
         private void UpdateBlinkAndLook(float dt)
         {
-            // Clignement (yeux fermés en crash, écarquillés en trébuchement).
+            // Clignement seul ici ; l'ouverture de base (peur écarquillée,
+            // joie plissée, crash fermé) vient de _eyeExpressionScale.
             float scaleY = 1f;
-            if (State == HeroAnimState.Crash || State == HeroAnimState.Captured) scaleY = 0.16f;
-            else if (State == HeroAnimState.Fear) scaleY = 1.28f;
-            else if (State == HeroAnimState.Stumble) scaleY = 1.18f;
-            else if (State == HeroAnimState.Collect || State == HeroAnimState.Victory
-                || State == HeroAnimState.Present) scaleY = 0.72f; // yeux joyeux
-            else if (_blinkPhase >= 0f)
+            if (_blinkPhase >= 0f)
             {
                 _blinkPhase += dt / 0.16f; // clignement de 0,16 s
                 if (_blinkPhase >= 1f)
@@ -810,6 +900,7 @@ namespace PereNoelDash
                 _blinkTimer -= dt;
                 if (_blinkTimer <= 0f) _blinkPhase = 0f;
             }
+            scaleY *= _eyeExpressionScale;
             for (int i = 0; i < _eyes.Count; i++)
             {
                 if (_eyes[i] == null) continue;
@@ -1048,17 +1139,27 @@ namespace PereNoelDash
                     p.Hips = new Vector3((11f + 5f * SpeedFactor + (fast ? 13f : 0f)) * profileLean,
                         swing * 9f, swing * 3.5f);
                     p.Head = new Vector3(-7f - bounce * 3f - (fast ? 5f : 0f),
-                        swingOpp * 6f * profileHead, swingOpp * 2f * profileHead);
+                        swingOpp * 6f * profileHead
+                            + Mathf.Clamp(_lateralVel * 2.2f, -14f, 14f), // regard vers la voie visée
+                        swingOpp * 2f * profileHead);
                     // Pompage des bras, avant-bras qui se replient en remontant.
-                    p.ArmL = new Vector3(armSwingOpp * amp * profileArm, 0f, -11f - Mathf.Max(0f, armSwingOpp) * 6f);
-                    p.ArmR = new Vector3(armSwing * amp * profileArm, 0f, 11f + Mathf.Max(0f, armSwing) * 6f);
+                    // Bras qui croisent légèrement le buste (yaw opposé à
+                    // la torsion des hanches) : course athlétique lisible.
+                    p.ArmL = new Vector3(armSwingOpp * amp * profileArm,
+                        armSwingOpp * 13f, -11f - Mathf.Max(0f, armSwingOpp) * 6f);
+                    p.ArmR = new Vector3(armSwing * amp * profileArm,
+                        armSwing * 13f, 11f + Mathf.Max(0f, armSwing) * 6f);
                     p.ForearmL = new Vector3(-52f - Mathf.Max(0f, armSwingOpp) * 34f, 0f, 0f);
                     p.ForearmR = new Vector3(-52f - Mathf.Max(0f, armSwing) * 34f, 0f, 0f);
                     p.LegL = new Vector3(swing * amp * 1.18f * profileLeg, 0f, -3f);
                     p.LegR = new Vector3(swingOpp * amp * 1.18f * profileLeg, 0f, 3f);
                     // Talon qui remonte derrière, coup de fouet à la poussée.
-                    p.ShinL = new Vector3(Mathf.Pow(Mathf.Max(0f, swing), 1.4f) * 88f + 9f, 0f, 0f);
-                    p.ShinR = new Vector3(Mathf.Pow(Mathf.Max(0f, swingOpp), 1.4f) * 88f + 9f, 0f, 0f);
+                    // Déroulé du pied : flexion d'appui brève quand la
+                    // jambe passe sous le corps (plant), talon haut derrière.
+                    float plantL = Mathf.Pow(Mathf.Max(0f, -swing), 6f);
+                    float plantR = Mathf.Pow(Mathf.Max(0f, -swingOpp), 6f);
+                    p.ShinL = new Vector3(Mathf.Pow(Mathf.Max(0f, swing), 1.4f) * 88f + 9f + plantL * 16f, 0f, 0f);
+                    p.ShinR = new Vector3(Mathf.Pow(Mathf.Max(0f, swingOpp), 1.4f) * 88f + 9f + plantR * 16f, 0f, 0f);
                     // Écharpe qui flotte au vent, barbe qui traîne, bonnet qui danse,
                     // hotte qui balance en retard : les ressorts font le reste.
                     float wind = fast ? 16f : 0f; // écharpe/cheveux plaqués par la vitesse
@@ -1227,21 +1328,26 @@ namespace PereNoelDash
                                 p.Head = new Vector3(-8f, dance * 18f, dance * 9f);
                                 p.LegL = new Vector3(-24f * hop - crouch * 18f, 0f, -12f);
                                 p.LegR = new Vector3(18f * hop - crouch * 18f, 0f, 12f);
+                                // Couettes projetées par le twist de danse.
+                                p.HairTail = new Vector3(-10f, dance * 22f, dance * 26f);
                                 break;
                             case CharacterId.Kai:
                                 // Observation : main en visière, tête qui
                                 // balaye l'horizon, sauts contenus.
                                 p.HipsY = _hipsBasePos.y + hop * 0.07f;
-                                p.ArmR = new Vector3(-118f, 0f, 38f);
-                                p.ForearmR = new Vector3(-96f, 0f, -18f);
-                                p.ArmL = new Vector3(12f, 0f, -26f - wave * 6f);
+                                // Jumelles levées à deux mains vers l'horizon.
+                                p.ArmR = new Vector3(-104f, 0f, 30f);
+                                p.ForearmR = new Vector3(-88f, 0f, -24f);
+                                p.ArmL = new Vector3(-104f, 0f, -30f);
+                                p.ForearmL = new Vector3(-88f, 0f, 24f);
                                 p.Head = new Vector3(-6f, Mathf.Sin(t * 1.7f) * 34f, 0f);
                                 p.Hips = new Vector3(2f, Mathf.Sin(t * 1.7f) * 12f, 0f);
                                 break;
                             case CharacterId.Amira:
                                 // Pose championne : un poing au ciel, l'autre
                                 // sur la hanche, menton haut entre les sauts.
-                                p.ArmR = new Vector3(0f, 0f, 168f - crouch * 30f);
+                                // Poing champion qui pompe au rythme du saut.
+                                p.ArmR = new Vector3(-10f * hop, 0f, 168f - crouch * 34f - hop * 10f);
                                 p.ForearmR = new Vector3(-8f, 0f, -10f);
                                 p.ArmL = new Vector3(18f, 0f, -58f);
                                 p.ForearmL = new Vector3(-78f, 0f, 24f);
@@ -1263,9 +1369,10 @@ namespace PereNoelDash
                                 p.ForearmR = new Vector3(-62f, 0f, -16f);
                                 p.Beard = new Vector3(-6f + laugh * 9f, 0f, wave * 5f);
                                 break;
-                            default: // Niko : petit saut de victoire, bras en V.
-                                p.ArmL = new Vector3(-14f + crouch * 30f, 0f, -142f + wave * 12f);
-                                p.ArmR = new Vector3(-14f + crouch * 30f, 0f, 142f - wave * 12f);
+                            default: // Niko : saut de victoire, double poing pompé, écharpe en fête.
+                                p.ArmL = new Vector3(-14f + crouch * 34f - hop * 12f, 0f, -142f + wave * 14f);
+                                p.ArmR = new Vector3(-14f + crouch * 34f - hop * 12f, 0f, 142f - wave * 14f);
+                                p.Accessory = new Vector3(-22f + wave * 16f, wave * 10f, wave * 18f);
                                 p.LegL = new Vector3(-34f * hop - crouch * 24f, 0f, -9f);
                                 p.ShinL = new Vector3(52f * hop + crouch * 36f, 0f, 0f);
                                 break;
@@ -1337,10 +1444,10 @@ namespace PereNoelDash
                     p.Squash = 0.96f + tremble * 0.015f;
                     p.Hips = new Vector3(18f, swing * 7f, tremble * 2.5f);
                     p.Head = new Vector3(-4f, -52f + tremble * 7f, tremble * 4f);
-                    p.ArmL = new Vector3(-64f + tremble * 14f, 0f, -58f);
-                    p.ArmR = new Vector3(-64f - tremble * 14f, 0f, 58f);
-                    p.ForearmL = new Vector3(-72f, 0f, 0f);
-                    p.ForearmR = new Vector3(-72f, 0f, 0f);
+                    p.ArmL = new Vector3(-58f + tremble * 15f, 0f, -92f);
+                    p.ArmR = new Vector3(-58f - tremble * 15f, 0f, 92f);
+                    p.ForearmL = new Vector3(-34f + tremble * 10f, 0f, -18f);
+                    p.ForearmR = new Vector3(-34f - tremble * 10f, 0f, 18f);
                     p.LegL = new Vector3(swing * 52f, 0f, -4f);
                     p.LegR = new Vector3(swingOpp * 52f, 0f, 4f);
                     p.ShinL = new Vector3(Mathf.Max(0f, swing) * 80f + 10f, 0f, 0f);
@@ -1472,6 +1579,18 @@ namespace PereNoelDash
             _browL = FindDeep(transform, "BrowL");
             _browR = FindDeep(transform, "BrowR");
             _mouth = FindDeep(transform, "Mouth");
+            _mouthFear = FindDeep(transform, "MouthFear");
+            _mouthJoy = FindDeep(transform, "MouthJoy");
+            if (_mouth != null)
+            {
+                for (int i = 0; i < _mouth.childCount; i++)
+                {
+                    Transform child = _mouth.GetChild(i);
+                    if (child.name != "MouthFear" && child.name != "MouthJoy")
+                        _mouthBaseParts.Add(child);
+                }
+            }
+            CollectCheeks(transform);
             if (_browL != null) _browLBasePos = _browL.localPosition;
             if (_browR != null) _browRBasePos = _browR.localPosition;
             if (_mouth != null) _mouthBaseScale = _mouth.localScale;
@@ -1527,6 +1646,17 @@ namespace PereNoelDash
             }
             for (int i = 0; i < root.childCount; i++)
                 CollectEyes(root.GetChild(i));
+        }
+
+        private void CollectCheeks(Transform root)
+        {
+            if (root.name == "Cheek")
+            {
+                _cheeks.Add(root);
+                _cheekBaseScales.Add(root.localScale);
+            }
+            for (int i = 0; i < root.childCount; i++)
+                CollectCheeks(root.GetChild(i));
         }
 
         private void BuildStars()

@@ -365,6 +365,49 @@ namespace PereNoelDash
         }
 
         /// <summary>
+        /// Plusieurs ellipsoïdes statiques fusionnés en un seul renderer
+        /// (boutons, clous de ceinture, taches de rousseur, reflets de
+        /// joues, crampons de semelle) : centers[i] + sizes[i] = diamètres
+        /// XYZ, coordonnées locales du parent. C'est l'outil « détail
+        /// premium sans coût de draw call » des personnages.
+        /// </summary>
+        public static GameObject MergedBlobs(Transform parent, string name,
+            Vector3[] centers, Vector3[] sizes, Material mat, bool castShadow = false)
+        {
+            List<Vector3> v = new List<Vector3>();
+            List<Vector2> uv = new List<Vector2>();
+            List<int> t = new List<int>();
+            int count = centers != null && sizes != null
+                ? Mathf.Min(centers.Length, sizes.Length) : 0;
+            for (int i = 0; i < count; i++)
+                AppendSphere(v, uv, t, centers[i], sizes[i] * 0.5f);
+            Mesh mesh = MakeMesh("PND_MergedBlobs_" + name, v, t, uv);
+            return SpawnMesh(mesh, parent, name, Vector3.zero, Vector3.one, mat,
+                Vector3.zero, castShadow);
+        }
+
+        /// <summary>
+        /// Couture en pointillés fusionnée (1 renderer) : tirets le long du
+        /// segment from -&gt; to, coordonnées locales du parent. Détail
+        /// « fait main » des poches, bottes, sacs et ceintures.
+        /// </summary>
+        public static GameObject StitchLine(Transform parent, string name,
+            Vector3 from, Vector3 to, Material mat, int dashes = 6, float thickness = 0.016f)
+        {
+            dashes = Mathf.Clamp(dashes, 2, 24);
+            Vector3[] starts = new Vector3[dashes];
+            Vector3[] ends = new Vector3[dashes];
+            for (int i = 0; i < dashes; i++)
+            {
+                float a = (i + 0.12f) / dashes;
+                float b = (i + 0.82f) / dashes;
+                starts[i] = Vector3.Lerp(from, to, a);
+                ends[i] = Vector3.Lerp(from, to, b);
+            }
+            return MergedCapsules(parent, name, starts, ends, thickness, mat, false);
+        }
+
+        /// <summary>
         /// Disque doux à dégradé radial (ombre de contact au sol, flash de
         /// collecte, halo) : plan XZ, normale +Y, alpha fondu vers le bord
         /// via une texture procédurale cachée. Matériau transparent partagé,

@@ -47,6 +47,9 @@ namespace PereNoelDash
         private const int TexIce = 4;
         private const int TexFabric = 5;
         private const int TexCandy = 6;
+        private const int TexKnit = 7;
+        private const int TexHair = 8;
+        private const int TexQuilt = 9;
 
         private static Shader LitShader
         {
@@ -95,6 +98,25 @@ namespace PereNoelDash
         public static Material GetLeather(Color color, float emission = 0f)
         {
             return GetInternal(color, emission, 0f, 0.50f, false, 0.85f, TexMicroGrain);
+        }
+
+        /// <summary>Maille tricotée (écharpes) : rangs en chevrons, mat et doux.</summary>
+        public static Material GetKnit(Color color, float emission = 0f)
+        {
+            return GetInternal(color, emission, 0f, 0.14f, false, 0.42f, TexKnit);
+        }
+
+        /// <summary>Cheveux stylisés : mèches directionnelles, reflet satiné
+        /// qui suit la masse (jamais plastique).</summary>
+        public static Material GetHair(Color color, float emission = 0f)
+        {
+            return GetInternal(color, emission, 0f, 0.46f, false, 0.72f, TexHair);
+        }
+
+        /// <summary>Tissu matelassé (parka) : losanges gonflés, coutures en creux.</summary>
+        public static Material GetQuilted(Color color, float emission = 0f)
+        {
+            return GetInternal(color, emission, 0f, 0.30f, false, 0.58f, TexQuilt);
         }
 
         /// <summary>Surface laquée / plastique premium (jouets, cadeaux, yeux).</summary>
@@ -519,8 +541,12 @@ namespace PereNoelDash
             new Vector2(4f, 4f),  // Ice
             new Vector2(7f, 7f),  // Fabric
             new Vector2(2f, 3f),  // Candy (rayures sucre d'orge)
+            new Vector2(6f, 6f),  // Knit (rangs de maille)
+            new Vector2(3f, 1.5f),// Hair (mèches verticales étirées)
+            new Vector2(3f, 3f),  // Quilt (losanges matelassés)
         };
-        private static readonly float[] BumpScales = { 0f, 0f, 0.35f, 0.5f, 0.18f, 0.22f, 0f };
+        private static readonly float[] BumpScales =
+            { 0f, 0f, 0.35f, 0.5f, 0.18f, 0.22f, 0f, 0.38f, 0.16f, 0.42f };
 
         private static void ApplyProceduralTexture(Material mat, int variant)
         {
@@ -556,8 +582,8 @@ namespace PereNoelDash
         {
             if (_baseMaps == null)
             {
-                _baseMaps = new Texture2D[7];
-                _normalMaps = new Texture2D[7];
+                _baseMaps = new Texture2D[10];
+                _normalMaps = new Texture2D[10];
             }
             if (_baseMaps[variant] != null) return;
 
@@ -583,6 +609,18 @@ namespace PereNoelDash
                 case TexIce:
                     height = RidgeField(size);
                     albedoMin = 0.93f; albedoMax = 1.0f;
+                    break;
+                case TexKnit:
+                    height = KnitField(size);
+                    albedoMin = 0.86f; albedoMax = 1.0f;
+                    break;
+                case TexHair:
+                    height = HairField(size);
+                    albedoMin = 0.88f; albedoMax = 1.0f;
+                    break;
+                case TexQuilt:
+                    height = QuiltField(size);
+                    albedoMin = 0.90f; albedoMax = 1.0f;
                     break;
                 case TexFabric:
                     height = Fbm(size, 24, 24, 777);
@@ -734,6 +772,61 @@ namespace PereNoelDash
             {
                 float ridge = 1f - Mathf.Abs(noise[i] * 2f - 1f);
                 field[i] = Mathf.Pow(ridge, 3f) * 0.6f + noise[i] * 0.4f;
+            }
+            return field;
+        }
+
+        /// <summary>Rangs de maille : chevrons « V » répétés, tuilables
+        /// (fréquences entières sur les deux axes).</summary>
+        private static float[] KnitField(int size)
+        {
+            var field = new float[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float u = x / (float)size * 8f;
+                float v = y / (float)size * 8f;
+                float col = Mathf.Abs(Mathf.Repeat(u, 1f) - 0.5f) * 2f; // 0 centre, 1 bord
+                float rowPhase = Mathf.Repeat(v + col * 0.5f, 1f);
+                float stitch = Mathf.Sin(rowPhase * Mathf.PI);
+                float groove = Mathf.Pow(1f - col, 3f);
+                field[y * size + x] = Mathf.Clamp01(stitch * 0.72f + groove * 0.38f);
+            }
+            return field;
+        }
+
+        /// <summary>Mèches de cheveux : stries verticales fines déformées
+        /// par un bruit tuilable, reflet directionnel doux.</summary>
+        private static float[] HairField(int size)
+        {
+            float[] warp = Fbm(size, 2, 6, 55501);
+            var field = new float[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                int i = y * size + x;
+                float strand = 0.5f + 0.5f * Mathf.Sin(
+                    (x / (float)size * 36f + warp[i] * 2.4f) * Mathf.PI * 2f);
+                field[i] = Mathf.Clamp01(Mathf.Pow(strand, 1.6f) * 0.8f + warp[i] * 0.3f);
+            }
+            return field;
+        }
+
+        /// <summary>Matelassé : losanges gonflés séparés par des coutures
+        /// en creux (distance aux diagonales, tuilable).</summary>
+        private static float[] QuiltField(int size)
+        {
+            var field = new float[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float u = x / (float)size * 4f;
+                float v = y / (float)size * 4f;
+                float d1 = Mathf.Abs(Mathf.Repeat(u + v, 1f) - 0.5f) * 2f;
+                float d2 = Mathf.Abs(Mathf.Repeat(u - v, 1f) - 0.5f) * 2f;
+                float seam = Mathf.Min(d1, d2); // 0 sur la couture
+                float puff = Mathf.Sin(Mathf.Clamp01(seam) * Mathf.PI * 0.5f);
+                field[y * size + x] = Mathf.Clamp01(0.12f + puff * 0.88f);
             }
             return field;
         }
