@@ -63,6 +63,17 @@ namespace PereNoelDash.Editor
             Build(BuildTarget.Android, output, BuildOptions.None);
         }
 
+        /// <summary>Exporte le projet Gradle Android (packaging manuel si
+        /// le daemon Gradle est bloqué par le proxy de cet environnement).</summary>
+        public static void ExportAndroidProject()
+        {
+            FixAndroidToolPaths();
+            string output = OutputPath("build/AndroidExport");
+            EditorUserBuildSettings.buildAppBundle = false;
+            EditorUserBuildSettings.exportAsGoogleAndroidProject = true;
+            Build(BuildTarget.Android, output, BuildOptions.None);
+        }
+
         public static void BuildAndroidAab()
         {
             FixAndroidToolPaths();

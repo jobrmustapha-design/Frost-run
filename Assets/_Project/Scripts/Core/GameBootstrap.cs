@@ -127,6 +127,12 @@ namespace PereNoelDash
             _game.OnStateChanged += OnStateChanged;
             _game.UI.Initialize(_game);
             _game.Initialize();
+
+            // Refonte premium : sélection 5 héros, poursuivant, effets.
+            UiIntegration.Characters = new CharacterRosterAdapter(_game.Characters);
+            var effects = EffectsManager.Instance; // auto-créé (neige, bursts, shake)
+            if (effects != null) effects.SetAmbientSnow(true, 1f);
+            ChaserController.Ensure();
             ApplyTrackAtmosphere(_game.CurrentTrack);
         }
 
@@ -756,8 +762,16 @@ namespace PereNoelDash
                 shakeY = Mathf.Sin(t * 83f + 1.7f) * amp;
             }
 
+            // Secousses demandées par les effets + menace du poursuivant :
+            // la caméra recule/monte légèrement pour montrer Givre.
+            Vector3 fxShake = EffectsManager.Instance != null
+                ? EffectsManager.Instance.ShakeOffset : Vector3.zero;
+            float threat = (!menu && ChaserController.Instance != null)
+                ? ChaserController.Instance.Threat01 : 0f;
             _camera.transform.position = new Vector3(
-                _cameraX + shakeX, _cameraY + _dip + shakeY, _cameraZ);
+                _cameraX + shakeX + fxShake.x,
+                _cameraY + _dip + shakeY + fxShake.y + threat * 0.35f,
+                _cameraZ - threat * 0.9f);
 
             // --- Point visé lissé (anticipe légèrement le saut) ---
             Vector3 lookTarget = menu

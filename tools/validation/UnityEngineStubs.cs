@@ -998,6 +998,13 @@ namespace UnityEngine
         public static int masterTextureLimit { get; set; }
         public static int streamingTextureCount { get { return 0; } }
     }
+    public enum CubemapFace { Unknown=-1, PositiveX=0, NegativeX=1, PositiveY=2, NegativeY=3, PositiveZ=4, NegativeZ=5 }
+    public class Cubemap : Texture
+    {
+        public Cubemap(int size, TextureFormat format, bool mipmap) { width=size; height=size; }
+        public void SetPixels(Color[] colors, CubemapFace face) { }
+        public void Apply(bool updateMipmaps) { }
+    }
     public class Texture2D : Texture
     {
         public TextureFormat format { get; private set; }
@@ -1373,6 +1380,8 @@ namespace UnityEngine
     public static class RenderSettings
     {
         public static bool fog { get; set; }
+        public static Texture customReflectionTexture { get; set; }
+        public static UnityEngine.Rendering.DefaultReflectionMode defaultReflectionMode { get; set; }
         public static Color fogColor { get; set; }
         public static FogMode fogMode { get; set; }
         public static float fogDensity { get; set; }
@@ -1739,6 +1748,8 @@ namespace UnityEngine
     public enum ParticleSystemSortMode { None, ByDistance, OldestInFront, YoungestInFront, Depth }
     public class ParticleSystem : Component
     {
+        public struct EmitParams { public Vector3 position; public Vector3 velocity; public Color startColor; public float startSize; public bool applyShapeToPosition; }
+        public void Emit(EmitParams p, int count) { }
         public struct MinMaxCurve
         {
             public float constant;

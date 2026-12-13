@@ -5,13 +5,12 @@ using UnityEngine;
 namespace PereNoelDash
 {
     /// <summary>
-    /// Scénario de test automatisé pour captures/vidéo RÉELLES du gameplay.
-    /// Activé uniquement avec l'argument de ligne de commande -playtest
-    /// (éditeur ou build). Enchaîne : accueil (capture), démarrage de la
-    /// course, esquives, saut, glissade, pouvoir, captures PNG à intervalles
-    /// réguliers dans persistentDataPath/playtest/, puis quitte.
-    /// Les images sont ensuite assemblées en vidéo par ffmpeg (hors Unity).
-    /// Sans l'argument, ce composant ne fait rien.
+    /// Scénario de test automatisé pour captures/vidéo RÉELLES.
+    /// Activé uniquement avec l'argument -playtest (éditeur ou build).
+    /// Enchaîne : accueil, sélection des 5 héros (aperçu 3D chacun),
+    /// course dense (esquives/saut/roulade/pouvoir), trébuchements
+    /// provoqués pour montrer le poursuivant qui se rapproche, puis
+    /// capture et game over. Captures PNG dans persistentDataPath/playtest/.
     /// </summary>
     public class PlaytestDirector : MonoBehaviour
     {
@@ -41,50 +40,81 @@ namespace PereNoelDash
             Application.runInBackground = true;
             Debug.Log("[Playtest] Sortie : " + _outDir);
 
-            // Laisser le bootstrap construire le jeu et l'accueil s'afficher.
             yield return new WaitForSecondsRealtime(2f);
             Capture("home");
-            yield return CaptureBurst(1.5f);
+            yield return CaptureBurst(1.2f);
 
             var game = GameManager.Instance;
             if (game == null) { Debug.LogError("[Playtest] GameManager absent"); Quit(); yield break; }
 
+            // --- Sélection : les 5 héros en aperçu 3D ---
+            game.SetState(GameState.CharacterSelect);
+            yield return CaptureBurst(1.5f);
+            Capture("select-niko");
+            var order = CharacterCatalog.DisplayOrder;
+            for (int i = 0; i < order.Length; i++)
+            {
+                if (game.UI != null) game.UI.FocusCharacter(i);
+                else if (game.Characters != null)
+                    game.Characters.PreviewCharacter(order[i]);
+                yield return CaptureBurst(1.6f);
+                Capture("hero-" + CharacterCatalog.IdString(order[i]));
+            }
+            if (game.Characters != null) game.Characters.EndPreview();
+            game.SetState(GameState.Home);
+            yield return CaptureBurst(1f);
+            Capture("home2");
+
+            // --- Course : poursuivant visible dès le départ ---
             game.StartRun(HeroId.Niko);
-            // Compte à rebours 3-2-1-GO puis course.
-            yield return CaptureBurst(4f);
+            yield return CaptureBurst(4f); // compte à rebours + départ
+            Capture("chase-start");
 
             int startFrame = Time.frameCount;
             float startTime = Time.realtimeSinceStartup;
             var player = game.Player;
             if (player != null)
             {
-                yield return Act(game, () => player.MoveLeft(), 1.2f);
+                yield return Act(game, () => player.MoveLeft(), 1.1f);
+                yield return Act(game, () => player.Jump(), 1.1f);
+                yield return Act(game, () => player.MoveRight(), 1.1f);
+                yield return Act(game, () => player.Slide(), 1.1f);
+                Capture("gameplay-dense");
+                yield return Act(game, () => player.MoveRight(), 1.1f);
                 yield return Act(game, () => player.Jump(), 1.2f);
-                yield return Act(game, () => player.MoveRight(), 1.2f);
-                yield return Act(game, () => player.Slide(), 1.2f);
-                yield return Act(game, () => player.MoveRight(), 1.2f);
-                yield return Act(game, () => player.Jump(), 1.5f);
-                yield return Act(game, () => player.TryActivateAbility(), 2f);
-                yield return Act(game, () => player.MoveLeft(), 1.5f);
-                yield return Act(game, () => player.Slide(), 2f);
-                yield return Act(game, () => player.Jump(), 2f);
+                yield return Act(game, () => player.TryActivateAbility(), 1.6f);
+                yield return Act(game, () => player.MoveLeft(), 1.2f);
+                yield return Act(game, () => player.Slide(), 1.4f);
+                Capture("gameplay-2");
+
+                // --- Trébuchements provoqués : Givre se rapproche ---
+                player.RegisterHit(false, "playtest");
+                yield return CaptureBurst(1.2f);
+                Capture("chase-close-1");
+                yield return new WaitForSecondsRealtime(1.6f);
+                player.RegisterHit(false, "playtest");
+                yield return CaptureBurst(1.2f);
+                Capture("chase-close-2");
+                yield return new WaitForSecondsRealtime(1.6f);
+                player.RegisterHit(false, "playtest"); // 3e erreur : capture
+                yield return CaptureBurst(2.2f);
+                Capture("capture");
+                yield return CaptureBurst(1.5f);
+                Capture("gameover");
             }
             float fps = (Time.frameCount - startFrame) /
                         Mathf.Max(0.01f, Time.realtimeSinceStartup - startTime);
             Debug.Log("[Playtest] FPS moyen (rendu logiciel éventuel) : " + fps.ToString("F1"));
-
-            Capture("gameplay-end");
             Debug.Log("[Playtest] Terminé, score=" + game.Score + " distance=" + game.Distance);
             yield return new WaitForSecondsRealtime(0.5f);
             Quit();
         }
 
-        // Après un crash, relance une course pour continuer à capturer du gameplay.
         private IEnumerator Act(GameManager game, System.Action action, float seconds)
         {
             if (game.State == GameState.GameOver)
             {
-                Capture("gameover");
+                Capture("gameover-early");
                 game.StartRun(HeroId.Niko);
                 yield return CaptureBurst(4f);
             }
@@ -98,7 +128,7 @@ namespace PereNoelDash
             while (elapsed < seconds)
             {
                 Capture("frame");
-                yield return new WaitForSecondsRealtime(0.1f); // ~10 images/seconde
+                yield return new WaitForSecondsRealtime(0.1f);
                 elapsed += 0.1f;
             }
         }
