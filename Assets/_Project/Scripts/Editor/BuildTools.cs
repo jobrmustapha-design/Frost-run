@@ -31,7 +31,7 @@ namespace PereNoelDash.Editor
 
         public static void BuildAndroidApk()
         {
-            string output = OutputPath("build/Android/PereNoelDash.apk");
+            string output = OutputPath("build/Android/FrostRun.apk");
             EditorUserBuildSettings.buildAppBundle = false;
             EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
             Build(BuildTarget.Android, output, BuildOptions.None);
@@ -39,7 +39,7 @@ namespace PereNoelDash.Editor
 
         public static void BuildAndroidAab()
         {
-            string output = OutputPath("build/Android/PereNoelDash.aab");
+            string output = OutputPath("build/Android/FrostRun.aab");
             EditorUserBuildSettings.buildAppBundle = true;
             EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
             Build(BuildTarget.Android, output, BuildOptions.None);

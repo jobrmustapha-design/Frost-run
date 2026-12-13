@@ -695,8 +695,8 @@ namespace PereNoelDash
             _homeHeroAvatarHost = UiFactory.Rect(chip, "AvatarHost", 0f, 0.5f, 78f, 0f, 118f, 118f);
             _homeHeroName = UiFactory.LabelAt(chip, "HeroName", string.Empty, 54, DesignSystem.SoftWhite,
                 0f, 0.5f, 165f, 26f, 560f, 66f, TextAnchor.MiddleLeft);
-            _homeTrackName = UiFactory.LabelAt(chip, "TrackName", string.Empty, 38, DesignSystem.ElectricCyan,
-                0f, 0.5f, 165f, -32f, 560f, 54f, TextAnchor.MiddleLeft);
+            _homeTrackName = UiFactory.LabelAt(chip, "TrackName", string.Empty, 34, DesignSystem.ElectricCyan,
+                0f, 0.5f, 165f, -32f, 600f, 54f, TextAnchor.MiddleLeft);
             UiFactory.LabelAt(chip, "Chevron", "›", 72, DesignSystem.PremiumGold,
                 1f, 0.5f, -52f, 4f, 70f, 90f);
             UiFactory.TapArea(chip, () => { PlaySfx("ui_click"); ShowScreen(GameState.CharacterSelect); });
@@ -713,7 +713,7 @@ namespace PereNoelDash
             List<MissionDef> daily = DailyMissions();
             for (int i = 0; i < daily.Count; i++)
             {
-                float y = -122f - i * 72f;
+                float y = -108f - i * 62f;
                 Text label = UiFactory.LabelAt(missionsCard, "MissionLabel" + i, string.Empty, 38,
                     DesignSystem.SoftWhite, 0f, 1f, 44f, y, 560f, 54f, TextAnchor.MiddleLeft);
                 Text progress = UiFactory.LabelAt(missionsCard, "MissionProgress" + i, string.Empty, 36,
