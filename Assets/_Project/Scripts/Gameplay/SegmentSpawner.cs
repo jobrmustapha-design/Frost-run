@@ -39,6 +39,8 @@ namespace PereNoelDash
             public TrackId DecorTrack;
             public int Variant;
             public float CenterZ { get { return Root.position.z; } }
+            /// <summary>Culling générique du décor (tous circuits).</summary>
+            public readonly DecorCullingState Culling = new DecorCullingState();
         }
 
         public const int SegmentCount = 7;
@@ -127,6 +129,7 @@ namespace PereNoelDash
                 _slots[i].Root.position = new Vector3(0f, 0f, centerZ);
                 _slots[i].Variant = i % VariantCount;
                 RefreshDecor(_slots[i], false);
+                ApplyCulling(_slots[i]);
             }
         }
 
@@ -159,7 +162,18 @@ namespace PereNoelDash
                 {
                     slot.Root.position = pos;
                 }
+                ApplyCulling(slot);
             }
+        }
+
+        /// <summary>Culling du décor du slot (décor masqué au-delà du
+        /// brouillard, Far_/ombres/particules par paliers). Si le
+        /// directeur de zones a masqué ce décor au profit du sien, il
+        /// applique son propre culling : on ne touche à rien.</summary>
+        private static void ApplyCulling(SegmentSlot slot)
+        {
+            if (slot.Decor == null || !slot.Decor.activeSelf) return;
+            slot.Culling.Apply(slot.CenterZ);
         }
 
         private void RefreshDecor(SegmentSlot slot, bool forceTrackChange)
@@ -203,6 +217,8 @@ namespace PereNoelDash
             decor.SetActive(true);
             slot.Decor = decor;
             slot.DecorTrack = CurrentTrack;
+            slot.Culling.Cache(decor);
+            ApplyCulling(slot);
         }
 
         private static int PoolKey(TrackId track, int variant)

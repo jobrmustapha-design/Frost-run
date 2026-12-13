@@ -56,6 +56,7 @@ namespace PereNoelDash.Editor
             rendererData.depthPrimingMode = DepthPrimingMode.Disabled;
             rendererData.copyDepthMode = CopyDepthMode.AfterOpaques;
             EnsurePostProcessData(rendererData);
+            EnsureSsao(rendererData);
             EditorUtility.SetDirty(rendererData);
 
             // --- Pipeline asset ---
@@ -112,6 +113,42 @@ namespace PereNoelDash.Editor
             }
             Debug.LogWarning("[URP] Aucune PostProcessData trouvée : " +
                              "le post-traitement risque de ne pas rendre.");
+        }
+
+        /// <summary>SSAO léger (contact/creux du décor volumétrique) :
+        /// downsample + 4 échantillons + blur Kawase, intensité modérée.
+        /// AdaptiveQuality le coupe aux paliers 2-3 pour protéger le FPS.</summary>
+        private static void EnsureSsao(UniversalRendererData rendererData)
+        {
+            ScreenSpaceAmbientOcclusion ssao = null;
+            for (int i = 0; i < rendererData.rendererFeatures.Count; i++)
+            {
+                ssao = rendererData.rendererFeatures[i] as ScreenSpaceAmbientOcclusion;
+                if (ssao != null) break;
+            }
+            if (ssao == null)
+            {
+                ssao = ScriptableObject.CreateInstance<ScreenSpaceAmbientOcclusion>();
+                ssao.name = "FrostRun_SSAO_Leger";
+                AssetDatabase.AddObjectToAsset(ssao, rendererData);
+                rendererData.rendererFeatures.Add(ssao);
+            }
+            ssao.SetActive(true);
+            var so = new SerializedObject(ssao);
+            SetInt(so, "m_Settings.AOMethod", 0);          // BlueNoise
+            SetBool(so, "m_Settings.Downsample", true);
+            SetBool(so, "m_Settings.AfterOpaque", false);
+            SetInt(so, "m_Settings.Source", 1);            // DepthNormals
+            SetInt(so, "m_Settings.NormalSamples", 0);     // Low
+            SetFloat(so, "m_Settings.Intensity", 1.15f);
+            SetFloat(so, "m_Settings.DirectLightingStrength", 0.18f);
+            SetFloat(so, "m_Settings.Radius", 0.045f);
+            SetInt(so, "m_Settings.Samples", 2);           // Low = 4 samples
+            SetInt(so, "m_Settings.BlurQuality", 2);       // Kawase
+            SetFloat(so, "m_Settings.Falloff", 65f);
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(ssao);
+            rendererData.SetDirty();
         }
 
         /// <summary>Les matériaux sont créés par code (Shader.Find) : sans
@@ -175,16 +212,18 @@ namespace PereNoelDash.Editor
             SetInt(so, "m_MainLightShadowmapResolution",
                 (int)UnityEngine.Rendering.Universal.ShadowResolution._2048);
             SetInt(so, "m_AdditionalLightsRenderingMode", (int)LightRenderingMode.PerPixel);
-            SetInt(so, "m_AdditionalLightsPerObjectLimit", 4);
+            SetInt(so, "m_AdditionalLightsPerObjectLimit", 3); // rim + fill + marge
             SetBool(so, "m_AdditionalLightShadowsSupported", false);
             SetInt(so, "m_AdditionalLightsShadowmapResolution",
                 (int)UnityEngine.Rendering.Universal.ShadowResolution._512);
-            // Ombres : 55 m (le brouillard finit à 92, le gameplay net
-            // est à < 40), 4 cascades resserrées sur le héros pour des
-            // ombres douces et stables au premier plan.
-            SetFloat(so, "m_ShadowDistance", 55f);
-            SetInt(so, "m_ShadowCascadeCount", 4);
-            SetFloat(so, "m_Cascade2Split", 0.15f);
+            // Ombres : 48 m (le brouillard finit à 78-105 selon zone, le
+            // gameplay net est à < 40), 2 cascades resserrées sur le
+            // héros (1.3.0 : 4 cascades coûtaient 4 passes d'ombre pour
+            // un gain invisible au-delà de 20 m). AdaptiveQuality peut
+            // resserrer encore la distance aux paliers bas.
+            SetFloat(so, "m_ShadowDistance", 48f);
+            SetInt(so, "m_ShadowCascadeCount", 2);
+            SetFloat(so, "m_Cascade2Split", 0.22f);
             SetVector2(so, "m_Cascade3Split", new Vector2(0.10f, 0.30f));
             SetVector3(so, "m_Cascade4Split", new Vector3(0.07f, 0.18f, 0.42f));
             SetFloat(so, "m_ShadowDepthBias", 1f);

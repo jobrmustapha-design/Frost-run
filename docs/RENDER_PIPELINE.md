@@ -1,71 +1,52 @@
-# Pipeline de rendu — URP obligatoire
+# Pipeline de rendu — URP 17.3.0 (état 3.0.0 vérifié)
 
-Décision de Mustapha (13 décembre 2026) : **URP (Universal Render Pipeline),
-sans repli silencieux vers le pipeline intégré (Built-in)**.
+Décision Mustapha : **URP obligatoire**, style Stylized Cinematic 3D
+Premium, qualité adaptative pour protéger 60/90/120 FPS selon l'écran.
+Aucun FPS téléphone n'est revendiqué sans mesure sur appareil.
 
-## Ce qui est implémenté
+## Configuration réelle
 
-- **Package** : `com.unity.render-pipelines.universal` **17.3.0** dans
-  `Packages/manifest.json` (version alignée sur Unity **6000.3.x** : la série
-  URP 17.x suit Unity 6.x, 17.3 ↔ 6.3). Ses dépendances (core, shadergraph)
-  sont résolues automatiquement par le Package Manager au premier import.
-- **Création par code Editor** (`Assets/_Project/Scripts/Editor/UrpSetup.cs`,
-  menu **Père Noël Dash → Setup URP**, aussi appelé par *Setup Project* et
-  avant chaque build CI) :
-  - `Assets/_Project/Settings/URP/PereNoelDash_Renderer.asset`
-    (UniversalRendererData : Forward, pas de depth priming, copy depth après
-    opaques) ;
-  - `Assets/_Project/Settings/URP/PereNoelDash_URP.asset`
-    (UniversalRenderPipelineAsset) ;
-  - `Assets/_Project/Settings/URP/GlobalVolumeProfile.asset`
-    (Bloom, Vignette, ColorAdjustments, Tonemapping Neutral) ;
-  - assignation dans **GraphicsSettings.defaultRenderPipeline** et dans
-    **chaque niveau de QualitySettings** (Low/Medium/High) ;
-  - chaque scène générée reçoit un **Global Volume** + caméra avec
-    post-traitement activé (`UniversalAdditionalCameraData`), brouillard
-    exponentiel et ambiance Trilight par défaut (les circuits règlent ensuite
-    ciel/brouillard par thème).
-- **Réglages mobile** : Forward, MSAA ×2, HDR désactivé (LDR, bloom LDR),
-  render scale 1, ombres de la lumière principale 2048, distance d'ombre 60,
-  2 cascades, lumières additionnelles par pixel (max 4, sans ombres, 512),
-  pas de depth texture ni opaque texture, SRP Batcher activé, dynamic batching
-  désactivé, color grading LDR, soft shadows activées.
-- **Code de jeu** : les matériaux utilisent `Shader.Find("Universal Render
-  Pipeline/Lit")` (avec repli Standard uniquement si le shader URP est
-  introuvable — ce qui signalerait un problème d'import, pas un choix).
+- Unity 6000.3.30f1, URP 17.3.0, Forward, SRP Batcher activé,
+  dynamic batching désactivé.
+- HDR + color grading HDR, tonemapping ACES, bloom sélectif
+  (seuil 0,72, intensité 0,55, scatter 0,62, HQ filtering coupé),
+  vignette douce, contraste/saturation, balance des blancs froide,
+  aberration chromatique faible pilotée par la vitesse.
+- MSAA x4 aux paliers hauts, x2 aux paliers bas ; renderScale
+  1 / 0,90 / 0,80 / 0,68 selon AdaptiveQuality.
+- Ombres temps réel lumière principale : 2048, soft shadows,
+  distance 48/40/32/24 m selon palier, 2 cascades. Lumières
+  additionnelles par pixel max 3, sans ombres (rim/fill).
+- **SSAO léger** (ajout V3 qualité) : BlueNoise, downsample,
+  DepthNormals, normales Low, 4 échantillons, blur Kawase,
+  intensité 1,15, rayon 0,045, falloff 65. Actif paliers 0-1,
+  coupé paliers 2-3 par AdaptiveQuality.
+- Fog linéaire par circuit/zone, ciel procédural, aurores, particules
+  météo budgétées et culées par distance/palier.
+- Matériaux PBR partagés (MaterialLibrary) : roughness/metallic selon
+  surface, glace procédurale albedo/gloss/normales, bois, neige,
+  métal doré, transparences contrôlées, émission pulsée quantifiée.
+- Fusion statique du décor par matériau/palette, tiers détail/far,
+  culling décor/ombres/particules, pooling segments/obstacles/items.
+  Pas d'instancing GPU global : SRP Batcher + fusion sont le choix
+  mesuré actuel ; l'instancing obstacles/collectibles reste un levier
+  si la mesure appareil l'exige.
 
-## ⚠ Risques explicites — non validable sans éditeur
+## Décor volumétrique V3
 
-Unity n'est **pas installé** sur la machine de développement et aucun compte
-Unity n'y est activé. Donc, à ce jour :
+Sapins/pins d'altitude à branches étagées décalées + neige sur
+branches, arbres jungle/géants à canopées multi-volumes, palmiers à
+frondes épaisses segmentées, fleurs 3D complètes (tige/feuilles/
+pétales/cœur), rochers irréguliers multi-volumes, bannières/drapeaux
+épais ondulés, bordures de piste segmentées volumétriques sur tous
+les circuits, joints/plaques/marquages épais sur revêtements non-glace.
 
-1. Les assets URP ci-dessus **n'existent pas encore dans le repo** : ils sont
-   créés à la première ouverture (menu *Setup Project*) ou au premier build CI
-   (BuildTools appelle le setup avant de builder). Avant ce premier setup,
-   `GraphicsSettings.asset` livré pointe sur `m_CustomRenderPipeline: {fileID: 0}`
-   (aucun pipeline) — c'est un état transitoire, pas le choix final. Après le
-   premier setup, **committer** les assets générés sous
-   `Assets/_Project/Settings/URP/` + les `ProjectSettings/` modifiés : le repo
-   figera alors l'assignation URP.
-2. Les propriétés URP réglées par code (`msaaSampleCount`, `shadowDistance`,
-   etc.) correspondent à l'API URP 17.x connue, mais **n'ont pas été compilées
-   contre le vrai package** : seule la compilation contre stubs a été faite
-   (voir `tools/validation/`). Un renommage d'API dans 17.3.0 casserait la
-   compilation Editor — à vérifier dans la Console à la première ouverture.
-3. Le rendu réel (bloom, vignette, ombres, brouillard, performances sur le
-   Redmi) **n'a pas été testé** : aucune capture réelle n'existe tant que
-   l'éditeur n'a pas tourné. Ne pas présenter de capture comme réelle avant.
-4. La résolution exacte du package 17.3.0 par le Package Manager (et ses
-   dépendances) se vérifiera au premier import ; si Unity propose une autre
-   version patch 17.3.x, l'accepter et committer `Packages/packages-lock.json`.
+## Preuves et limites
 
-## Checklist première ouverture (5 minutes)
-
-1. Ouvrir le projet dans Unity 6000.3.30f1, laisser importer les packages.
-2. Console : aucune erreur rouge (surtout URP / UrpSetup).
-3. Menu **Père Noël Dash → Setup Project**.
-4. *Edit → Project Settings → Graphics* : « Scriptable Render Pipeline
-   Settings » = `PereNoelDash_URP`. *Quality* : chaque niveau référence le même
-   asset.
-5. Ouvrir `Bootstrap.unity`, Play : vérifier bloom/vignette, ombres, brouillard.
-6. Committer les assets URP générés + `ProjectSettings/` + `packages-lock.json`.
+- Compilation Unity réelle, playtest et captures player Linux sous
+  Xvfb (rendu logiciel) : voir `RAPPORT_V4_3.0.0.md`.
+- PerfProbe avant/après : voir `PERF_1.3.0.md`. Les renderers actifs
+  ont fortement baissé par rapport à 2 192, mais l'objectif <300 draw
+  calls réels appareil n'est pas prouvé.
+- À mesurer sur téléphone Mustapha : FPS réel 60/90/120, chauffe,
+  batterie, mémoire, lisibilité en plein soleil.
