@@ -5,6 +5,18 @@ namespace PereNoelDash
 {
     public enum ChaserState { Hidden, Intro, Chasing, Danger, Capturing, Celebrating }
 
+    /// <summary>Moments critiques pour la caméra (GameBootstrap s'y abonne).</summary>
+    public enum ChaserCameraCue
+    {
+        Intro,          // Givre surgit derrière le héros
+        Stumble,        // erreur : bond en avant + rugissement
+        Danger,         // entrée en zone de danger
+        CaptureWindup,  // il s'accroupit, prêt à bondir
+        CaptureLeap,    // saut de capture (ralenti bref)
+        CaptureImpact,  // griffes sur le héros
+        Escaped         // le joueur l'a semé
+    }
+
     /// <summary>
     /// POURSUITE — « Givre », le yéti-gobelin voleur de cadeaux, court
     /// réellement derrière le héros (façon Subway Surfers), suit sa voie
@@ -68,7 +80,7 @@ namespace PereNoelDash
         public float RecoveryRate = 0.20f;     // m/s de recul en jeu propre
         public float BonusPushback = 0.65f;
         public float LaneDelay = 0.32f;        // retard de suivi de voie (s)
-        public float CaptureGameOverDelay = 1.15f;
+        public float CaptureGameOverDelay = 1.50f; // cinématique complète avant GameOver
 
         // ---- État exposé ----
         public float Gap { get { return _gap; } }
@@ -82,6 +94,60 @@ namespace PereNoelDash
         public float RecommendedCameraShake
         {
             get { return _threat01 * _threat01 * 0.045f + (_pendingClose > 0.01f ? 0.02f : 0f); }
+        }
+        /// <summary>Rage courante 0..1 (bras levés, tremblement, yeux incandescents).</summary>
+        public float Rage01 { get { return _rage01; } }
+        /// <summary>Bond en avant courant 0..1 (réaction à une erreur).</summary>
+        public float Lunge01 { get { return _lunge01; } }
+
+        // ---- Caméra dynamique (à lire chaque frame dans GameBootstrap) ----
+        // targetFov   += RecommendedFovOffset + EffectsManager.Instance.FovOffset;
+        // cameraZ     -= RecommendedDollyBack;   (remplace threat * 0.9)
+        // cameraY     += RecommendedHeightOffset;(remplace threat * 0.35)
+        // roll        += RecommendedRollDegrees + EffectsManager.Instance.ShakeRollDegrees;
+        // aberration  += EffectsManager.Instance.DangerPulse01 * 0.12f;
+        /// <summary>FOV : resserrement sous menace, punch à la capture.</summary>
+        public float RecommendedFovOffset
+        {
+            get
+            {
+                float fov = -_threat01 * _threat01 * 3.5f;
+                if (_mode == Mode.Capturing)
+                    fov += _captureTime < 0.68f ? -4f : 2.5f;
+                return fov;
+            }
+        }
+        /// <summary>Recul caméra (m) pour garder Givre dans le cadre.</summary>
+        public float RecommendedDollyBack
+        {
+            get
+            {
+                float dolly = _threat01 * 0.9f;
+                if (_mode == Mode.Capturing || _mode == Mode.Celebrating)
+                    dolly += 0.55f;
+                return dolly;
+            }
+        }
+        /// <summary>Montée caméra (m) sous menace / capture.</summary>
+        public float RecommendedHeightOffset
+        {
+            get
+            {
+                float h = _threat01 * 0.35f;
+                if (_mode == Mode.Capturing) h += 0.30f;
+                return h;
+            }
+        }
+        /// <summary>Roll caméra (degrés) : bond et lutte de capture.</summary>
+        public float RecommendedRollDegrees
+        {
+            get
+            {
+                float roll = _lunge01 * 2.2f;
+                if (_mode == Mode.Capturing && _captureTime > 0.68f)
+                    roll += Mathf.Sin(_captureTime * 9f) * 1.8f;
+                return roll;
+            }
         }
         /// <summary>Distance derrière le joueur (HUD).</summary>
         public float DistanceBehind { get { return _gap; } }
@@ -140,6 +206,10 @@ namespace PereNoelDash
         public event Action<int, float> OnStumbleReaction;     // (nb erreurs, gap visé)
         public event Action OnCaptureStarted;
         public event Action OnCaptureCompleted;
+        /// <summary>Moment critique caméra : (type, intensité 0..1).</summary>
+        public event Action<ChaserCameraCue, float> OnCameraCue;
+        public event Action OnCaptureLeap;
+        public event Action OnCaptureImpact;
 
         private enum Mode { Hidden, Intro, Chasing, Capturing, Celebrating }
 
@@ -163,6 +233,11 @@ namespace PereNoelDash
         private string _captureCause;
         private bool _playerWired;
         private float _introTime;
+        private float _rage01, _rageTarget, _lunge01, _lungeTime = 99f;
+        private float _breathTimer = 1.2f, _dangerMemory;
+        private bool _captureImpactDone, _captureLeapDone, _slowMoActive;
+        private float _captureLeapStartGap;
+        private int _stepCount;
 
         // Historique joueur (voie/hauteur/glissade) pour le suivi retardé.
         private struct Sample { public float T, X, Ground, Air; public bool Sliding; }
@@ -182,8 +257,28 @@ namespace PereNoelDash
 
         private void OnDestroy()
         {
+            RestoreTimeScale();
             if (Instance == this) Instance = null;
             Unwire();
+        }
+
+        private void EmitCue(ChaserCameraCue cue, float intensity01)
+        {
+            if (OnCameraCue != null) OnCameraCue.Invoke(cue, Mathf.Clamp01(intensity01));
+        }
+
+        /// <summary>Déclenche la rage (enveloppe rapide puis retombée).</summary>
+        private void TriggerRage(float amount01)
+        {
+            _rageTarget = Mathf.Max(_rageTarget, Mathf.Clamp01(amount01));
+            _roar01 = 1f;
+        }
+
+        private void RestoreTimeScale()
+        {
+            if (!_slowMoActive) return;
+            _slowMoActive = false;
+            Time.timeScale = 1f;
         }
 
         // ================= Branchement automatique =================
@@ -217,7 +312,7 @@ namespace PereNoelDash
                 _player.OnCrash -= HandlePlayerCrash;
             }
             _playerWired = false;
-            if (UiIntegration.Chaser == this) UiIntegration.Chaser = null;
+            if ((object)UiIntegration.Chaser == this) UiIntegration.Chaser = null;
             _wired = false;
         }
 
@@ -263,10 +358,33 @@ namespace PereNoelDash
             if (_player != null)
                 EffectsManager.Instance.PlayStumble(
                     _player.transform.position + Vector3.up * 0.9f);
-            AudioManager.Instance.PlayChaserGrowl(Mathf.Clamp01(_threat01 + 0.4f));
+            TriggerStumbleReaction(recentErrors);
             PushHudState(true);
             if (OnStumbleReaction != null)
                 OnStumbleReaction.Invoke(recentErrors, targetGap);
+        }
+
+        /// <summary>Réaction spectaculaire à une erreur : rage, bond, rugissement.</summary>
+        private void TriggerStumbleReaction(int recentErrors)
+        {
+            float intensity = Mathf.Clamp01(0.55f + recentErrors * 0.25f);
+            TriggerRage(0.75f + recentErrors * 0.15f);
+            _lungeTime = 0f;
+            AudioManager.Instance.PlayChaserRoar(intensity);
+            AudioManager.Instance.PlayChaserLunge(intensity);
+            EffectsManager fx = EffectsManager.Instance;
+            fx.PlayRoarBurst(_model.MouthWorldPosition, transform.forward);
+            fx.PlayClawSwipe(_model.HandRWorldPosition, 1);
+            fx.PlayClawSwipe(_model.HandLWorldPosition, -1);
+            fx.RequestShake(0.045f + intensity * 0.03f, 0.4f);
+            fx.RequestFovPunch(3.2f, 0.45f);
+            fx.SetDangerPulse(Mathf.Max(_threat01, 0.6f));
+            if (_player != null)
+            {
+                HeroAnimator animator = _player.GetComponentInChildren<HeroAnimator>(true);
+                if (animator != null) animator.PlayFear(0.9f);
+            }
+            EmitCue(ChaserCameraCue.Stumble, intensity);
         }
 
         // Crash fatal (3e erreur / obstacle plein rapide) : capture animée,
@@ -306,6 +424,10 @@ namespace PereNoelDash
                 || after == GameState.Boot)
             {
                 Hide();
+            }
+            else if (after == GameState.Paused || after == GameState.GameOver)
+            {
+                RestoreTimeScale();
             }
             else if (after == GameState.Countdown && _mode == Mode.Celebrating)
             {
@@ -363,12 +485,26 @@ namespace PereNoelDash
             _historyHead = 0;
             _x = _player != null ? _player.LaneX : 0f;
             _y = 0f;
+            _rage01 = 0f; _rageTarget = 0f; _lunge01 = 0f; _lungeTime = 99f;
+            _captureImpactDone = false; _captureLeapDone = false;
+            RestoreTimeScale();
             _model.SetVisible(true);
-            AudioManager.Instance.PlayChaserGrowl(0.35f);
+            transform.position = new Vector3(_x, 0f, -_gap);
+            // Entrée en scène : rugissement, rage, vapeur, secousse — dès le départ.
+            TriggerRage(0.9f);
+            AudioManager.Instance.PlayChaserRoar(0.65f);
+            EffectsManager fx = EffectsManager.Instance;
+            fx.PlayRoarBurst(transform.position + Vector3.up * 1.7f, Vector3.forward);
+            fx.PlayGroundShockwave(transform.position,
+                new Color(0.80f, 0.93f, 1f), 1.0f);
+            fx.RequestShake(0.055f, 0.45f);
+            fx.RequestFovPunch(-2.5f, 0.5f);
+            EmitCue(ChaserCameraCue.Intro, 0.8f);
         }
 
         public void Hide()
         {
+            RestoreTimeScale();
             _mode = Mode.Hidden;
             _pendingClose = 0f;
             _pendingRetreat = 0f;
@@ -414,7 +550,7 @@ namespace PereNoelDash
                 EffectsManager.Instance.PlayStumble(_player.transform.position + Vector3.up * 0.9f);
             }
             AudioManager.Instance.PlayStumble();
-            AudioManager.Instance.PlayChaserGrowl(Mathf.Clamp01(_threat01 + 0.35f));
+            TriggerStumbleReaction(StumblesThisRun);
             if (OnStumbleReaction != null)
                 OnStumbleReaction.Invoke(StumblesThisRun, _gap - _pendingClose);
             return _gap - _pendingClose <= CaptureGap;
@@ -484,6 +620,31 @@ namespace PereNoelDash
             _sinceStumble += dt;
             _phraseCooldown = Mathf.Max(0f, _phraseCooldown - dt);
             _roar01 = Mathf.Max(0f, _roar01 - dt * 1.6f);
+            // Enveloppes rage (attaque vive, retombée lente) et bond (0,5 s).
+            _rageTarget = Mathf.Max(0f, _rageTarget - dt * 0.55f);
+            float rageRate = _rageTarget > _rage01 ? 9f : 2.2f;
+            _rage01 = Mathf.Lerp(_rage01, _rageTarget, 1f - Mathf.Exp(-rageRate * dt));
+            _lungeTime += dt;
+            _lunge01 = _lungeTime < 0.5f
+                ? Mathf.Sin(Mathf.Clamp01(_lungeTime / 0.5f) * Mathf.PI) : 0f;
+            _dangerMemory = Mathf.Max(0f, _dangerMemory - dt);
+            if (IsDanger) _dangerMemory = 6f;
+            EffectsManager.Instance.SetDangerPulse(
+                _mode == Mode.Chasing || _mode == Mode.Capturing ? _threat01 : 0f);
+            // Souffle visible et audible quand il est dans le cadre.
+            if (_visible && (_mode == Mode.Chasing || _mode == Mode.Intro))
+            {
+                _breathTimer -= dt;
+                if (_breathTimer <= 0f)
+                {
+                    _breathTimer = Mathf.Lerp(2.2f, 1.15f, _threat01);
+                    EffectsManager.Instance.PlayBreathSteam(
+                        _model.MouthWorldPosition, transform.forward,
+                        0.45f + _threat01 * 0.55f);
+                    if (_threat01 > 0.40f)
+                        AudioManager.Instance.PlayChaserBreath(_threat01);
+                }
+            }
 
             switch (_mode)
             {
@@ -554,35 +715,111 @@ namespace PereNoelDash
         {
             _mode = Mode.Capturing;
             _captureTime = 0f;
+            _capture01 = 0f;
+            _captureImpactDone = false;
+            _captureLeapDone = false;
             _pendingClose = 0f;
             _pendingRetreat = 0f;
             _roar01 = 1f;
+            TriggerRage(1f);
             _model.SetVisible(true);
             SetVisibleFlag(true);
+            // Phase 1 (0-0,30 s) : il s'accroupit et rugit avant de bondir.
+            AudioManager.Instance.PlayChaserRoar(1f);
+            AudioManager.Instance.DuckMusic(0.45f, 2.0f);
+            EffectsManager fx = EffectsManager.Instance;
+            fx.PlayRoarBurst(_model.MouthWorldPosition, transform.forward);
+            fx.RequestShake(0.06f, 0.4f);
+            fx.RequestFovPunch(-3.5f, 0.5f);
+            if (_player != null)
+            {
+                HeroAnimator animator = _player.GetComponentInChildren<HeroAnimator>(true);
+                if (animator != null) animator.PlayFear(1.1f);
+            }
+            EmitCue(ChaserCameraCue.CaptureWindup, 1f);
+            if (OnCaptureStarted != null) OnCaptureStarted.Invoke();
+        }
+
+        private void CaptureLeap()
+        {
+            _captureLeapDone = true;
+            _captureLeapStartGap = _gap;
+            // Ralenti bref pendant le saut (restauré à l'impact, toujours).
+            _slowMoActive = true;
+            Time.timeScale = 0.45f;
+            AudioManager.Instance.PlayChaserLunge(1f);
+            AudioManager.Instance.PlayClawSwipe(1f);
+            EffectsManager fx = EffectsManager.Instance;
+            fx.PlayGroundShockwave(transform.position,
+                new Color(0.80f, 0.93f, 1f), 1.2f);
+            fx.PlayClawSwipe(_model.HandRWorldPosition, 1);
+            fx.PlayClawSwipe(_model.HandLWorldPosition, -1);
+            fx.RequestFovPunch(4.5f, 0.5f);
+            EmitCue(ChaserCameraCue.CaptureLeap, 1f);
+            if (OnCaptureLeap != null) OnCaptureLeap.Invoke();
+        }
+
+        private void CaptureImpact()
+        {
+            _captureImpactDone = true;
+            RestoreTimeScale();
+            Haptics.Thud();
             AudioManager.Instance.PlayCapture();
-            AudioManager.Instance.DuckMusic(0.35f, 1.6f);
-            EffectsManager.Instance.RequestShake(0.11f, 0.6f);
+            AudioManager.Instance.PlayCaptureImpact();
+            AudioManager.Instance.PlayGiftSpill();
+            Vector3 hitPos = _player != null
+                ? _player.transform.position + Vector3.up * 1f
+                : transform.position + Vector3.up * 1f;
+            EffectsManager.Instance.PlayCaptureImpact(hitPos);
             if (_player != null)
             {
                 _player.Stumble();
                 HeroAnimator animator = _player.GetComponentInChildren<HeroAnimator>(true);
-                if (animator != null) animator.PlayStumble();
-                EffectsManager.Instance.PlayCapture(_player.transform.position + Vector3.up * 1f);
+                if (animator != null) animator.PlayCaptured();
             }
-            if (OnCaptureStarted != null) OnCaptureStarted.Invoke();
+            EmitCue(ChaserCameraCue.CaptureImpact, 1f);
+            if (OnCaptureImpact != null) OnCaptureImpact.Invoke();
         }
 
         private void TickCapture(float dt)
         {
-            _captureTime += dt;
-            _capture01 = Mathf.Clamp01(_captureTime / 0.55f);
-            // Bond final : il se jette sur le héros et le serre contre lui.
-            _gap = Mathf.MoveTowards(_gap, 0.62f, 2.6f * dt);
-            if (_captureTime > 0.45f && _player != null)
+            // Temps réel : la cinématique garde son rythme malgré le ralenti.
+            // Plafonné : à très bas FPS, un realDt de ~0,9 s sautait
+            // toutes les phases (élan/saut/impact) en 2 frames.
+            float realDt = Time.unscaledDeltaTime > 0f
+                ? Mathf.Min(Time.unscaledDeltaTime, 0.05f) : dt;
+            _captureTime += realDt;
+            float t = _captureTime;
+            if (t < 0.30f)
             {
-                HeroAnimator animator = _player.GetComponentInChildren<HeroAnimator>(true);
-                if (animator != null && animator.State != HeroAnimState.Crash)
-                    animator.PlayCrash();
+                // Élan : léger recul, accroupissement (modèle), menace maximale.
+                _gap = Mathf.MoveTowards(_gap, CaptureGap + 0.35f,
+                    Mathf.Max(1.4f, _gap * 3.2f) * realDt);
+                _capture01 = 0f;
+            }
+            else if (t < 0.68f)
+            {
+                // Saut : il fond sur le héros en arc, griffes devant.
+                if (!_captureLeapDone) CaptureLeap();
+                float k = Mathf.Clamp01((t - 0.30f) / 0.38f);
+                float ease = k * k * (3f - 2f * k);
+                _gap = Mathf.Lerp(_captureLeapStartGap, 0.58f, ease);
+                _capture01 = Mathf.Clamp01((k - 0.45f) / 0.55f);
+            }
+            else
+            {
+                // Impact puis lutte : il serre le héros, cadeaux qui se renversent.
+                if (!_captureImpactDone) CaptureImpact();
+                _capture01 = 1f;
+                _gap = Mathf.MoveTowards(_gap, 0.55f, 1.2f * realDt);
+                if ((t > 0.95f && t - realDt <= 0.95f)
+                    || (t > 1.25f && t - realDt <= 1.25f))
+                {
+                    EffectsManager.Instance.PlayGiftSpill(
+                        transform.position + Vector3.up * 1.7f - transform.forward * 0.5f);
+                    AudioManager.Instance.PlayGiftSpill();
+                    EffectsManager.Instance.RequestShake(0.05f, 0.3f);
+                }
             }
             if (!_gameOverSent && _captureTime >= CaptureGameOverDelay)
             {
@@ -636,7 +873,11 @@ namespace PereNoelDash
             if (danger && !_wasDanger)
             {
                 AudioManager.Instance.PlayChaserAlert();
-                EffectsManager.Instance.RequestShake(0.045f, 0.3f);
+                AudioManager.Instance.PlayDangerRiser();
+                TriggerRage(0.65f);
+                EffectsManager.Instance.RequestShake(0.05f, 0.35f);
+                EffectsManager.Instance.RequestFovPunch(-2.2f, 0.45f);
+                EmitCue(ChaserCameraCue.Danger, 0.85f);
                 if (OnDangerEntered != null) OnDangerEntered.Invoke();
                 if (_gm != null && _phraseCooldown <= 0f)
                 {
@@ -653,7 +894,18 @@ namespace PereNoelDash
             if (_visible == visible) return;
             _visible = visible;
             if (visible) { if (OnBecameVisible != null) OnBecameVisible.Invoke(); }
-            else if (OnBecameHidden != null) OnBecameHidden.Invoke();
+            else
+            {
+                if (OnBecameHidden != null) OnBecameHidden.Invoke();
+                // Semé après une vraie menace : Givre frustré, soulagement.
+                if (_mode == Mode.Chasing && _dangerMemory > 0f)
+                {
+                    _dangerMemory = 0f;
+                    AudioManager.Instance.PlayChaserEscaped();
+                    EffectsManager.Instance.RequestFovPunch(2.4f, 0.5f);
+                    EmitCue(ChaserCameraCue.Escaped, 0.8f);
+                }
+            }
         }
 
         // ================= Suivi retardé + pose =================
@@ -712,7 +964,22 @@ namespace PereNoelDash
                 1f - Mathf.Exp(-10f * dt));
 
             float playerZ = _player != null ? _player.transform.position.z : 0f;
-            transform.position = new Vector3(_x, _y, playerZ - _gap);
+            float leap01 = 0f, crouch01 = 0f, leapHeight = 0f, swayX = 0f;
+            if (_mode == Mode.Capturing)
+            {
+                if (_captureTime < 0.30f)
+                    crouch01 = Mathf.Sin(Mathf.Clamp01(_captureTime / 0.30f)
+                                         * Mathf.PI * 0.5f);
+                else if (_captureTime < 0.68f)
+                {
+                    leap01 = Mathf.Clamp01((_captureTime - 0.30f) / 0.38f);
+                    leapHeight = Mathf.Sin(leap01 * Mathf.PI) * 0.95f;
+                }
+                else
+                    swayX = Mathf.Sin(_captureTime * 9f) * 0.07f; // lutte
+            }
+            transform.position = new Vector3(_x + swayX, _y + leapHeight,
+                                             playerZ - _gap);
             float yaw = _player != null
                 ? Mathf.Clamp((_player.LaneX - _x) * 7f, -16f, 16f) : 0f;
             transform.rotation = Quaternion.Euler(0f, yaw, 0f);
@@ -738,13 +1005,27 @@ namespace PereNoelDash
             p.Celebrate01 = _celebrate01;
             p.Roar01 = _roar01;
             p.LeanX = _leanX;
+            p.Rage01 = _rage01;
+            p.Lunge01 = _lunge01;
+            p.Leap01 = leap01;
+            p.Crouch01 = crouch01;
             int step = _model.Tick(dt, p);
             if (step >= 0 && _visible && state == GameState.Playing)
             {
+                _stepCount++;
                 AudioManager.Instance.PlayChaserStep(_threat01, step == 0);
                 Vector3 foot = transform.position
                     + new Vector3(step == 0 ? -0.30f : 0.30f, 0.06f, 0.25f);
                 EffectsManager.Instance.PlayFootstep(foot, true);
+                if (_threat01 > 0.45f)
+                {
+                    // Pas lourds ressentis dans la caméra quand il approche.
+                    EffectsManager.Instance.RequestShake(
+                        0.010f + _threat01 * 0.016f, 0.16f);
+                    if (_threat01 > 0.78f && (_stepCount & 1) == 0)
+                        EffectsManager.Instance.PlayGroundShockwave(foot,
+                            new Color(0.85f, 0.94f, 1f), 0.55f);
+                }
             }
         }
     }

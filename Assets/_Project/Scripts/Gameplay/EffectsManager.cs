@@ -63,10 +63,23 @@ namespace PereNoelDash
         public event Action<float, float> OnCameraShake;
         /// <summary>Décalage caméra courant si le coordinateur veut l'appliquer lui-même.</summary>
         public Vector3 ShakeOffset { get; private set; }
+        /// <summary>Roll caméra de secousse (degrés), à ajouter au roll de voie.</summary>
+        public float ShakeRollDegrees { get; private set; }
+        /// <summary>Impulsion FOV demandée : (degrés, durée). + = élan, - = choc.</summary>
+        public event Action<float, float> OnFovPunch;
+        /// <summary>Offset FOV courant (degrés) : targetFov += FovOffset dans GameBootstrap.</summary>
+        public float FovOffset { get; private set; }
+        /// <summary>Pulsation de danger 0..1 (vignette/aberration) pilotée par la menace.</summary>
+        public float DangerPulse01 { get; private set; }
+        /// <summary>Intensité de vitesse 0..1 (lignes, aberration) déjà lissée.</summary>
+        public float SpeedIntensity01 { get { return _speedLineIntensity; } }
+        /// <summary>Qualité adaptative : baisse Quality01 si le framerate chute.</summary>
+        public bool AdaptiveQuality = true;
 
         private enum BurstKind
         {
-            Sparkle, Confetti, IceShards, SnowPuff, Ring, Streaks, Hearts
+            Sparkle, Confetti, IceShards, SnowPuff, Ring, Streaks, Hearts,
+            Steam, ShockRing, Embers
         }
 
         private class BurstPool
@@ -84,7 +97,14 @@ namespace PereNoelDash
 
         private readonly Dictionary<BurstKind, BurstPool> _pools =
             new Dictionary<BurstKind, BurstPool>();
-        private ParticleSystem _snowFar, _snowMid, _snowNear, _speedLines;
+        private ParticleSystem _snowFar, _snowMid, _snowNear, _speedLines, _groundSpray;
+        private TrailRenderer _heroTrail;
+        private float _trauma, _traumaDecay = 1.6f;
+        private float _fovPunch, _fovPunchVelocity;
+        private float _dangerPulse, _dangerStamp = -99f, _windPhase;
+        private float _qualityBase = 1f, _frameAccum, _frameTime;
+        private int _frameCount;
+        private ParticleSystem.EmitParams _emitParams;
         private GameManager _gm;
         private PlayerController _player;
         private bool _wired;
@@ -97,6 +117,7 @@ namespace PereNoelDash
             if (_instance != null && _instance != this) { Destroy(gameObject); return; }
             _instance = this;
             DontDestroyOnLoad(gameObject);
+            _qualityBase = Quality01;
             BuildPools();
             BuildAtmosphere();
         }
@@ -125,6 +146,21 @@ namespace PereNoelDash
                 Configure(ps, 50, 0.25f, 0.45f, 0.04f, 0.09f, 3.0f, 0f, 0.45f));
             _pools[BurstKind.Hearts] = MakePool("Hearts", 2, ps =>
                 Configure(ps, 50, 0.8f, 1.4f, 0.09f, 0.18f, 1.1f, 0.35f, 0.30f));
+            // Vapeur/souffle : grosses volutes lentes qui gonflent.
+            _pools[BurstKind.Steam] = MakePool("Steam", 3, ps =>
+                Configure(ps, 60, 0.55f, 1.05f, 0.22f, 0.48f, 1.1f, 0.22f, 0.22f));
+            // Onde de choc au sol : anneau plat qui s'étend vite.
+            _pools[BurstKind.ShockRing] = MakePool("ShockRing", 3, ps =>
+            {
+                Configure(ps, 70, 0.32f, 0.50f, 0.10f, 0.20f, 5.2f, 0f, 0.30f);
+                ParticleSystem.ShapeModule shape = ps.shape;
+                shape.shapeType = ParticleSystemShapeType.Circle;
+                shape.radius = 0.35f;
+                ps.transform.rotation = Quaternion.Euler(-90f, 0f, 0f);
+            });
+            // Braises dorées montantes (cadeau doré, capture, célébration).
+            _pools[BurstKind.Embers] = MakePool("Embers", 2, ps =>
+                Configure(ps, 60, 0.7f, 1.3f, 0.04f, 0.10f, 1.5f, 0.55f, 0.35f));
         }
 
         private BurstPool MakePool(string name, int count, Action<ParticleSystem> configure)
@@ -219,6 +255,7 @@ namespace PereNoelDash
             _snowMid = MakeSnow("SnowMid", 200, 40f, 0.07f, 0.14f, 0.80f);
             _snowNear = MakeSnow("SnowNear", 70, 16f, 0.16f, 0.34f, 0.42f);
             _speedLines = MakeSpeedLines();
+            _groundSpray = MakeGroundSpray();
         }
 
         private ParticleSystem MakeSnow(string name, int maxParticles, float rate,
@@ -309,6 +346,42 @@ namespace PereNoelDash
             return ps;
         }
 
+        /// <summary>Gerbe de neige au sol derrière le héros (vitesse ressentie).</summary>
+        private ParticleSystem MakeGroundSpray()
+        {
+            GameObject go = new GameObject("GroundSpray");
+            go.transform.SetParent(transform, false);
+            ParticleSystem ps = go.AddComponent<ParticleSystem>();
+            ParticleSystem.MainModule main = ps.main;
+            main.loop = true;
+            main.playOnAwake = false;
+            main.maxParticles = 110;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.70f);
+            main.startSpeed = 0f;
+            main.startSize = new ParticleSystem.MinMaxCurve(0.10f, 0.26f);
+            main.startColor = new Color(0.94f, 0.98f, 1f, 0.75f);
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.gravityModifier = -0.55f;
+            ParticleSystem.EmissionModule emission = ps.emission;
+            emission.rateOverTime = 0f;
+            ParticleSystem.ShapeModule shape = ps.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(0.55f, 0.12f, 0.55f);
+            ParticleSystem.VelocityOverLifetimeModule vel = ps.velocityOverLifetime;
+            vel.enabled = true;
+            vel.space = ParticleSystemSimulationSpace.World;
+            vel.x = new ParticleSystem.MinMaxCurve(-0.7f, 0.7f);
+            vel.y = new ParticleSystem.MinMaxCurve(0.6f, 1.7f);
+            vel.z = new ParticleSystem.MinMaxCurve(-6.5f, -4.0f);
+            ParticleSystem.ColorOverLifetimeModule color = ps.colorOverLifetime;
+            color.enabled = true;
+            color.color = new ParticleSystem.MinMaxGradient(FadeGradient());
+            SetupRenderer(ps, false);
+            ps.Play();
+            return ps;
+        }
+
         /// <summary>Neige ambiante on/off + intensité (tempête = 1, menu = 0,4).</summary>
         public void SetAmbientSnow(bool enabled, float intensity01 = 1f)
         {
@@ -334,6 +407,13 @@ namespace PereNoelDash
             SetRate(_snowNear, 16f * k);
         }
 
+        private static void SetSnowWind(ParticleSystem ps, float windX)
+        {
+            if (ps == null) return;
+            ParticleSystem.VelocityOverLifetimeModule vel = ps.velocityOverLifetime;
+            vel.x = new ParticleSystem.MinMaxCurve(windX - 0.45f, windX + 0.15f);
+        }
+
         private static void SetRate(ParticleSystem ps, float rate)
         {
             if (ps == null) return;
@@ -353,6 +433,95 @@ namespace PereNoelDash
             ps.Emit(Mathf.Max(1, Mathf.RoundToInt(count * Quality01)));
         }
 
+        /// <summary>Émission directionnelle (souffle, griffure, gerbe radiale), sans allocation.</summary>
+        private void EmitDirected(BurstKind kind, Vector3 pos, Color color,
+            int count, Vector3 velocity, float absoluteSize = float.NaN)
+        {
+            BurstPool pool;
+            if (!_pools.TryGetValue(kind, out pool)) return;
+            ParticleSystem ps = pool.Take(pos);
+            _emitParams.position = pos;
+            _emitParams.velocity = velocity;
+            _emitParams.startColor = color;
+            _emitParams.startSize = absoluteSize; // NaN = taille du système
+            _emitParams.applyShapeToPosition = true;
+            ps.Emit(_emitParams, Mathf.Max(1, Mathf.RoundToInt(count * Quality01)));
+        }
+
+        /// <summary>Vapeur de souffle de Givre (forward = direction de sa gueule).</summary>
+        public void PlayBreathSteam(Vector3 pos, Vector3 forward, float intensity01 = 1f)
+        {
+            float k = Mathf.Clamp01(intensity01);
+            EmitDirected(BurstKind.Steam, pos, new Color(0.88f, 0.96f, 1f, 0.55f),
+                Mathf.RoundToInt(7f + 10f * k), forward * (1.6f + 1.6f * k) + Vector3.up * 0.25f,
+                0.30f + 0.28f * k);
+        }
+
+        /// <summary>Rugissement visuel : anneau de vapeur + traînées radiales.</summary>
+        public void PlayRoarBurst(Vector3 pos, Vector3 forward)
+        {
+            PlayBreathSteam(pos, forward, 1f);
+            Emit(BurstKind.Streaks, pos, new Color(0.80f, 0.93f, 1f, 0.85f), 18);
+            Emit(BurstKind.Steam, pos + Vector3.up * 0.3f,
+                new Color(0.90f, 0.97f, 1f, 0.45f), 12);
+        }
+
+        /// <summary>Griffure : traînées de glace dans le sens du coup.</summary>
+        public void PlayClawSwipe(Vector3 pos, int side)
+        {
+            EmitDirected(BurstKind.Streaks, pos, new Color(0.70f, 0.92f, 1f, 0.95f),
+                16, new Vector3(-side * 2.6f, -1.4f, 2.2f), 0.075f);
+            Emit(BurstKind.IceShards, pos, Color.white, 10);
+        }
+
+        /// <summary>Onde de choc au sol (atterrissage lourd, capture, explosion).</summary>
+        public void PlayGroundShockwave(Vector3 pos, Color color, float scale = 1f)
+        {
+            Vector3 ground = new Vector3(pos.x, pos.y + 0.10f, pos.z);
+            Emit(BurstKind.ShockRing, ground, color,
+                Mathf.RoundToInt(34f * Mathf.Clamp(scale, 0.5f, 2f)));
+            Emit(BurstKind.SnowPuff, ground, Color.white,
+                Mathf.RoundToInt(18f * Mathf.Clamp(scale, 0.5f, 2f)));
+        }
+
+        /// <summary>Cadeaux qui se renversent du sac de Givre.</summary>
+        public void PlayGiftSpill(Vector3 pos)
+        {
+            Emit(BurstKind.Confetti, pos, DesignSystem.CoralRed, 14);
+            Emit(BurstKind.Confetti, pos, DesignSystem.PremiumGold, 12);
+            Emit(BurstKind.Embers, pos, DesignSystem.PremiumGold, 12);
+            Emit(BurstKind.Sparkle, pos, Color.white, 10);
+        }
+
+        /// <summary>Impact de capture : le moment le plus spectaculaire du jeu.</summary>
+        public void PlayCaptureImpact(Vector3 pos)
+        {
+            PlayGiftExplosion(pos);
+            PlayGroundShockwave(pos, new Color(0.75f, 0.93f, 1f), 1.7f);
+            Emit(BurstKind.IceShards, pos, new Color(0.62f, 0.91f, 1f), 30);
+            Emit(BurstKind.Embers, pos, DesignSystem.PremiumGold, 22);
+            Emit(BurstKind.Hearts, pos + Vector3.up * 0.5f,
+                new Color(1f, 0.55f, 0.70f), 14);
+            PlayBonusFlash(pos, new Color(1f, 0.80f, 0.45f));
+            RequestShake(0.16f, 0.75f);
+            RequestFovPunch(-6.5f, 0.55f);
+        }
+
+        /// <summary>Collecte en série : l'effet grandit avec le combo.</summary>
+        public void PlayCollectStreak(Vector3 pos, int combo)
+        {
+            float k = Mathf.Clamp01(combo / 24f);
+            Emit(BurstKind.Sparkle, pos, DesignSystem.PremiumGold,
+                Mathf.RoundToInt(16f + 26f * k));
+            if (combo >= 8)
+                Emit(BurstKind.Ring, pos, new Color(1f, 0.85f, 0.4f), 16);
+            if (combo >= 16)
+            {
+                Emit(BurstKind.Embers, pos, DesignSystem.PremiumGold, 16);
+                PlayBonusFlash(pos, DesignSystem.PremiumGold);
+            }
+        }
+
         public void PlayCollect(Vector3 pos) { PlayCollect(pos, CollectibleType.Gift); }
 
         public void PlayCollect(Vector3 pos, CollectibleType type)
@@ -360,7 +529,8 @@ namespace PereNoelDash
             switch (type)
             {
                 case CollectibleType.Star:
-                    Emit(BurstKind.Sparkle, pos, DesignSystem.PremiumGold, 22);
+                    Emit(BurstKind.Sparkle, pos, DesignSystem.PremiumGold, 26);
+                    Emit(BurstKind.Ring, pos, new Color(1f, 0.88f, 0.45f), 14);
                     break;
                 case CollectibleType.GoldenGift:
                     PlayGiftExplosion(pos);
@@ -391,7 +561,10 @@ namespace PereNoelDash
             Emit(BurstKind.Confetti, pos, DesignSystem.PremiumGold, 22);
             Emit(BurstKind.Confetti, pos, DesignSystem.ElectricCyan, 18);
             Emit(BurstKind.Sparkle, pos, Color.white, 24);
+            Emit(BurstKind.Embers, pos, DesignSystem.PremiumGold, 18);
+            PlayGroundShockwave(pos, new Color(1f, 0.85f, 0.45f), 0.9f);
             PlayBonusFlash(pos, DesignSystem.PremiumGold);
+            RequestFovPunch(2.2f, 0.4f);
         }
 
         /// <summary>Collision : éclats de glace + neige + secousse.</summary>
@@ -399,7 +572,11 @@ namespace PereNoelDash
         {
             PlayIceShatter(pos);
             Emit(BurstKind.SnowPuff, pos, Color.white, 26);
-            RequestShake(0.09f, 0.45f);
+            Emit(BurstKind.Confetti, pos, DesignSystem.CoralRed, 12);
+            PlayGroundShockwave(pos, new Color(0.80f, 0.92f, 1f), 1.15f);
+            PlayBonusFlash(pos, new Color(1f, 0.45f, 0.40f));
+            RequestShake(0.10f, 0.5f);
+            RequestFovPunch(-4.5f, 0.45f);
         }
 
         public void PlayIceShatter(Vector3 pos)
@@ -414,8 +591,11 @@ namespace PereNoelDash
         {
             Vector3 ground = new Vector3(pos.x, pos.y + 0.12f, pos.z); // sol ou toit de train
             Emit(BurstKind.SnowPuff, ground, Color.white,
-                Mathf.RoundToInt(20f * Mathf.Clamp(strength, 0.3f, 1.6f)));
+                Mathf.RoundToInt(22f * Mathf.Clamp(strength, 0.3f, 1.6f)));
             Emit(BurstKind.Ring, ground, new Color(0.85f, 0.95f, 1f), 12);
+            if (strength > 0.75f)
+                PlayGroundShockwave(ground, new Color(0.88f, 0.96f, 1f),
+                    0.7f * strength);
         }
 
         /// <summary>Petit nuage de neige sous un pied (heavy = poursuivant).</summary>
@@ -426,9 +606,12 @@ namespace PereNoelDash
 
         public void PlayJump(Vector3 pos)
         {
-            Emit(BurstKind.SnowPuff, new Vector3(pos.x, pos.y + 0.10f, pos.z), Color.white, 12);
-            Emit(BurstKind.Streaks, pos + Vector3.up * 0.5f,
-                new Color(0.75f, 0.92f, 1f, 0.8f), 8);
+            Vector3 ground = new Vector3(pos.x, pos.y + 0.10f, pos.z);
+            Emit(BurstKind.SnowPuff, ground, Color.white, 14);
+            Emit(BurstKind.Ring, ground, new Color(0.85f, 0.95f, 1f), 12);
+            EmitDirected(BurstKind.Streaks, pos + Vector3.up * 0.4f,
+                new Color(0.75f, 0.92f, 1f, 0.8f), 10, Vector3.down * 2.4f);
+            RequestFovPunch(1.4f, 0.35f);
         }
 
         /// <summary>Gerbe de neige pendant une glissade/roulade.</summary>
@@ -446,15 +629,21 @@ namespace PereNoelDash
 
         public void PlayNearMiss(Vector3 pos)
         {
-            Emit(BurstKind.Streaks, pos, new Color(1f, 0.9f, 0.55f, 0.9f), 16);
-            Emit(BurstKind.Sparkle, pos, DesignSystem.PremiumGold, 8);
+            EmitDirected(BurstKind.Streaks, pos, new Color(1f, 0.9f, 0.55f, 0.9f),
+                20, new Vector3(0f, 0.4f, -5.5f), 0.065f);
+            Emit(BurstKind.Sparkle, pos, DesignSystem.PremiumGold, 10);
+            RequestFovPunch(2.8f, 0.4f);
         }
 
         public void PlayStumble(Vector3 pos)
         {
-            Emit(BurstKind.IceShards, pos, new Color(0.62f, 0.91f, 1f), 16);
+            Emit(BurstKind.IceShards, pos, new Color(0.62f, 0.91f, 1f), 18);
             Emit(BurstKind.SnowPuff, new Vector3(pos.x, 0.15f, pos.z), Color.white, 16);
-            RequestShake(0.05f, 0.32f);
+            // Étoiles de cartoon autour de la tête du héros.
+            Emit(BurstKind.Sparkle, pos + Vector3.up * 0.55f,
+                DesignSystem.PremiumGold, 14);
+            RequestShake(0.055f, 0.35f);
+            RequestFovPunch(-2.6f, 0.4f);
         }
 
         public void PlayShieldBreak(Vector3 pos)
@@ -473,7 +662,10 @@ namespace PereNoelDash
             else if (type == PowerUpType.Shield) color = new Color(0.45f, 0.85f, 1f);
             Emit(BurstKind.Ring, pos, color, 34);
             Emit(BurstKind.Sparkle, pos, color, 26);
+            EmitDirected(BurstKind.Streaks, pos, color, 16, Vector3.up * 3.2f, 0.075f);
+            Emit(BurstKind.Embers, pos, color, 14);
             PlayBonusFlash(pos, color);
+            RequestFovPunch(3f, 0.45f);
         }
 
         /// <summary>Flash lumineux expansif (disque doux billboard, poolé).</summary>
@@ -486,18 +678,18 @@ namespace PereNoelDash
         /// <summary>Capture par le poursuivant : cadeaux qui volent + neige.</summary>
         public void PlayCapture(Vector3 pos)
         {
-            PlayGiftExplosion(pos);
+            PlayCaptureImpact(pos);
             Emit(BurstKind.SnowPuff, new Vector3(pos.x, 0.2f, pos.z), Color.white, 30);
-            Emit(BurstKind.Hearts, pos + Vector3.up * 0.4f,
-                new Color(1f, 0.55f, 0.70f), 12);
-            RequestShake(0.11f, 0.6f);
         }
 
         public void PlayCelebrate(Vector3 pos)
         {
-            Emit(BurstKind.Confetti, pos, DesignSystem.PremiumGold, 30);
-            Emit(BurstKind.Confetti, pos, DesignSystem.ElectricCyan, 24);
+            Emit(BurstKind.Confetti, pos, DesignSystem.PremiumGold, 34);
+            Emit(BurstKind.Confetti, pos, DesignSystem.ElectricCyan, 26);
+            Emit(BurstKind.Confetti, pos, DesignSystem.CoralRed, 20);
             Emit(BurstKind.Hearts, pos, new Color(1f, 0.55f, 0.70f), 14);
+            Emit(BurstKind.Embers, pos, DesignSystem.PremiumGold, 20);
+            PlayGroundShockwave(pos, DesignSystem.PremiumGold, 1.1f);
         }
 
         /// <summary>
@@ -535,17 +727,37 @@ namespace PereNoelDash
 
         // ================= Secousse caméra =================
 
-        /// <summary>Demande une secousse (événement + ShakeOffset lisible).</summary>
+        /// <summary>
+        /// Demande une secousse. Modèle « trauma » : les impacts s'additionnent,
+        /// l'amplitude visible croît au carré (petits chocs discrets, capture
+        /// énorme), décroissance régulière. ShakeOffset + ShakeRollDegrees
+        /// sont lisibles chaque frame par la caméra (GameBootstrap).
+        /// </summary>
         public void RequestShake(float amplitude, float duration)
         {
             if (amplitude <= 0f || duration <= 0f) return;
-            if (amplitude >= _shakeAmplitude * Mathf.Clamp01(_shakeTime / Mathf.Max(0.01f, _shakeDuration)))
-            {
-                _shakeAmplitude = amplitude;
-                _shakeDuration = duration;
-                _shakeTime = duration;
-            }
+            _trauma = Mathf.Clamp01(_trauma + amplitude * 8.5f);
+            _traumaDecay = Mathf.Max(0.9f, _trauma / Mathf.Max(0.08f, duration));
+            _shakeAmplitude = amplitude;
+            _shakeDuration = duration;
+            _shakeTime = duration;
             if (OnCameraShake != null) OnCameraShake.Invoke(amplitude, duration);
+        }
+
+        /// <summary>Impulsion FOV (degrés, + élan / - choc), ressort amorti.</summary>
+        public void RequestFovPunch(float degrees, float duration = 0.45f)
+        {
+            if (Mathf.Abs(degrees) < 0.05f) return;
+            _fovPunchVelocity += degrees * 8f
+                * Mathf.Clamp(0.45f / Mathf.Max(0.15f, duration), 0.7f, 1.4f);
+            if (OnFovPunch != null) OnFovPunch.Invoke(degrees, duration);
+        }
+
+        /// <summary>Menace 0..1 -> pulsation de danger (vignette/aberration/UI).</summary>
+        public void SetDangerPulse(float threat01)
+        {
+            _dangerPulse = Mathf.Clamp01(threat01);
+            _dangerStamp = Time.unscaledTime;
         }
 
         // ================= Branchement automatique =================
@@ -565,6 +777,7 @@ namespace PereNoelDash
                 _player.OnLand += HandleLand;
                 _player.OnJump += HandleJump;
                 _player.OnLaneChanged += HandleLane;
+                AttachHeroTrail();
             }
             _wired = true;
         }
@@ -583,6 +796,15 @@ namespace PereNoelDash
                 _player.OnLaneChanged -= HandleLane;
             }
             _wired = false;
+        }
+
+        /// <summary>Traînée lumineuse du héros, pilotée par vitesse/sprint/menace.</summary>
+        private void AttachHeroTrail()
+        {
+            if (_heroTrail != null || _player == null) return;
+            _heroTrail = AttachSpeedTrail(_player.transform,
+                DesignSystem.ElectricCyan, 0.30f);
+            _heroTrail.emitting = false;
         }
 
         private Vector3 PlayerPos(float up)
@@ -641,19 +863,52 @@ namespace PereNoelDash
                     _player.OnLand += HandleLand;
                     _player.OnJump += HandleJump;
                     _player.OnLaneChanged += HandleLane;
+                    AttachHeroTrail();
                 }
             }
             float dt = Time.deltaTime;
 
-            // Secousse : fréquences non harmoniques, décroissance linéaire.
-            if (_shakeTime > 0f)
+            // Secousse trauma : amplitude au carré, fréquences non harmoniques.
+            if (_trauma > 0f)
             {
-                _shakeTime -= dt;
-                float amp = _shakeAmplitude * Mathf.Clamp01(_shakeTime / _shakeDuration);
+                _trauma = Mathf.Max(0f, _trauma - _traumaDecay * dt);
+                float amp = _trauma * _trauma * 0.17f;
                 float t = Time.time;
                 ShakeOffset = new Vector3(
-                    Mathf.Sin(t * 71f) * amp, Mathf.Sin(t * 83f + 1.7f) * amp, 0f);
-                if (_shakeTime <= 0f) { ShakeOffset = Vector3.zero; _shakeAmplitude = 0f; }
+                    (Mathf.Sin(t * 71f) + Mathf.Sin(t * 113f) * 0.5f) * amp,
+                    (Mathf.Sin(t * 83f + 1.7f) + Mathf.Sin(t * 97f) * 0.5f) * amp,
+                    Mathf.Sin(t * 61f + 0.6f) * amp * 0.4f);
+                ShakeRollDegrees = Mathf.Sin(t * 67f + 2.4f) * _trauma * _trauma * 2.6f;
+                if (_trauma <= 0f) { ShakeOffset = Vector3.zero; ShakeRollDegrees = 0f; }
+            }
+            _shakeTime = Mathf.Max(0f, _shakeTime - dt);
+
+            // Ressort FOV amorti (impulsions d'élan / de choc).
+            _fovPunchVelocity += (-_fovPunch * 90f - _fovPunchVelocity * 11f)
+                                 * Mathf.Min(dt, 0.033f);
+            _fovPunch = Mathf.Clamp(_fovPunch + _fovPunchVelocity * dt, -9f, 9f);
+            FovOffset = _fovPunch;
+
+            if (Time.unscaledTime - _dangerStamp > 0.5f)
+                _dangerPulse = Mathf.Max(0f, _dangerPulse - dt * 1.5f);
+            // Pulsation de danger : battement de plus en plus rapide.
+            float beatHz = Mathf.Lerp(1.1f, 2.3f, _dangerPulse);
+            DangerPulse01 = _dangerPulse * _dangerPulse
+                * (0.65f + 0.35f * Mathf.Sin(Time.time * beatHz * Mathf.PI * 2f));
+
+            // Qualité adaptative : protège le framerate mobile.
+            if (AdaptiveQuality && dt > 0f)
+            {
+                _frameAccum += dt; _frameCount++;
+                if (_frameAccum >= 2f)
+                {
+                    _frameTime = _frameAccum / Mathf.Max(1, _frameCount);
+                    _frameAccum = 0f; _frameCount = 0;
+                    if (_frameTime > 0.024f)
+                        Quality01 = Mathf.Max(0.5f, Quality01 - 0.15f);
+                    else if (_frameTime < 0.016f && Quality01 < _qualityBase)
+                        Quality01 = Mathf.Min(_qualityBase, Quality01 + 0.1f);
+                }
             }
 
             if (!AutoAtmosphere || _gm == null) return;
@@ -690,6 +945,50 @@ namespace PereNoelDash
                 1f - Mathf.Exp(-3f * dt));
             if (Mathf.Abs(smoothed - _speedLineIntensity) > 0.005f)
                 SetSpeedLines(smoothed);
+
+            // Rafales de vent : la neige dérive latéralement par vagues.
+            _windPhase += dt;
+            float gust = Mathf.Sin(_windPhase * 0.35f) * 0.5f
+                       + Mathf.Sin(_windPhase * 0.13f + 2f) * 0.5f;
+            SetSnowWind(_snowFar, gust * 1.4f);
+            SetSnowWind(_snowMid, gust * 1.0f);
+            SetSnowWind(_snowNear, gust * 0.6f);
+
+            // Gerbe de neige au sol + traînée du héros selon la vitesse.
+            if (_groundSpray != null)
+            {
+                _groundSpray.transform.position = new Vector3(
+                    anchor.x, anchor.y + 0.08f, anchor.z - 0.35f);
+                float spray = state == GameState.Playing
+                    ? Mathf.Clamp01(speed01 * 1.2f) * 55f * Quality01 : 0f;
+                if (_player != null && _player.IsSliding) spray = Mathf.Max(spray, 42f);
+                SetRate(_groundSpray, spray);
+            }
+            if (_heroTrail != null)
+            {
+                bool show = state == GameState.Playing
+                    && (speed01 > 0.35f || (_player != null
+                        && (_player.IsSprinting || _player.IsRocketing)));
+                _heroTrail.emitting = show;
+                if (show)
+                {
+                    float w = 0.20f + speed01 * 0.22f;
+                    _heroTrail.startWidth = w;
+                    _heroTrail.time = 0.22f + speed01 * 0.22f;
+                    Color c = _player != null && _player.IsRocketing
+                        ? DesignSystem.PremiumGold : DesignSystem.ElectricCyan;
+                    _heroTrail.startColor = new Color(c.r, c.g, c.b, 0.55f);
+                    _heroTrail.endColor = new Color(c.r, c.g, c.b, 0f);
+                }
+            }
+            // Lignes de vitesse teintées chaud quand Givre est tout proche.
+            if (_speedLines != null)
+            {
+                ParticleSystem.MainModule main = _speedLines.main;
+                main.startColor = Color.Lerp(
+                    new Color(0.75f, 0.92f, 1f, 0.55f),
+                    new Color(1f, 0.62f, 0.45f, 0.70f), DangerPulse01);
+            }
         }
     }
 

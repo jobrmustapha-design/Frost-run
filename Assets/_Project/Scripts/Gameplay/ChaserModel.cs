@@ -14,6 +14,10 @@ namespace PereNoelDash
         public float Celebrate01;   // victoire du poursuivant (sauts, bras levés)
         public float Roar01;        // rugissement (tête en arrière, mâchoire ouverte)
         public float LeanX;         // inclinaison latérale (changement de voie), degrés
+        public float Rage01;        // rage : bras levés, tremblement, mâchoire qui claque, yeux incandescents
+        public float Lunge01;       // bond en avant (réaction à une erreur du joueur)
+        public float Leap01;        // saut de capture 0..1 (arc complet)
+        public float Crouch01;      // accroupissement d'élan avant le saut de capture
     }
 
     /// <summary>
@@ -36,11 +40,20 @@ namespace PereNoelDash
     {
         public Transform Root { get; private set; }
         public float RunPhase { get; private set; }
+        /// <summary>Position monde de la gueule (vapeur de souffle, rugissement).</summary>
+        public Vector3 MouthWorldPosition
+        { get { return _jaw != null ? _jaw.position + _jaw.forward * 0.45f : Root.position; } }
+        /// <summary>Positions monde des mains (griffures, traînées).</summary>
+        public Vector3 HandLWorldPosition { get { return _handL != null ? _handL.position : Root.position; } }
+        public Vector3 HandRWorldPosition { get { return _handR != null ? _handR.position : Root.position; } }
+        /// <summary>Intensité d'incandescence des yeux 0..1 (rage/menace).</summary>
+        public float EyeGlow01 { get; private set; }
 
         private Transform _hips, _torso, _head, _jaw, _sack, _tail, _scarfTail;
         private Transform _armL, _armR, _foreL, _foreR, _handL, _handR;
         private Transform _legL, _legR, _shinL, _shinR;
         private Transform _earL, _earR, _browL, _browR, _eyeL, _eyeR;
+        private Transform _glowL, _glowR, _pupilL, _pupilR, _tongue, _medallion;
         private Vector3 _hipsBase, _sackBase, _eyeScaleL, _eyeScaleR;
         private float _time, _blinkTimer = 2.4f, _blink01;
         private int _lastStepSide = -1;
@@ -76,6 +89,9 @@ namespace PereNoelDash
             Material giftRed  = MaterialLibrary.GetGlossy(Hex(0xE63946));
             Material giftGrn  = MaterialLibrary.GetGlossy(Hex(0x2FA84F));
             Material giftBlu  = MaterialLibrary.GetGlossy(Hex(0x3A86FF));
+            Material eyeGlow  = MaterialLibrary.Get(new Color(1f, 0.28f, 0.08f), 2.4f);
+            Material tongueMat = MaterialLibrary.GetGlossy(Hex(0xE85D7A));
+            Material frostMat = MaterialLibrary.GetSnow(Hex(0xEAF7FF), 0.18f);
 
             Root = PrimitiveBuilder.Group(parent, "ChaserModel", Vector3.zero);
             _hips = PrimitiveBuilder.Group(Root, "Hips", new Vector3(0f, 1.04f, 0f));
@@ -135,6 +151,25 @@ namespace PereNoelDash
                     0.11f - i * 0.012f, 0.42f - i * 0.05f, ice, new Vector3(-38f, 0f, 0f));
             }
 
+            // Piques latérales + givre sur les épaules (silhouette de dos).
+            for (int s = -1; s <= 1; s += 2)
+            {
+                PrimitiveBuilder.Cone(_torso, "ShoulderSpike", new Vector3(s * 0.52f, 0.88f, -0.30f),
+                    0.13f, 0.52f, ice, new Vector3(-24f, 0f, s * -30f));
+                PrimitiveBuilder.Cone(_torso, "ShoulderSpike2", new Vector3(s * 0.62f, 0.66f, -0.34f),
+                    0.10f, 0.40f, iceDeep, new Vector3(-30f, 0f, s * -42f));
+                PrimitiveBuilder.Sphere(_torso, "FrostPatch", new Vector3(s * 0.44f, 0.80f, -0.38f),
+                    new Vector3(0.42f, 0.20f, 0.16f), frostMat, Vector3.zero, false);
+                // Glaçons pendants sous la ceinture, côté caméra.
+                PrimitiveBuilder.Cone(_torso, "BeltIcicle", new Vector3(s * 0.34f, -0.20f, -0.44f),
+                    0.05f, 0.30f, ice, new Vector3(180f, 0f, s * 6f), false);
+            }
+            PrimitiveBuilder.Cone(_torso, "BeltIcicleMid", new Vector3(0f, -0.22f, -0.50f),
+                0.06f, 0.38f, ice, new Vector3(180f, 0f, 0f), false);
+            // Médaillon étoile volé, pendu à la bretelle (brille de dos quand il se retourne).
+            _medallion = PrimitiveBuilder.Group(_torso, "Medallion", new Vector3(0.30f, 0.70f, 0.46f));
+            PrimitiveBuilder.Star(_medallion, "MedallionStar", Vector3.zero, 0.30f, gold);
+
             // ---------- Sac de cadeaux volés (la star, côté caméra) ----------
             _sack = PrimitiveBuilder.Group(_torso, "GiftSack", new Vector3(0f, 0.52f, -0.62f));
             _sackBase = _sack.localPosition;
@@ -160,6 +195,23 @@ namespace PereNoelDash
                 PrimitiveBuilder.Torus(_sack, "CaneStripe",
                     new Vector3(0.455f + i * 0.02f, 0.52f + i * 0.16f, -0.21f - i * 0.01f),
                     0.058f, 0.022f, giftRed, new Vector3(90f, 0f, 18f), false);
+
+            // Glaçons sous le sac + plaque de givre + petite bourse de butin à la hanche.
+            for (int i = -2; i <= 2; i++)
+                PrimitiveBuilder.Cone(_sack, "SackIcicle",
+                    new Vector3(i * 0.22f, -0.62f, -0.18f - Mathf.Abs(i) * 0.05f),
+                    0.045f, 0.26f - Mathf.Abs(i) * 0.04f, ice,
+                    new Vector3(180f, 0f, i * 5f), false);
+            PrimitiveBuilder.Sphere(_sack, "SackFrost", new Vector3(0.18f, 0.30f, -0.50f),
+                new Vector3(0.55f, 0.34f, 0.14f), frostMat, Vector3.zero, false);
+            Transform pouch = PrimitiveBuilder.Group(_hips, "LootPouch",
+                new Vector3(0.52f, -0.06f, -0.30f), new Vector3(0f, -18f, 10f));
+            PrimitiveBuilder.Blob(pouch, "PouchBody", Vector3.zero,
+                new Vector3(0.42f, 0.48f, 0.40f), sackDark, Vector3.zero, 0.25f, -0.3f);
+            PrimitiveBuilder.Torus(pouch, "PouchTie", new Vector3(0f, 0.22f, 0f), 0.14f, 0.045f,
+                leather, new Vector3(90f, 0f, 0f), false);
+            PrimitiveBuilder.Sphere(pouch, "CoinSpill", new Vector3(0.05f, 0.30f, 0f), 0.13f, gold, false);
+            PrimitiveBuilder.Sphere(pouch, "CoinSpill2", new Vector3(-0.09f, 0.27f, 0.06f), 0.10f, gold, false);
 
             // ---------- Écharpe (flotte derrière, très visible) ----------
             PrimitiveBuilder.Torus(_torso, "ScarfRing", new Vector3(0f, 0.86f, 0.02f), 0.40f, 0.13f,
@@ -200,6 +252,12 @@ namespace PereNoelDash
                 }, 0.11f, 0.015f, ice, 9);
                 PrimitiveBuilder.Torus(_head, "HornRing", new Vector3(s * 0.50f, 0.66f, -0.08f),
                     0.105f, 0.028f, iceDeep, new Vector3(24f, 0f, s * -38f), false);
+                PrimitiveBuilder.Torus(_head, "HornRing2", new Vector3(s * 0.63f, 0.92f, -0.14f),
+                    0.07f, 0.022f, gold, new Vector3(16f, 0f, s * -20f), false);
+                PrimitiveBuilder.Cone(_head, "HornTip", new Vector3(s * 0.66f, 1.34f, -0.20f),
+                    0.05f, 0.22f, iceDeep, new Vector3(-8f, 0f, s * 8f), false);
+                PrimitiveBuilder.Sphere(_head, "HeadFrost", new Vector3(s * 0.30f, 0.62f, -0.30f),
+                    new Vector3(0.34f, 0.16f, 0.14f), frostMat, Vector3.zero, false);
                 // Oreilles rondes pivotantes.
                 Transform ear = PrimitiveBuilder.Group(_head, s < 0 ? "EarL" : "EarR",
                     new Vector3(s * 0.42f, 0.34f, -0.02f));
@@ -213,8 +271,18 @@ namespace PereNoelDash
                     new Vector3(s * 0.20f, 0.30f, 0.36f));
                 PrimitiveBuilder.Sphere(eye, "EyeWhite", Vector3.zero,
                     new Vector3(0.24f, 0.30f, 0.16f), white, Vector3.zero, false);
-                PrimitiveBuilder.Sphere(eye, "Pupil", new Vector3(0f, -0.02f, 0.075f),
+                Transform pupil = PrimitiveBuilder.Group(eye, "PupilPivot",
+                    new Vector3(0f, -0.02f, 0.075f));
+                PrimitiveBuilder.Sphere(pupil, "Pupil", Vector3.zero,
                     new Vector3(0.11f, 0.15f, 0.06f), pupilMat, Vector3.zero, false);
+                // Incandescence de rage : disque émissif qui grandit avec Rage01.
+                Transform glow = PrimitiveBuilder.Group(eye, "EyeGlow",
+                    new Vector3(0f, -0.02f, 0.085f));
+                PrimitiveBuilder.Sphere(glow, "GlowDisc", Vector3.zero,
+                    new Vector3(0.17f, 0.23f, 0.05f), eyeGlow, Vector3.zero, false);
+                glow.localScale = Vector3.one * 0.001f;
+                if (s < 0) { _glowL = glow; _pupilL = pupil; }
+                else { _glowR = glow; _pupilR = pupil; }
                 PrimitiveBuilder.Sphere(eye, "Glint", new Vector3(0.035f, 0.05f, 0.105f),
                     0.045f, white, false);
                 if (s < 0) { _eyeL = eye; _eyeScaleL = eye.localScale; }
@@ -237,6 +305,20 @@ namespace PereNoelDash
                 0.05f, 0.20f, white, new Vector3(180f, 0f, 5f), false);
             PrimitiveBuilder.Cone(_head, "ToothTopR", new Vector3(0.13f, -0.14f, 0.50f),
                 0.045f, 0.15f, white, new Vector3(180f, 0f, -7f), false);
+            for (int i = -2; i <= 2; i++)
+            {
+                if (i == 0) continue;
+                PrimitiveBuilder.Cone(_head, "ToothRow",
+                    new Vector3(i * 0.11f, -0.15f, 0.48f - Mathf.Abs(i) * 0.03f),
+                    0.035f, 0.13f, white, new Vector3(180f, 0f, i * -4f), false);
+                PrimitiveBuilder.Cone(_jaw, "ToothLow",
+                    new Vector3(i * 0.10f, 0.02f, 0.36f - Mathf.Abs(i) * 0.02f),
+                    0.032f, 0.11f, white, new Vector3(-4f, 0f, i * 4f), false);
+            }
+            _tongue = PrimitiveBuilder.Group(_jaw, "Tongue", new Vector3(0f, -0.02f, 0.22f));
+            PrimitiveBuilder.Blob(_tongue, "TongueMesh", new Vector3(0f, 0f, 0.10f),
+                new Vector3(0.26f, 0.10f, 0.34f), tongueMat, Vector3.zero, 0.1f, -0.1f);
+            _tongue.localScale = Vector3.one * 0.001f;
 
             // ---------- Bras (épaules -> avant-bras -> grosses mains griffues) ----------
             _armL = BuildArm(-1, fur, furDark, furPale, ice, out _foreL, out _handL);
@@ -285,9 +367,14 @@ namespace PereNoelDash
                     new Vector3(i * 0.13f, -0.32f, 0.05f), 0.13f, 0.30f, furDark,
                     new Vector3(14f, 0f, i * -8f));
                 PrimitiveBuilder.Cone(hand, "Claw",
-                    new Vector3(i * 0.15f, -0.50f, 0.10f), 0.045f, 0.20f, ice,
-                    new Vector3(168f, 0f, i * -8f), false);
+                    new Vector3(i * 0.16f, -0.54f, 0.12f), 0.062f, 0.32f, ice,
+                    new Vector3(162f, 0f, i * -10f), false);
             }
+            for (int i = 0; i < 3; i++)
+                PrimitiveBuilder.Cone(forearm, "ForearmCrystal",
+                    new Vector3(side * 0.16f, -0.10f - i * 0.16f, -0.14f),
+                    0.055f - i * 0.01f, 0.26f - i * 0.04f, ice,
+                    new Vector3(-42f, 0f, side * -24f), false);
             PrimitiveBuilder.Capsule(hand, "Thumb",
                 new Vector3(-side * 0.20f, -0.20f, 0.08f), 0.12f, 0.26f, furDark,
                 new Vector3(10f, 0f, side * 42f));
@@ -333,10 +420,23 @@ namespace PereNoelDash
             float roar = Mathf.Clamp01(p.Roar01);
             float air = Mathf.Clamp01(p.Air01);
             float slide = Mathf.Clamp01(p.Slide01);
-            float reach = Mathf.Clamp01(threat * 0.85f + capture) * (1f - celebrate);
+            float rage = Mathf.Clamp01(p.Rage01);
+            float lunge = Mathf.Clamp01(p.Lunge01);
+            float leap = Mathf.Clamp01(p.Leap01);
+            float crouch = Mathf.Clamp01(p.Crouch01);
+            float leapArc = Mathf.Sin(leap * Mathf.PI); // 0 -> 1 -> 0 pendant le saut
+            float reach = Mathf.Clamp01(threat * 0.85f + capture + lunge * 0.9f)
+                          * (1f - celebrate) * (1f - rage * 0.55f);
+            // Tremblement de rage (hautes fréquences non harmoniques).
+            float tremble = rage * rage;
+            float trX = Mathf.Sin(_time * 47f) * 0.020f * tremble;
+            float trY = Mathf.Sin(_time * 59f + 1.3f) * 0.016f * tremble;
 
             int step = -1;
-            float runBlend = p.Running ? (1f - air) * (1f - slide) * (1f - celebrate) : 0f;
+            float runBlend = p.Running
+                ? (1f - air) * (1f - slide) * (1f - celebrate)
+                  * (1f - crouch) * (1f - leapArc * 0.85f)
+                : 0f;
             if (p.Running)
             {
                 float freq = 1.85f + p.Speed01 * 1.15f + threat * 0.45f; // foulées/s, lourdes
@@ -356,32 +456,52 @@ namespace PereNoelDash
             float breathe = Mathf.Sin(_time * 2.3f);
 
             // ---- Hanches : rebond lourd, roulis, penché en avant ----
-            float bob = runBlend * (-0.055f + Mathf.Abs(cos) * 0.11f)
+            float plant = Mathf.Pow(Mathf.Abs(cos), 1.6f); // écrasement à l'appui
+            float bob = runBlend * (-0.075f + plant * 0.13f)
                       + celebrate * Mathf.Abs(Mathf.Sin(_time * 6.2f)) * 0.24f
-                      - slide * 0.46f + air * 0.05f;
+                      - slide * 0.46f + air * 0.05f
+                      - crouch * 0.34f + leapArc * 0.30f + lunge * 0.10f;
             _hips.localPosition = _hipsBase + new Vector3(
-                runBlend * sin * 0.045f, bob, 0f);
-            float hipsPitch = 10f + reach * 12f + capture * 10f - slide * 30f
-                            - roar * 8f + runBlend * cos * 3.5f;
+                runBlend * sin * 0.05f + trX, bob + trY,
+                lunge * 0.38f - crouch * 0.22f);
+            float hipsPitch = 10f + p.Speed01 * 6f + reach * 12f + capture * 10f
+                            - slide * 30f - roar * 8f + runBlend * cos * 3.5f
+                            + crouch * 16f + leapArc * 20f + lunge * 14f - rage * 6f;
             _hips.localRotation = Quaternion.Euler(
                 hipsPitch,
-                runBlend * sin * 7f,
-                runBlend * sin * 6.5f + p.LeanX);
-            _torso.localScale = Vector3.one * (1f + breathe * 0.016f + roar * 0.05f);
+                runBlend * sin * 7f + Mathf.Sin(_time * 39f) * 2.2f * tremble,
+                runBlend * sin * 7.5f + p.LeanX + Mathf.Sin(_time * 43f) * 1.8f * tremble);
+            // Squash & stretch subtil : appui = écrasé, suspension = étiré.
+            float squash = runBlend * (plant - 0.55f) * 0.07f - crouch * 0.10f + leapArc * 0.06f;
+            _hips.localScale = new Vector3(1f - squash * 0.6f, 1f + squash, 1f - squash * 0.6f);
+            _torso.localScale = Vector3.one
+                * (1f + breathe * 0.016f + roar * 0.05f + rage * 0.07f);
             _torso.localRotation = Quaternion.Euler(
-                runBlend * Mathf.Sin(ph * 2f) * 2.5f - roar * 6f,
-                runBlend * -sin * 9f, 0f);
+                runBlend * Mathf.Sin(ph * 2f) * 3f - roar * 6f - rage * 7f + leapArc * 8f,
+                runBlend * -sin * 11f, runBlend * sin * 3f);
 
             // ---- Tête : bob, rugissement, regard menaçant mais comique ----
             _head.localRotation = Quaternion.Euler(
                 -6f + runBlend * Mathf.Sin(ph * 2f + 0.7f) * 5f
-                - roar * 22f + capture * 16f - celebrate * 10f,
-                runBlend * sin * 5f + celebrate * Mathf.Sin(_time * 3.1f) * 12f,
-                runBlend * -sin * 4f + celebrate * Mathf.Sin(_time * 6.2f) * 6f);
+                - roar * 22f + capture * 16f - celebrate * 10f
+                - rage * 14f + leapArc * 18f + lunge * 10f,
+                runBlend * sin * 5f + celebrate * Mathf.Sin(_time * 3.1f) * 12f
+                + Mathf.Sin(_time * 31f) * 5f * tremble,
+                runBlend * -sin * 4f + celebrate * Mathf.Sin(_time * 6.2f) * 6f
+                + Mathf.Sin(_time * 37f) * 3f * tremble);
+            // Mâchoire qui claque en rage/capture, grande ouverte au rugissement.
+            float chomp = Mathf.Abs(Mathf.Sin(_time * 13f)) * 20f
+                          * Mathf.Max(rage, capture * 0.7f);
             _jaw.localRotation = Quaternion.Euler(
-                4f + roar * 30f + capture * 14f + celebrate * 10f
+                4f + roar * 34f + capture * 12f + celebrate * 10f + chomp
                 + runBlend * (0.5f + 0.5f * Mathf.Sin(ph * 2f)) * 5f, 0f, 0f);
-            float browAngle = 6f + threat * 26f + roar * 14f - celebrate * 10f;
+            if (_tongue != null)
+            {
+                float tongueOut = Mathf.Clamp01(roar + rage * 0.8f + celebrate * 0.7f);
+                _tongue.localScale = Vector3.one * Mathf.Max(0.001f, tongueOut);
+            }
+            float browAngle = 6f + threat * 26f + roar * 14f + rage * 18f
+                              - celebrate * 10f;
             _browL.localRotation = Quaternion.Euler(0f, 0f, -browAngle);
             _browR.localRotation = Quaternion.Euler(0f, 0f, browAngle);
             // Clignement.
@@ -389,19 +509,38 @@ namespace PereNoelDash
             if (_blinkTimer <= 0f) { _blinkTimer = 1.8f + Mathf.Abs(Mathf.Sin(_time * 7.3f)) * 2.4f; _blink01 = 1f; }
             _blink01 = Mathf.Max(0f, _blink01 - dt * 7f);
             float eyeY = 1f - Mathf.Sin(Mathf.Clamp01(_blink01) * Mathf.PI) * 0.88f;
-            _eyeL.localScale = new Vector3(_eyeScaleL.x, _eyeScaleL.y * eyeY, _eyeScaleL.z);
-            _eyeR.localScale = new Vector3(_eyeScaleR.x, _eyeScaleR.y * eyeY, _eyeScaleR.z);
+            float eyeWide = 1f + rage * 0.22f + threat * 0.10f; // yeux écarquillés
+            _eyeL.localScale = new Vector3(_eyeScaleL.x * eyeWide,
+                _eyeScaleL.y * eyeY * eyeWide, _eyeScaleL.z);
+            _eyeR.localScale = new Vector3(_eyeScaleR.x * eyeWide,
+                _eyeScaleR.y * eyeY * eyeWide, _eyeScaleR.z);
+            // Incandescence : pulsation quand il est furieux ou tout proche.
+            EyeGlow01 = Mathf.Clamp01(rage * 1.1f + Mathf.Max(0f, threat - 0.55f) * 1.4f
+                        + capture * 0.8f)
+                        * (0.82f + 0.18f * Mathf.Sin(_time * 9f));
+            float glowScale = Mathf.Max(0.001f, EyeGlow01);
+            if (_glowL != null) _glowL.localScale = Vector3.one * glowScale;
+            if (_glowR != null) _glowR.localScale = Vector3.one * glowScale;
+            float pupilShrink = 1f - EyeGlow01 * 0.45f;
+            if (_pupilL != null) _pupilL.localScale = Vector3.one * pupilShrink;
+            if (_pupilR != null) _pupilR.localScale = Vector3.one * pupilShrink;
             float earFlop = runBlend * Mathf.Sin(ph * 2f - 0.8f) * 14f + roar * -18f;
             _earL.localRotation = Quaternion.Euler(earFlop, 0f, 10f + threat * 8f);
             _earR.localRotation = Quaternion.Euler(earFlop, 0f, -10f - threat * 8f);
 
             // ---- Bras : balancement -> bras tendus qui attrapent ----
-            PoseArm(_armL, _foreL, _handL, -1, ph, runBlend, reach, air, slide, capture, celebrate, roar);
-            PoseArm(_armR, _foreR, _handR, 1, ph + Mathf.PI, runBlend, reach, air, slide, capture, celebrate, roar);
+            PoseArm(_armL, _foreL, _handL, -1, ph, runBlend, reach, air, slide,
+                    capture, celebrate, roar, rage, leap, crouch);
+            PoseArm(_armR, _foreR, _handR, 1, ph + Mathf.PI, runBlend, reach, air, slide,
+                    capture, celebrate, roar, rage, leap, crouch);
 
-            // ---- Jambes : foulée lourde / tuck / glissade ----
-            PoseLeg(_legL, _shinL, ph, runBlend, air, slide, celebrate);
-            PoseLeg(_legR, _shinR, ph + Mathf.PI, runBlend, air, slide, celebrate);
+            // ---- Jambes : foulée lourde / tuck / glissade / fente de bond ----
+            PoseLeg(_legL, _shinL, ph, runBlend, air, slide, celebrate, lunge, leap, crouch, -1);
+            PoseLeg(_legR, _shinR, ph + Mathf.PI, runBlend, air, slide, celebrate, lunge, leap, crouch, 1);
+            if (_medallion != null)
+                _medallion.localRotation = Quaternion.Euler(
+                    Mathf.Sin(_time * 4.6f) * 14f * (0.4f + runBlend), 0f,
+                    Mathf.Sin(_time * 3.9f) * 18f * (0.4f + runBlend));
 
             // ---- Accessoires en retard élastique (sac, queue, écharpe) ----
             _sack.localPosition = _sackBase + new Vector3(
@@ -409,9 +548,11 @@ namespace PereNoelDash
                 runBlend * Mathf.Sin(ph * 2f - 1.1f) * 0.055f
                 + celebrate * Mathf.Abs(Mathf.Sin(_time * 6.2f - 0.6f)) * 0.10f, 0f);
             _sack.localRotation = Quaternion.Euler(
-                runBlend * Mathf.Sin(ph * 2f - 1.0f) * 7f - capture * 8f,
-                runBlend * Mathf.Sin(ph - 0.8f) * 9f,
-                runBlend * Mathf.Sin(ph - 0.7f) * 8f);
+                runBlend * Mathf.Sin(ph * 2f - 1.0f) * 8f - capture * 8f
+                - leapArc * 16f + crouch * 10f,
+                runBlend * Mathf.Sin(ph - 0.8f) * 10f,
+                runBlend * Mathf.Sin(ph - 0.7f) * 9f
+                + Mathf.Sin(_time * 33f) * 3f * tremble);
             _tail.localRotation = Quaternion.Euler(
                 -8f + runBlend * Mathf.Sin(ph * 2f - 1.2f) * 10f,
                 Mathf.Sin(_time * (2.2f + threat * 3f)) * (16f + celebrate * 22f), 0f);
@@ -423,9 +564,9 @@ namespace PereNoelDash
 
         private void PoseArm(Transform arm, Transform forearm, Transform hand, int side,
             float phase, float runBlend, float reach, float air, float slide,
-            float capture, float celebrate, float roar)
+            float capture, float celebrate, float roar, float rage, float leap, float crouch)
         {
-            float swing = Mathf.Sin(phase) * 40f * runBlend;
+            float swing = Mathf.Sin(phase) * 48f * runBlend;
             // Pose de base (balancement) -> pose "j'attrape !" (bras tendus).
             float graspWiggle = Mathf.Sin(_time * 12f + side * 1.7f) * 9f * reach;
             float shoulderX = Mathf.Lerp(swing - 6f, -82f + graspWiggle, reach);
@@ -437,29 +578,55 @@ namespace PereNoelDash
             shoulderZ = Mathf.Lerp(shoulderZ, side * 26f, celebrate);
             shoulderX = Mathf.Lerp(shoulderX, -52f, roar * (1f - capture));
             shoulderZ = Mathf.Lerp(shoulderZ, side * 58f, roar * (1f - capture));
+            // Rage : bras levés haut, griffes ouvertes, tremblement.
+            float rageShake = Mathf.Sin(_time * 41f + side * 2.1f) * 7f * rage;
+            shoulderX = Mathf.Lerp(shoulderX, -152f + rageShake, rage * (1f - capture));
+            shoulderZ = Mathf.Lerp(shoulderZ, side * 46f, rage * (1f - capture));
+            // Élan de capture : bras en arrière ; saut : bras au-dessus de la tête
+            // puis rabattus sur le héros en fin d'arc.
+            shoulderX = Mathf.Lerp(shoulderX, 42f, crouch);
+            float leapArm = leap < 0.55f
+                ? Mathf.Lerp(-60f, -168f, leap / 0.55f)
+                : Mathf.Lerp(-168f, -88f, (leap - 0.55f) / 0.45f);
+            if (leap > 0.001f && leap < 0.999f)
+                shoulderX = Mathf.Lerp(shoulderX, leapArm, Mathf.Sin(leap * Mathf.PI));
             // Capture : les bras se referment vers l'intérieur, autour du héros.
             shoulderX = Mathf.Lerp(shoulderX, -96f, capture);
             shoulderZ = Mathf.Lerp(shoulderZ, -side * 16f, capture);
             arm.localRotation = Quaternion.Euler(shoulderX, 0f, shoulderZ);
 
-            float elbow = -18f - runBlend * (0.5f + 0.5f * Mathf.Sin(phase - 0.8f)) * 34f;
+            float elbow = -18f - runBlend * (0.5f + 0.5f * Mathf.Sin(phase - 0.8f)) * 40f;
             elbow = Mathf.Lerp(elbow, -26f + graspWiggle * 1.4f, reach);
+            elbow = Mathf.Lerp(elbow, -38f + rageShake, rage * (1f - capture));
             elbow = Mathf.Lerp(elbow, -64f, capture);                       // referme l'étreinte
             elbow = Mathf.Lerp(elbow, -30f, celebrate);
             forearm.localRotation = Quaternion.Euler(elbow, side * reach * 10f, 0f);
             hand.localRotation = Quaternion.Euler(
-                -10f + graspWiggle * 1.8f - capture * 30f, 0f, side * reach * 12f);
+                -10f + graspWiggle * 1.8f - capture * 30f - rage * 24f,
+                0f, side * (reach * 12f + rage * 20f));
+            float clawSpread = 1f + rage * 0.22f + reach * 0.14f;
+            hand.localScale = Vector3.one * clawSpread;
         }
 
         private void PoseLeg(Transform leg, Transform shin, float phase,
-            float runBlend, float air, float slide, float celebrate)
+            float runBlend, float air, float slide, float celebrate,
+            float lunge, float leap, float crouch, int side)
         {
-            float hipX = Mathf.Sin(phase) * 44f * runBlend;
-            float knee = Mathf.Max(0f, -Mathf.Sin(phase - 0.7f)) * 58f * runBlend + 6f;
+            float hipX = Mathf.Sin(phase) * 52f * runBlend;
+            float knee = Mathf.Max(0f, -Mathf.Sin(phase - 0.7f)) * 66f * runBlend + 6f;
             hipX = Mathf.Lerp(hipX, -52f, air);                            // jambes repliées
             knee = Mathf.Lerp(knee, 78f, air);
             hipX = Mathf.Lerp(hipX, -74f, slide);                          // jambes devant
             knee = Mathf.Lerp(knee, 12f, slide);
+            // Fente du bond : une jambe devant pliée, l'autre tendue derrière.
+            hipX = Mathf.Lerp(hipX, side < 0 ? -58f : 34f, lunge);
+            knee = Mathf.Lerp(knee, side < 0 ? 52f : 8f, lunge);
+            // Accroupissement d'élan puis extension du saut de capture.
+            hipX = Mathf.Lerp(hipX, -64f, crouch);
+            knee = Mathf.Lerp(knee, 92f, crouch);
+            float leapArc = Mathf.Sin(leap * Mathf.PI);
+            hipX = Mathf.Lerp(hipX, leap < 0.5f ? 26f : -38f, leapArc);
+            knee = Mathf.Lerp(knee, leap < 0.5f ? 14f : 58f, leapArc);
             float hop = celebrate * Mathf.Sin(_time * 6.2f) * 16f;
             hipX = Mathf.Lerp(hipX, hop, celebrate);
             knee = Mathf.Lerp(knee, 26f, celebrate);

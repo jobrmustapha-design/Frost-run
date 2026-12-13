@@ -62,6 +62,10 @@ namespace PereNoelDash
             { "growl", "chasergrowl" }, { "alert", "chaseralert" },
             { "caught", "capture" }, { "win", "victory" }, { "lose", "defeat" },
             { "footstep", "runstep" }, { "step", "runstep" },
+            { "roar", "chaserroar" }, { "lunge", "chaserlunge" },
+            { "breath", "chaserbreath" }, { "escaped", "chaserescaped" },
+            { "swipe", "clawswipe" }, { "spill", "giftspill" },
+            { "impact", "captureimpact" }, { "riser", "dangerriser" },
         };
 
         private static AudioManager _instance;
@@ -84,7 +88,7 @@ namespace PereNoelDash
             new Dictionary<string, AudioClip>();
         private readonly Dictionary<string, string> _clipSource =
             new Dictionary<string, string>();
-        private AudioSource _musicSource, _tensionSource;
+        private AudioSource _musicSource, _tensionSource, _rumbleSource;
         private AudioSource[] _sfxSources, _spatialSources;
         private int _nextSfxIndex, _nextSpatialIndex;
         private float _musicVolume = 0.8f, _sfxVolume = 1f;
@@ -94,6 +98,8 @@ namespace PereNoelDash
         private float _chaseThreat, _chaseThreatStamp = -99f;
         private float _duck01, _duckUntil;
         private float _lastGrowlTime = -9f, _lastStepTime = -9f;
+        private float _lastRoarTime = -9f, _lastBreathTime = -9f, _nextHeartbeat;
+        private int _growlVariant;
 
         public float MusicVolume { get { return _musicVolume; } }
         public float SfxVolume { get { return _sfxVolume; } }
@@ -154,6 +160,17 @@ namespace PereNoelDash
             AudioClip tension;
             if (_clips.TryGetValue("tensionloop", out tension))
                 _tensionSource.clip = tension;
+
+            // Grondement grave de la poursuite (volume = menace au carré).
+            _rumbleSource = gameObject.AddComponent<AudioSource>();
+            _rumbleSource.playOnAwake = false;
+            _rumbleSource.loop = true;
+            _rumbleSource.spatialBlend = 0f;
+            _rumbleSource.volume = 0f;
+            _rumbleSource.priority = 40;
+            AudioClip rumble;
+            if (_clips.TryGetValue("chaserrumble", out rumble))
+                _rumbleSource.clip = rumble;
 
             _sfxSources = new AudioSource[SfxPoolSize];
             for (int i = 0; i < SfxPoolSize; i++)
@@ -216,6 +233,9 @@ namespace PereNoelDash
             if (!_musicSource.isPlaying) _musicSource.Play();
             if (_tensionSource.clip != null && !_tensionSource.isPlaying)
                 _tensionSource.Play();
+            if (_rumbleSource != null && _rumbleSource.clip != null
+                && !_rumbleSource.isPlaying)
+                _rumbleSource.Play();
             return true;
         }
 
@@ -232,6 +252,8 @@ namespace PereNoelDash
             {
                 if (_musicSource.isPlaying) _musicSource.Pause();
                 if (_tensionSource.isPlaying) _tensionSource.Pause();
+                if (_rumbleSource != null && _rumbleSource.isPlaying)
+                    _rumbleSource.Pause();
             }
             else if (_musicWanted)
             {
@@ -241,6 +263,12 @@ namespace PereNoelDash
                     _musicSource.Play();
                 if (!_tensionSource.isPlaying && _tensionSource.clip != null)
                     _tensionSource.Play();
+                if (_rumbleSource != null)
+                {
+                    _rumbleSource.UnPause();
+                    if (!_rumbleSource.isPlaying && _rumbleSource.clip != null)
+                        _rumbleSource.Play();
+                }
             }
         }
 
@@ -307,13 +335,30 @@ namespace PereNoelDash
             if (_tensionSource != null)
             {
                 _tensionSource.volume = _musicVolume * _musicFade01 * duck
-                    * Mathf.Pow(_intensity, 1.6f) * 0.50f;
-                _tensionSource.pitch = 1f + 0.03f * _intensity;
+                    * Mathf.Pow(_intensity, 1.6f) * 0.55f;
+                _tensionSource.pitch = 1f + 0.045f * _intensity;
+            }
+            if (_rumbleSource != null)
+            {
+                float threat = _chaseThreat;
+                _rumbleSource.volume = _sfxVolume * _musicFade01
+                    * threat * threat * 0.42f;
+                _rumbleSource.pitch = 0.85f + threat * 0.45f;
+            }
+            // Battement de coeur quand Givre est en zone de danger :
+            // de plus en plus rapide et fort à mesure qu'il approche.
+            if (_chaseThreat > 0.62f && _musicWanted && !_musicPaused
+                && Time.unscaledTime >= _nextHeartbeat)
+            {
+                float t = Mathf.InverseLerp(0.62f, 1f, _chaseThreat);
+                _nextHeartbeat = Time.unscaledTime + Mathf.Lerp(0.95f, 0.52f, t);
+                PlaySfx("heartbeat", 0.95f + t * 0.25f, 0.30f + t * 0.55f);
             }
             if (!_musicWanted && _musicFade01 <= 0.001f && _musicSource.isPlaying)
             {
                 _musicSource.Stop();
                 if (_tensionSource != null) _tensionSource.Stop();
+                if (_rumbleSource != null) _rumbleSource.Stop();
             }
         }
 
@@ -403,13 +448,82 @@ namespace PereNoelDash
         public bool PlayCapture() { DuckMusic(0.4f, 1.6f); return PlaySfx("capture", 1f, 1f); }
         public bool PlayChaserAlert() { return PlaySfx("chaseralert", 1f, 0.95f); }
 
-        /// <summary>Grognement du poursuivant : plus grave/fort quand il approche.</summary>
+        /// <summary>Grognement du poursuivant : plus grave/fort quand il approche.
+        /// Deux variantes alternées pour éviter la répétition mécanique.</summary>
         public bool PlayChaserGrowl(float threat01)
         {
             if (Time.unscaledTime - _lastGrowlTime < 0.55f) return false;
             _lastGrowlTime = Time.unscaledTime;
             float t = Mathf.Clamp01(threat01);
-            return PlaySfx("chasergrowl", 0.86f + t * 0.38f, 0.30f + t * 0.70f);
+            _growlVariant++;
+            string clip = (_growlVariant & 1) == 0 ? "chasergrowl" : "chasergrowl2";
+            return PlaySfx(clip, 0.84f + t * 0.40f
+                + UnityEngine.Random.Range(-0.03f, 0.03f), 0.30f + t * 0.70f);
+        }
+
+        /// <summary>Rugissement de rage (erreur du joueur, intro, capture).</summary>
+        public bool PlayChaserRoar(float intensity01 = 1f)
+        {
+            if (Time.unscaledTime - _lastRoarTime < 0.8f) return false;
+            _lastRoarTime = Time.unscaledTime;
+            float t = Mathf.Clamp01(intensity01);
+            DuckMusic(0.30f + t * 0.25f, 0.9f);
+            return PlaySfx("chaserroar", 0.88f + t * 0.30f, 0.55f + t * 0.45f);
+        }
+
+        /// <summary>Bond en avant de Givre après une erreur (whoosh + grognement).</summary>
+        public bool PlayChaserLunge(float intensity01 = 1f)
+        {
+            float t = Mathf.Clamp01(intensity01);
+            PlaySfx("clawswipe", 0.9f + t * 0.25f, 0.45f + t * 0.4f);
+            return PlaySfx("chaserlunge", 0.9f + t * 0.25f, 0.55f + t * 0.45f);
+        }
+
+        /// <summary>Souffle rauque de Givre, audible quand il est proche.</summary>
+        public bool PlayChaserBreath(float threat01)
+        {
+            if (Time.unscaledTime - _lastBreathTime < 1.1f) return false;
+            _lastBreathTime = Time.unscaledTime;
+            float t = Mathf.Clamp01(threat01);
+            return PlaySfx("chaserbreath", 0.92f + t * 0.20f, 0.18f + t * 0.55f);
+        }
+
+        /// <summary>Impact de capture : boom grave + glace + cadeaux qui tintent.</summary>
+        public bool PlayCaptureImpact()
+        {
+            DuckMusic(0.55f, 1.8f);
+            return PlaySfx("captureimpact", 1f, 1f);
+        }
+
+        /// <summary>Givre frustré quand le joueur s'échappe hors de portée.</summary>
+        public bool PlayChaserEscaped()
+        {
+            return PlaySfx("chaserescaped", 1f, 0.8f);
+        }
+
+        public bool PlayClawSwipe(float intensity01 = 1f)
+        {
+            float t = Mathf.Clamp01(intensity01);
+            return PlaySfx("clawswipe", 0.95f + t * 0.3f, 0.4f + t * 0.5f);
+        }
+
+        /// <summary>Cadeaux qui se renversent du sac (capture, célébration).</summary>
+        public bool PlayGiftSpill()
+        {
+            return PlaySfx("giftspill", UnityEngine.Random.Range(0.95f, 1.08f), 0.8f);
+        }
+
+        /// <summary>Montée de tension quand il entre en zone de danger.</summary>
+        public bool PlayDangerRiser()
+        {
+            return PlaySfx("dangerriser", 1f, 0.75f);
+        }
+
+        /// <summary>Battement manuel (le danger en joue aussi tout seul).</summary>
+        public bool PlayHeartbeat(float threat01)
+        {
+            float t = Mathf.Clamp01(threat01);
+            return PlaySfx("heartbeat", 0.95f + t * 0.25f, 0.35f + t * 0.55f);
         }
 
         /// <summary>Pas lourd du poursuivant, synchronisé à sa foulée.</summary>
@@ -491,6 +605,16 @@ namespace PereNoelDash
             RegisterSynth("coin", MakeCoin());
             RegisterSynth("stumble", MakeStumble());
             RegisterSynth("chasergrowl", MakeGrowl(0.85f, 62f, 44f, 0.85f));
+            RegisterSynth("chasergrowl2", MakeGrowl(0.70f, 74f, 50f, 0.80f));
+            RegisterSynth("chaserroar", MakeRoar());
+            RegisterSynth("chaserlunge", MakeLunge());
+            RegisterSynth("chaserbreath", MakeBreath());
+            RegisterSynth("captureimpact", MakeCaptureImpact());
+            RegisterSynth("chaserescaped", MakeEscaped());
+            RegisterSynth("clawswipe", MakeClawSwipe());
+            RegisterSynth("giftspill", MakeGiftSpill());
+            RegisterSynth("dangerriser", MakeDangerRiser());
+            RegisterSynth("heartbeat", MakeHeartbeat());
             RegisterSynth("chaserstep", MakeHeavyStep());
             RegisterSynth("chaseralert", MakeChaserAlert());
             RegisterSynth("capture", MakeCapture());
@@ -528,6 +652,9 @@ namespace PereNoelDash
             AudioClip tension = MakeTensionLoop();
             _clips["tensionloop"] = tension;
             _clipSource["tensionloop"] = "synthèse procédurale (boucle)";
+            AudioClip rumble = MakeRumbleLoop();
+            _clips["chaserrumble"] = rumble;
+            _clipSource["chaserrumble"] = "synthèse procédurale (boucle)";
         }
 
         private class Synth
@@ -879,6 +1006,105 @@ namespace PereNoelDash
             Synth s = new Synth(dur + 0.1f);
             s.Bell(0f, freq, dur, 0.55f);
             return s.ToClip("synth_tone");
+        }
+
+        /// <summary>Rugissement : montée puis chute, sub-basse, souffle, claquements de mâchoire.</summary>
+        private static AudioClip MakeRoar()
+        {
+            Synth s = new Synth(1.45f);
+            s.Growl(0f, 0.55f, 58f, 96f, 0.85f);        // montée de rage
+            s.Growl(0.42f, 0.95f, 98f, 40f, 1.0f);      // rugissement plein
+            s.Tone(0.42f, 0.85f, 49f, 33f, 0.85f, 0, 0.02f); // sub
+            s.Noise(0.40f, 0.80f, 0.42f, 0.10f, 0.30f, 0.03f, true); // souffle
+            for (int i = 0; i < 4; i++)                  // mâchoire qui claque
+                s.Noise(0.95f + i * 0.11f, 0.045f, 0.55f, 0.55f, 0.20f, 0.002f);
+            return s.ToClip("synth_chaserroar");
+        }
+
+        private static AudioClip MakeLunge()
+        {
+            Synth s = new Synth(0.65f);
+            s.Noise(0f, 0.42f, 0.65f, 0.05f, 0.70f, 0.01f, true); // whoosh du bond
+            s.Growl(0.10f, 0.50f, 84f, 52f, 0.80f);
+            s.Tone(0.34f, 0.26f, 76f, 40f, 0.80f, 0, 0.004f);      // atterrissage
+            s.Noise(0.34f, 0.20f, 0.45f, 0.18f, 0.06f, 0.004f);    // neige
+            return s.ToClip("synth_chaserlunge");
+        }
+
+        private static AudioClip MakeBreath()
+        {
+            Synth s = new Synth(0.85f);
+            s.Noise(0f, 0.80f, 0.55f, 0.05f, 0.13f, 0.12f, true);
+            s.Growl(0.05f, 0.70f, 46f, 40f, 0.28f);
+            return s.ToClip("synth_chaserbreath");
+        }
+
+        private static AudioClip MakeCaptureImpact()
+        {
+            Synth s = new Synth(1.6f);
+            s.Tone(0f, 0.85f, 98f, 30f, 1.0f, 0, 0.003f);          // boom
+            s.Noise(0f, 0.45f, 0.70f, 0.40f, 0.06f, 0.003f);       // neige/glace
+            s.Growl(0.05f, 0.90f, 88f, 42f, 0.80f);
+            s.Bell(0.18f, 1568f, 0.45f, 0.42f);                    // cadeaux
+            s.Bell(0.30f, 2093f, 0.50f, 0.40f);
+            s.Bell(0.44f, 2637f, 0.55f, 0.36f);
+            s.Bell(0.62f, 3136f, 0.60f, 0.28f);
+            return s.ToClip("synth_captureimpact");
+        }
+
+        private static AudioClip MakeEscaped()
+        {
+            Synth s = new Synth(1.15f);
+            s.Growl(0f, 0.75f, 82f, 44f, 0.75f);                   // frustration
+            s.Tone(0.55f, 0.35f, 70f, 36f, 0.85f, 0, 0.004f);      // coup de pied neige
+            s.Noise(0.55f, 0.30f, 0.50f, 0.16f, 0.05f, 0.004f);
+            return s.ToClip("synth_chaserescaped");
+        }
+
+        private static AudioClip MakeClawSwipe()
+        {
+            Synth s = new Synth(0.34f);
+            s.Noise(0f, 0.30f, 0.70f, 0.85f, 0.12f, 0.008f, true);
+            s.Tone(0f, 0.24f, 2400f, 700f, 0.16f, 0, 0.01f);
+            return s.ToClip("synth_clawswipe");
+        }
+
+        private static AudioClip MakeGiftSpill()
+        {
+            Synth s = new Synth(0.95f);
+            float[] notes = { 2093f, 1568f, 2637f, 1318.5f, 1975.5f, 1568f };
+            for (int i = 0; i < notes.Length; i++)
+                s.Bell(i * 0.11f, notes[i], 0.55f, 0.40f);
+            s.Noise(0f, 0.30f, 0.30f, 0.35f, 0.10f, 0.01f, true);
+            return s.ToClip("synth_giftspill");
+        }
+
+        private static AudioClip MakeDangerRiser()
+        {
+            Synth s = new Synth(0.85f);
+            s.Tone(0f, 0.80f, 110f, 220f, 0.42f, 2, 0.06f);
+            s.Tone(0f, 0.80f, 165f, 330f, 0.26f, 2, 0.06f);
+            s.Growl(0.15f, 0.65f, 60f, 78f, 0.45f);
+            return s.ToClip("synth_dangerriser");
+        }
+
+        private static AudioClip MakeHeartbeat()
+        {
+            Synth s = new Synth(0.55f);
+            s.Tone(0f, 0.20f, 64f, 42f, 0.95f, 0, 0.004f);         // lub
+            s.Tone(0.20f, 0.16f, 58f, 40f, 0.70f, 0, 0.004f);      // dub
+            return s.ToClip("synth_heartbeat");
+        }
+
+        /// <summary>Grondement de poursuite en boucle (bruit brun + pulsation grave).</summary>
+        private static AudioClip MakeRumbleLoop()
+        {
+            Synth s = new Synth(2.4f);
+            s.Noise(0f, 2.4f, 0.85f, 0.035f, 0.035f, 0.25f, true);
+            for (int i = 0; i < 6; i++)
+                s.Tone(i * 0.4f, 0.38f, 41f, 38f, 0.50f, 0, 0.05f);
+            s.Growl(0f, 2.4f, 36f, 36f, 0.30f);
+            return s.ToClip("synth_chaserrumble", 0.80f);
         }
 
         /// <summary>
