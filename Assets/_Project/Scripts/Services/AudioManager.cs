@@ -88,12 +88,16 @@ namespace PereNoelDash
             new Dictionary<string, AudioClip>();
         private readonly Dictionary<string, string> _clipSource =
             new Dictionary<string, string>();
-        private AudioSource _musicSource, _tensionSource, _rumbleSource;
+        private AudioSource _musicSource, _musicSourceB, _tensionSource, _rumbleSource;
         private AudioSource[] _sfxSources, _spatialSources;
         private int _nextSfxIndex, _nextSpatialIndex;
         private float _musicVolume = 0.8f, _sfxVolume = 1f;
         private bool _musicPaused, _musicWanted;
         private float _musicFade01;
+        private float _musicFadeB;
+        private bool _activeMusicB;
+        private float _crossfadeSeconds = 1.2f;
+        private string _currentMusicId = "";
         private float _intensity, _manualIntensity = -1f;
         private float _chaseThreat, _chaseThreatStamp = -99f;
         private float _duck01, _duckUntil;
@@ -103,7 +107,15 @@ namespace PereNoelDash
 
         public float MusicVolume { get { return _musicVolume; } }
         public float SfxVolume { get { return _sfxVolume; } }
-        public bool IsMusicPlaying { get { return _musicSource != null && _musicSource.isPlaying; } }
+        public bool IsMusicPlaying
+        {
+            get
+            {
+                return (_musicSource != null && _musicSource.isPlaying) ||
+                       (_musicSourceB != null && _musicSourceB.isPlaying);
+            }
+        }
+        public string CurrentMusicId { get { return _currentMusicId; } }
         /// <summary>Intensité musicale courante 0..1 (vitesse + poursuite).</summary>
         public float MusicIntensity { get { return _intensity; } }
         public float ChaseThreat { get { return _chaseThreat; } }
@@ -150,6 +162,13 @@ namespace PereNoelDash
             _musicSource.spatialBlend = 0f;
             _musicSource.volume = 0f;
             _musicSource.priority = 32;
+
+            _musicSourceB = gameObject.AddComponent<AudioSource>();
+            _musicSourceB.playOnAwake = false;
+            _musicSourceB.loop = true;
+            _musicSourceB.spatialBlend = 0f;
+            _musicSourceB.volume = 0f;
+            _musicSourceB.priority = 32;
 
             _tensionSource = gameObject.AddComponent<AudioSource>();
             _tensionSource.playOnAwake = false;
@@ -221,16 +240,37 @@ namespace PereNoelDash
 
         public bool PlayMusic()
         {
+            // Radio FROST RUN : la station choisie remplace la boucle unique.
+            if (RadioManager.Instance != null)
+                return RadioManager.Instance.PlaySelected();
             AudioClip clip;
             if (!_clips.TryGetValue("music", out clip))
             {
                 Debug.LogWarning("[AudioManager] PlayMusic : clip \"music\" introuvable.");
                 return false;
             }
-            if (_musicSource.clip != clip) _musicSource.clip = clip;
+            return PlayMusicClip(clip, "legacy-music", 1.2f);
+        }
+
+        /// <summary>Joue un clip musical avec fondu croisé réel entre deux
+        /// sources (changement de station radio sans coupure).</summary>
+        public bool PlayMusicClip(AudioClip clip, string musicId, float fadeSeconds = 1.6f)
+        {
+            if (clip == null) return false;
             _musicWanted = true;
             _musicPaused = false;
-            if (!_musicSource.isPlaying) _musicSource.Play();
+            _crossfadeSeconds = Mathf.Clamp(fadeSeconds, 0.25f, 4f);
+            AudioSource active = _activeMusicB ? _musicSourceB : _musicSource;
+            if (active.clip != clip || _currentMusicId != musicId)
+            {
+                AudioSource next = _activeMusicB ? _musicSource : _musicSourceB;
+                next.clip = clip;
+                next.pitch = active.pitch;
+                if (!next.isPlaying) next.Play();
+                _activeMusicB = !_activeMusicB;
+                _currentMusicId = musicId ?? "";
+            }
+            else if (!active.isPlaying) active.Play();
             if (_tensionSource.clip != null && !_tensionSource.isPlaying)
                 _tensionSource.Play();
             if (_rumbleSource != null && _rumbleSource.clip != null
@@ -251,16 +291,17 @@ namespace PereNoelDash
             if (paused)
             {
                 if (_musicSource.isPlaying) _musicSource.Pause();
+                if (_musicSourceB != null && _musicSourceB.isPlaying) _musicSourceB.Pause();
                 if (_tensionSource.isPlaying) _tensionSource.Pause();
                 if (_rumbleSource != null && _rumbleSource.isPlaying)
                     _rumbleSource.Pause();
             }
             else if (_musicWanted)
             {
-                _musicSource.UnPause();
+                AudioSource active = _activeMusicB ? _musicSourceB : _musicSource;
+                active.UnPause();
+                if (!active.isPlaying && active.clip != null) active.Play();
                 _tensionSource.UnPause();
-                if (!_musicSource.isPlaying && _musicSource.clip != null)
-                    _musicSource.Play();
                 if (!_tensionSource.isPlaying && _tensionSource.clip != null)
                     _tensionSource.Play();
                 if (_rumbleSource != null)
@@ -324,24 +365,32 @@ namespace PereNoelDash
             _intensity = Mathf.Lerp(_intensity, targetIntensity,
                 1f - Mathf.Exp(-1.8f * dt));
 
-            float fadeTarget = _musicWanted && !_musicPaused ? 1f : 0f;
-            float fadeRate = fadeTarget > _musicFade01 ? dt / 1.2f : dt / 0.8f;
-            _musicFade01 = Mathf.MoveTowards(_musicFade01, fadeTarget, fadeRate);
             if (_musicSource == null) return;
+            float fadeTargetA = _musicWanted && !_musicPaused && !_activeMusicB ? 1f : 0f;
+            float fadeTargetB = _musicWanted && !_musicPaused && _activeMusicB ? 1f : 0f;
+            float fadeRate = dt / Mathf.Max(0.25f, _crossfadeSeconds);
+            _musicFade01 = Mathf.MoveTowards(_musicFade01, fadeTargetA, fadeRate);
+            _musicFadeB = Mathf.MoveTowards(_musicFadeB, fadeTargetB, fadeRate);
             float duck = 1f - _duck01 * 0.75f;
-            _musicSource.volume = _musicVolume * _musicFade01 * duck
-                                  * (0.84f + 0.16f * _intensity);
+            float musicGain = _musicVolume * duck * (0.84f + 0.16f * _intensity);
+            _musicSource.volume = musicGain * _musicFade01;
             _musicSource.pitch = 1f + 0.035f * _intensity;
+            if (_musicSourceB != null)
+            {
+                _musicSourceB.volume = musicGain * _musicFadeB;
+                _musicSourceB.pitch = _musicSource.pitch;
+            }
+            float _musicFade01ForLayers = Mathf.Max(_musicFade01, _musicFadeB);
             if (_tensionSource != null)
             {
-                _tensionSource.volume = _musicVolume * _musicFade01 * duck
+                _tensionSource.volume = _musicVolume * _musicFade01ForLayers * duck
                     * Mathf.Pow(_intensity, 1.6f) * 0.55f;
                 _tensionSource.pitch = 1f + 0.045f * _intensity;
             }
             if (_rumbleSource != null)
             {
                 float threat = _chaseThreat;
-                _rumbleSource.volume = _sfxVolume * _musicFade01
+                _rumbleSource.volume = _sfxVolume * _musicFade01ForLayers
                     * threat * threat * 0.42f;
                 _rumbleSource.pitch = 0.85f + threat * 0.45f;
             }
@@ -354,9 +403,12 @@ namespace PereNoelDash
                 _nextHeartbeat = Time.unscaledTime + Mathf.Lerp(0.95f, 0.52f, t);
                 PlaySfx("heartbeat", 0.95f + t * 0.25f, 0.30f + t * 0.55f);
             }
-            if (!_musicWanted && _musicFade01 <= 0.001f && _musicSource.isPlaying)
+            if (!_musicWanted && _musicFade01 <= 0.001f && _musicFadeB <= 0.001f &&
+                (_musicSource.isPlaying ||
+                 (_musicSourceB != null && _musicSourceB.isPlaying)))
             {
                 _musicSource.Stop();
+                if (_musicSourceB != null) _musicSourceB.Stop();
                 if (_tensionSource != null) _tensionSource.Stop();
                 if (_rumbleSource != null) _rumbleSource.Stop();
             }
@@ -631,6 +683,9 @@ namespace PereNoelDash
             RegisterSynth("error", MakeError());
             RegisterSynth("purchase", MakePurchase());
             RegisterSynth("uiback", MakeUiBack());
+            RegisterSynth("hoverboard", MakeHoverboard());
+            RegisterSynth("jetpack", MakeJetpack());
+            RegisterSynth("radiostatic", MakeRadioStatic());
             // Filets de sécurité si un fichier .wav venait à manquer.
             RegisterSynth("jump", MakeSweep(420f, 880f, 0.32f, 0.5f));
             RegisterSynth("slide", MakeNoiseSwell(0.5f, 0.10f, 0.5f));
@@ -952,6 +1007,37 @@ namespace PereNoelDash
             return s.ToClip("synth_uiback");
         }
 
+        private static AudioClip MakeHoverboard()
+        {
+            Synth s = new Synth(0.95f);
+            s.Tone(0f, 0.85f, 196f, 587f, 0.42f, 2, 0.03f);
+            s.Tone(0.08f, 0.75f, 392f, 1175f, 0.24f, 0, 0.03f);
+            s.Noise(0f, 0.80f, 0.28f, 0.08f, 0.55f, 0.05f, true);
+            s.Bell(0.42f, 1568f, 0.42f, 0.34f);
+            s.Bell(0.58f, 2093f, 0.38f, 0.30f);
+            return s.ToClip("synth_hoverboard");
+        }
+
+        private static AudioClip MakeJetpack()
+        {
+            Synth s = new Synth(1.15f);
+            s.Noise(0f, 1.05f, 0.62f, 0.05f, 0.42f, 0.08f, true);
+            s.Tone(0f, 0.95f, 147f, 880f, 0.40f, 2, 0.04f);
+            s.Tone(0.12f, 0.80f, 294f, 1320f, 0.20f, 0, 0.04f);
+            s.Bell(0.55f, 1318.5f, 0.45f, 0.32f);
+            s.Bell(0.72f, 1760f, 0.42f, 0.30f);
+            return s.ToClip("synth_jetpack");
+        }
+
+        private static AudioClip MakeRadioStatic()
+        {
+            Synth s = new Synth(0.42f);
+            s.Noise(0f, 0.38f, 0.55f, 0.85f, 0.35f, 0.01f, true);
+            s.Tone(0.16f, 0.12f, 880f, 880f, 0.20f, 0, 0.005f);
+            s.Tone(0.29f, 0.10f, 1175f, 1175f, 0.18f, 0, 0.005f);
+            return s.ToClip("synth_radiostatic");
+        }
+
         private static AudioClip MakeSweep(float f0, float f1, float dur, float amp)
         {
             Synth s = new Synth(dur + 0.08f);
@@ -1105,6 +1191,80 @@ namespace PereNoelDash
                 s.Tone(i * 0.4f, 0.38f, 41f, 38f, 0.50f, 0, 0.05f);
             s.Growl(0f, 2.4f, 36f, 36f, 0.30f);
             return s.ToClip("synth_chaserrumble", 0.80f);
+        }
+
+        /// <summary>
+        /// Boucle musicale originale synthétisée pour une station radio.
+        /// Aucun échantillon tiers : accords, basse, batterie et mélodie
+        /// sont générés par code à partir des paramètres de la station.
+        /// </summary>
+        public AudioClip CreateStationClip(string stationId, float bpm,
+            float rootFrequency, int wave, int seed, bool minor)
+        {
+            string key = "radio_" + stationId;
+            AudioClip cached;
+            if (_clips.TryGetValue(key, out cached)) return cached;
+            AudioClip clip = MakeStationLoop(stationId, bpm, rootFrequency,
+                wave, seed, minor);
+            _clips[key] = clip;
+            _clipSource[key] = "synthèse originale radio";
+            return clip;
+        }
+
+        private static AudioClip MakeStationLoop(string stationId, float bpm,
+            float root, int wave, int seed, bool minor)
+        {
+            float beat = 60f / Mathf.Clamp(bpm, 70f, 170f);
+            float loop = beat * 16f; // 4 mesures
+            Synth s = new Synth(loop);
+            int[] progression = minor
+                ? new[] { 0, 8, 3, 10 }   // i - VI - III - VII
+                : new[] { 0, 7, 9, 5 };   // I - V - vi - IV
+            int[] pentatonic = minor
+                ? new[] { 0, 3, 5, 7, 10, 12, 15, 17 }
+                : new[] { 0, 2, 4, 7, 9, 12, 14, 16 };
+            uint rng = (uint)(seed * 2654435761u + 97u);
+            for (int bar = 0; bar < 4; bar++)
+            {
+                int chord = progression[bar];
+                float barStart = bar * beat * 4f;
+                // Nappe d'accord douce.
+                int[] tones = minor ? new[] { 0, 3, 7 } : new[] { 0, 4, 7 };
+                for (int i = 0; i < tones.Length; i++)
+                {
+                    float f = root * Mathf.Pow(2f, (chord + tones[i]) / 12f);
+                    s.Tone(barStart, beat * 4.1f, f, f, 0.10f, 1, beat * 0.7f);
+                    s.Tone(barStart, beat * 4.1f, f * 2f, f * 2f, 0.035f, 0, beat);
+                }
+                for (int step = 0; step < 8; step++)
+                {
+                    float t = barStart + step * beat * 0.5f;
+                    // Basse syncopée.
+                    if (step % 2 == 0 || step == 7)
+                    {
+                        float bass = root * 0.5f * Mathf.Pow(2f, chord / 12f);
+                        s.Tone(t, beat * 0.46f, bass, bass * 0.995f, 0.34f, 2, 0.008f);
+                    }
+                    // Batterie synthétisée.
+                    if (step % 2 == 0)
+                        s.Tone(t, beat * 0.34f, 118f, 44f, 0.42f, 0, 0.003f);
+                    if (step == 2 || step == 6)
+                        s.Noise(t, beat * 0.28f, 0.30f, 0.55f, 0.18f, 0.002f);
+                    if (step % 2 == 1)
+                        s.Noise(t, beat * 0.12f, 0.13f, 0.90f, 0.55f, 0.001f);
+                    // Mélodie originale déterministe, respirations incluses.
+                    rng = rng * 1664525u + 1013904223u;
+                    int pick = (int)((rng >> 16) % 10u);
+                    if (pick < 8)
+                    {
+                        int note = pentatonic[pick] + chord;
+                        float f = root * 2f * Mathf.Pow(2f, note / 12f);
+                        if (wave == 0) s.Bell(t, f, beat * 0.85f, 0.20f);
+                        else s.Tone(t, beat * 0.48f, f, f * 0.998f, 0.20f, wave, 0.012f);
+                    }
+                }
+            }
+            return s.ToClip("radio_" + stationId, 0.72f);
         }
 
         /// <summary>
