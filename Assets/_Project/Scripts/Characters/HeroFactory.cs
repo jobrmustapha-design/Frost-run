@@ -8,7 +8,9 @@ namespace PereNoelDash
     /// Zia, Kai, Amira : silhouettes distinctes mais plus simples,
     /// points d'extension documentés « à développer » (voir DecorateZia/Kai/Amira).
     /// Hauteur corps ≈ 1,65 unité, origine au sol, face +Z (caméra derrière, -Z).
-    /// Hiérarchie : Hips > Torso, Head, ArmL/R > ForearmL/R, LegL/R > ShinL/R, Scarf/Accessory.
+    /// Hiérarchie : Hips > Torso, Head (> Beard, Hat > Pompon), ArmL/R > ForearmL/R,
+    /// LegL/R > ShinL/R, Scarf, Hotte/Accessory. Pièces maîtresses en meshes
+    /// custom lissés (lathe/blob/tube/ruban/boîte arrondie), jamais en cubes bruts.
     /// Skins (skinIndex 0..2, bouclé) :
     ///  Niko  : 0 rouge/bleu/or · 1 bleu nuit/cyan/argent · 2 vert sapin/rouge/or
     ///  Zia   : 0 violet/cyan/rose · 1 rose/cyan/violet · 2 cyan/violet/or
@@ -84,75 +86,142 @@ namespace PereNoelDash
             };
         }
 
-        // ---------- corps commun cartoon ----------
+        // ---------- corps commun cartoon premium ----------
+        // Proportions : grosse tête (~0,58), ventre rond en lathe, membres
+        // courts et épais. Aucune pièce maîtresse en primitive brute :
+        // lathe (torse), blob (crâne/épaules), tube (sourcils/sourire),
+        // capsule orientée (membres), boîte arrondie (chaussures).
         private static Rig BuildBody(Transform root, HeroId hero, Palette pal)
         {
-            Material skin = PrimitiveBuilder.Mat(pal.Skin);
-            Material primary = PrimitiveBuilder.Mat(pal.Primary);
-            Material pants = PrimitiveBuilder.Mat(pal.Pants);
-            Material shoes = PrimitiveBuilder.Mat(pal.Shoes);
-            Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
-            Material dark = PrimitiveBuilder.MatHex(0x1B2340);
+            Material skin = MaterialLibrary.GetSkin(pal.Skin);
+            Material primary = MaterialLibrary.GetFabric(pal.Primary);
+            Material pants = MaterialLibrary.GetFabric(pal.Pants);
+            Material shoes = MaterialLibrary.GetLeather(pal.Shoes);
+            Material white = MaterialLibrary.GetGlossy(DesignSystem.SoftWhite);
+            Material dark = MaterialLibrary.GetGlossy(PrimitiveBuilder.Hex(0x1B2340));
 
             Rig rig = new Rig();
             rig.Root = root;
             rig.Hips = PrimitiveBuilder.Group(root, "Hips", new Vector3(0f, 0.78f, 0f));
 
-            // Bassin + torse ventru cartoon.
-            PrimitiveBuilder.Sphere(rig.Hips, "Pelvis", new Vector3(0f, 0.02f, 0f),
-                new Vector3(0.52f, 0.36f, 0.44f), pants);
-            PrimitiveBuilder.Sphere(rig.Hips, "Torso", new Vector3(0f, 0.27f, 0f),
-                new Vector3(0.62f, 0.70f, 0.48f), primary);
-            PrimitiveBuilder.Cylinder(rig.Hips, "Neck", new Vector3(0f, 0.54f, 0f), 0.11f, 0.18f, skin);
+            // Bassin rond + torse ventru en lathe (profil bas -> haut,
+            // ventre maximal sous la ceinture, épaules resserrées).
+            PrimitiveBuilder.Blob(rig.Hips, "Pelvis", new Vector3(0f, -0.06f, 0f),
+                new Vector3(0.54f, 0.40f, 0.44f), pants, Vector3.zero, 0.25f, 0.10f);
+            Vector2[] torsoProfile =
+            {
+                new Vector2(0.00f, -0.34f), new Vector2(0.20f, -0.33f),
+                new Vector2(0.30f, -0.25f), new Vector2(0.345f, -0.08f),
+                new Vector2(0.335f, 0.10f), new Vector2(0.295f, 0.28f),
+                new Vector2(0.240f, 0.43f), new Vector2(0.165f, 0.53f),
+                new Vector2(0.00f, 0.58f)
+            };
+            PrimitiveBuilder.Lathe(rig.Hips, "Torso", Vector3.zero, torsoProfile, primary,
+                Vector3.zero, 28, true, new Vector3(1f, 1f, 0.78f));
+            PrimitiveBuilder.CapsuleBetween(rig.Hips, "Neck",
+                new Vector3(0f, 0.46f, 0f), new Vector3(0f, 0.62f, 0f), 0.20f, skin);
 
-            // Tête (grosse, lisible).
+            // Tête : crâne blob (haut resserré), joues, oreilles à pavillon.
             rig.Head = PrimitiveBuilder.Group(rig.Hips, "Head", new Vector3(0f, 0.56f, 0f));
-            PrimitiveBuilder.Sphere(rig.Head, "Skull", new Vector3(0f, 0.05f, 0f), 0.54f, skin);
-            PrimitiveBuilder.Sphere(rig.Head, "EarL", new Vector3(-0.27f, 0.02f, 0f), 0.13f, skin);
-            PrimitiveBuilder.Sphere(rig.Head, "EarR", new Vector3(0.27f, 0.02f, 0f), 0.13f, skin);
-            // Yeux expressifs + reflets.
+            PrimitiveBuilder.Blob(rig.Head, "Skull", new Vector3(0f, 0.06f, 0f),
+                new Vector3(0.58f, 0.57f, 0.54f), skin, Vector3.zero, 0.18f, 0.05f);
+            PrimitiveBuilder.Blob(rig.Head, "Jaw", new Vector3(0f, -0.13f, 0.07f),
+                new Vector3(0.42f, 0.30f, 0.36f), skin, Vector3.zero, 0.10f, 0.30f);
             for (int side = -1; side <= 1; side += 2)
             {
-                float x = side * 0.105f;
-                PrimitiveBuilder.Sphere(rig.Head, "EyeWhite", new Vector3(x, 0.10f, 0.235f),
-                    new Vector3(0.115f, 0.14f, 0.07f), white, Vector3.zero, false);
-                PrimitiveBuilder.Sphere(rig.Head, "Pupil", new Vector3(x, 0.10f, 0.27f),
-                    new Vector3(0.055f, 0.075f, 0.04f), dark, Vector3.zero, false);
-                PrimitiveBuilder.Sphere(rig.Head, "Glint", new Vector3(x + 0.018f, 0.135f, 0.29f),
-                    0.022f, MaterialLibrary.Get(Color.white, 0.6f), Vector3.zero, false);
-                PrimitiveBuilder.Box(rig.Head, "Brow", new Vector3(x, 0.205f, 0.245f),
-                    new Vector3(0.11f, 0.028f, 0.03f), PrimitiveBuilder.Mat(pal.Hair),
-                    new Vector3(0f, 0f, side * -8f), false);
-                PrimitiveBuilder.Sphere(rig.Head, "Cheek", new Vector3(side * 0.17f, -0.045f, 0.21f),
-                    new Vector3(0.11f, 0.07f, 0.05f), PrimitiveBuilder.MatHex(0xFF9E9E), Vector3.zero, false);
+                PrimitiveBuilder.Blob(rig.Head, side < 0 ? "EarL" : "EarR",
+                    new Vector3(side * 0.285f, 0.03f, 0f),
+                    new Vector3(0.11f, 0.17f, 0.15f), skin);
+                PrimitiveBuilder.Blob(rig.Head, "EarInner",
+                    new Vector3(side * 0.325f, 0.03f, 0.01f),
+                    new Vector3(0.05f, 0.10f, 0.09f),
+                    MaterialLibrary.GetSkin(PrimitiveBuilder.Hex(0xF2A49B)),
+                    Vector3.zero, 0f, 0f, false);
             }
-            PrimitiveBuilder.Sphere(rig.Head, "Nose", new Vector3(0f, 0.0f, 0.275f),
-                hero == HeroId.Niko ? 0.11f : 0.075f,
-                hero == HeroId.Niko ? PrimitiveBuilder.MatHex(0xF28B82) : skin, Vector3.zero, false);
-            PrimitiveBuilder.Sphere(rig.Head, "Mouth", new Vector3(0f, -0.115f, 0.245f),
-                new Vector3(0.13f, 0.055f, 0.04f), PrimitiveBuilder.MatHex(0x7C2D3E), Vector3.zero, false);
 
-            // Bras : pivot épaule, avant-bras, main.
-            rig.ArmL = BuildArm(rig.Hips, -1, primary, skin, pal, out rig.ForearmL);
-            rig.ArmR = BuildArm(rig.Hips, 1, primary, skin, pal, out rig.ForearmR);
-            // Jambes : pivot hanche, tibia, chaussure.
+            // Visage expressif : grands yeux brillants (clignement animé),
+            // sourcils en tube courbé, joues rosées, sourire en tube.
+            Material browMat = hero == HeroId.Niko
+                ? MaterialLibrary.GetFur(pal.Hair)
+                : MaterialLibrary.GetFabric(pal.Hair);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = side * 0.115f;
+                PrimitiveBuilder.Blob(rig.Head, "EyeWhite", new Vector3(x, 0.11f, 0.235f),
+                    new Vector3(0.13f, 0.165f, 0.08f), white, Vector3.zero, 0.05f, 0f, false);
+                PrimitiveBuilder.Blob(rig.Head, "Pupil", new Vector3(x, 0.105f, 0.272f),
+                    new Vector3(0.062f, 0.088f, 0.045f), dark, Vector3.zero, 0f, 0f, false);
+                PrimitiveBuilder.Sphere(rig.Head, "Glint", new Vector3(x + 0.020f, 0.145f, 0.298f),
+                    0.026f, MaterialLibrary.Get(Color.white, 0.7f), Vector3.zero, false);
+                PrimitiveBuilder.Sphere(rig.Head, "GlintSmall", new Vector3(x - 0.016f, 0.078f, 0.298f),
+                    0.014f, MaterialLibrary.Get(Color.white, 0.5f), Vector3.zero, false);
+                // Sourcil : arc relevé côté extérieur (expression joyeuse).
+                PrimitiveBuilder.Tube(rig.Head, side < 0 ? "BrowL" : "BrowR",
+                    new[]
+                    {
+                        new Vector3(x - side * 0.065f, 0.215f, 0.245f),
+                        new Vector3(x, 0.245f, 0.262f),
+                        new Vector3(x + side * 0.070f, 0.228f, 0.238f)
+                    },
+                    hero == HeroId.Niko ? 0.030f : 0.020f,
+                    hero == HeroId.Niko ? 0.022f : 0.015f, browMat, 8, false);
+                PrimitiveBuilder.Blob(rig.Head, "Cheek", new Vector3(side * 0.185f, -0.05f, 0.205f),
+                    new Vector3(0.13f, 0.085f, 0.06f),
+                    MaterialLibrary.GetSkin(PrimitiveBuilder.Hex(0xFF9E9E)),
+                    Vector3.zero, 0f, 0f, false);
+            }
+            PrimitiveBuilder.Blob(rig.Head, "Nose", new Vector3(0f, -0.005f, 0.28f),
+                hero == HeroId.Niko ? new Vector3(0.13f, 0.115f, 0.11f) : new Vector3(0.085f, 0.08f, 0.08f),
+                hero == HeroId.Niko
+                    ? MaterialLibrary.GetSkin(PrimitiveBuilder.Hex(0xF28B82)) : skin,
+                Vector3.zero, 0.1f, 0f, false);
+            // Sourire ouvert : tube en arc + langue, masqué par la barbe chez Niko.
+            PrimitiveBuilder.Tube(rig.Head, "Mouth",
+                new[]
+                {
+                    new Vector3(-0.075f, -0.105f, 0.245f),
+                    new Vector3(-0.035f, -0.145f, 0.262f),
+                    new Vector3(0.035f, -0.145f, 0.262f),
+                    new Vector3(0.075f, -0.105f, 0.245f)
+                },
+                0.016f, 0.016f,
+                MaterialLibrary.GetGlossy(PrimitiveBuilder.Hex(0x7C2D3E)), 8, false);
+
+            // Bras : pivot épaule, avant-bras, main. Jambes : hanche, tibia, botte.
+            rig.ArmL = BuildArm(rig.Hips, -1, primary, skin, pal, hero, out rig.ForearmL);
+            rig.ArmR = BuildArm(rig.Hips, 1, primary, skin, pal, hero, out rig.ForearmR);
             rig.LegL = BuildLeg(rig.Hips, -1, pants, shoes, pal, hero, out rig.ShinL);
             rig.LegR = BuildLeg(rig.Hips, 1, pants, shoes, pal, hero, out rig.ShinR);
             return rig;
         }
 
         private static Transform BuildArm(Transform hips, int side, Material sleeve, Material skin,
-            Palette pal, out Transform forearm)
+            Palette pal, HeroId hero, out Transform forearm)
         {
             string suffix = side < 0 ? "L" : "R";
-            Transform arm = PrimitiveBuilder.Group(hips, "Arm" + suffix, new Vector3(side * 0.35f, 0.42f, 0f));
-            PrimitiveBuilder.Sphere(arm, "Shoulder", Vector3.zero, 0.24f, sleeve);
-            PrimitiveBuilder.Capsule(arm, "UpperArm", new Vector3(0f, -0.17f, 0f), 0.20f, 0.40f, sleeve);
-            forearm = PrimitiveBuilder.Group(arm, "Forearm" + suffix, new Vector3(0f, -0.34f, 0f));
-            PrimitiveBuilder.Capsule(forearm, "ForearmMesh", new Vector3(0f, -0.14f, 0f), 0.17f, 0.34f, sleeve);
-            PrimitiveBuilder.Cylinder(forearm, "Cuff", new Vector3(0f, -0.27f, 0f), 0.105f, 0.09f,
-                PrimitiveBuilder.Mat(pal.Accent));
-            PrimitiveBuilder.Sphere(forearm, "Hand", new Vector3(0f, -0.36f, 0f), 0.17f, skin);
+            Transform arm = PrimitiveBuilder.Group(hips, "Arm" + suffix, new Vector3(side * 0.34f, 0.42f, 0f));
+            // Épaulette ronde + bras court et épais, légèrement écarté au repos
+            // par la rotation d'animation (Z), pas par la géométrie.
+            PrimitiveBuilder.Blob(arm, "Shoulder", new Vector3(side * 0.02f, 0.01f, 0f),
+                new Vector3(0.27f, 0.26f, 0.26f), sleeve, Vector3.zero, 0.15f, 0f);
+            PrimitiveBuilder.CapsuleBetween(arm, "UpperArm",
+                new Vector3(0f, -0.02f, 0f), new Vector3(0f, -0.30f, 0f), 0.215f, sleeve);
+            forearm = PrimitiveBuilder.Group(arm, "Forearm" + suffix, new Vector3(0f, -0.32f, 0f));
+            PrimitiveBuilder.CapsuleBetween(forearm, "ForearmMesh",
+                new Vector3(0f, 0.02f, 0f), new Vector3(0f, -0.24f, 0f), 0.185f, sleeve);
+            // Manchette évasée en lathe (fourrure chez Niko, accent sinon).
+            Vector2[] cuffProfile =
+            {
+                new Vector2(0.085f, -0.20f), new Vector2(0.105f, -0.25f),
+                new Vector2(0.125f, -0.31f), new Vector2(0.115f, -0.345f)
+            };
+            PrimitiveBuilder.Lathe(forearm, "Cuff", Vector3.zero, cuffProfile,
+                hero == HeroId.Niko
+                    ? MaterialLibrary.GetFur(DesignSystem.SoftWhite)
+                    : MaterialLibrary.GetFabric(pal.Accent),
+                Vector3.zero, 20);
+            PrimitiveBuilder.Blob(forearm, "Hand", new Vector3(0f, -0.385f, 0.01f),
+                new Vector3(0.175f, 0.19f, 0.175f), skin, Vector3.zero, 0.05f, 0.15f);
             return arm;
         }
 
@@ -160,139 +229,346 @@ namespace PereNoelDash
             Palette pal, HeroId hero, out Transform shin)
         {
             string suffix = side < 0 ? "L" : "R";
+            bool niko = hero == HeroId.Niko;
             Transform leg = PrimitiveBuilder.Group(hips, "Leg" + suffix, new Vector3(side * 0.16f, -0.04f, 0f));
-            PrimitiveBuilder.Capsule(leg, "Thigh", new Vector3(0f, -0.18f, 0f), 0.24f, 0.42f, pants);
+            PrimitiveBuilder.CapsuleBetween(leg, "Thigh",
+                new Vector3(0f, 0.02f, 0f), new Vector3(0f, -0.30f, 0f), 0.255f, pants);
             shin = PrimitiveBuilder.Group(leg, "Shin" + suffix, new Vector3(0f, -0.34f, 0f));
-            Material shinMat = hero == HeroId.Niko ? shoes : pants;
-            PrimitiveBuilder.Capsule(shin, "ShinMesh", new Vector3(0f, -0.16f, 0f), 0.20f, 0.38f, shinMat);
-            if (hero == HeroId.Niko)
-                PrimitiveBuilder.Cylinder(shin, "BootFur", new Vector3(0f, -0.05f, 0f), 0.13f, 0.09f,
-                    PrimitiveBuilder.Mat(DesignSystem.SoftWhite));
-            // Chaussure : semelle claire + bout relevé, lisible en course.
-            PrimitiveBuilder.Box(shin, "Sole", new Vector3(0f, -0.36f, 0.06f),
-                new Vector3(0.21f, 0.055f, 0.36f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite));
-            PrimitiveBuilder.Box(shin, "Shoe", new Vector3(0f, -0.31f, 0.05f),
-                new Vector3(0.20f, 0.12f, 0.33f), shoes);
-            PrimitiveBuilder.Sphere(shin, "Toe", new Vector3(0f, -0.315f, 0.21f),
-                new Vector3(0.20f, 0.13f, 0.14f), shoes);
-            PrimitiveBuilder.Box(shin, "ShoeStripe", new Vector3(0f, -0.265f, 0.10f),
-                new Vector3(0.21f, 0.035f, 0.10f), PrimitiveBuilder.Mat(pal.Accent), Vector3.zero, false);
+            if (niko)
+            {
+                // Tige de botte en lathe : cheville fine, haut évasé sous la fourrure.
+                Vector2[] bootProfile =
+                {
+                    new Vector2(0.00f, -0.34f), new Vector2(0.095f, -0.33f),
+                    new Vector2(0.105f, -0.20f), new Vector2(0.115f, -0.08f),
+                    new Vector2(0.135f, -0.015f), new Vector2(0.130f, 0.03f)
+                };
+                PrimitiveBuilder.Lathe(shin, "BootShaft", Vector3.zero, bootProfile, shoes,
+                    Vector3.zero, 20, true, new Vector3(1f, 1f, 1.08f));
+                // Revers fourrure festonné, lisible de dos.
+                PrimitiveBuilder.ScallopRing(shin, "BootFur", new Vector3(0f, 0.015f, 0f),
+                    0.125f, 0.105f, 9, MaterialLibrary.GetFur(DesignSystem.SoftWhite), 1.08f);
+            }
+            else
+            {
+                PrimitiveBuilder.CapsuleBetween(shin, "ShinMesh",
+                    new Vector3(0f, 0.02f, 0f), new Vector3(0f, -0.28f, 0f), 0.205f, pants);
+            }
+            // Chaussure/botte : semelle arrondie, dessus biseauté, bout relevé.
+            PrimitiveBuilder.RoundedBox(shin, "Sole", new Vector3(0f, -0.365f, 0.06f),
+                new Vector3(0.225f, 0.06f, 0.38f), 0.028f,
+                MaterialLibrary.GetGlossy(DesignSystem.SoftWhite));
+            PrimitiveBuilder.RoundedBox(shin, "Shoe", new Vector3(0f, -0.305f, 0.045f),
+                new Vector3(0.21f, 0.135f, 0.345f), 0.055f, shoes);
+            PrimitiveBuilder.Blob(shin, "Toe", new Vector3(0f, -0.30f, 0.205f),
+                new Vector3(0.205f, 0.145f, 0.16f), shoes, Vector3.zero, 0.25f, 0.05f);
+            if (!niko)
+                PrimitiveBuilder.RoundedBox(shin, "ShoeStripe", new Vector3(0f, -0.255f, 0.10f),
+                    new Vector3(0.215f, 0.04f, 0.11f), 0.018f,
+                    MaterialLibrary.GetFabric(pal.Accent), Vector3.zero, false);
+            else
+                PrimitiveBuilder.Torus(shin, "BootBuckle", new Vector3(side * 0.115f, -0.16f, 0.02f),
+                    0.045f, 0.014f, MaterialLibrary.GetGold(pal.Accent),
+                    new Vector3(0f, 90f, 0f), false);
             return leg;
         }
 
-        // ---------- NIKO : modèle prioritaire, très soigné ----------
+        // ---------- NIKO : modèle prioritaire, cartoon premium ----------
+        // Silhouette de dos (vue caméra) : bonnet courbé + pompon duveteux,
+        // hotte affaissée pleine de cadeaux, écharpe ruban qui flotte,
+        // jupe de manteau festonnée fourrure, bottes à revers.
+        // Nœuds animés par HeroAnimator : Beard, Hat > Pompon, Scarf, Hotte.
         private static void DecorateNiko(Rig rig, Palette pal)
         {
-            Material primary = PrimitiveBuilder.Mat(pal.Primary);
-            Material secondary = PrimitiveBuilder.Mat(pal.Secondary);
-            Material fur = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
-            Material gold = MaterialLibrary.GetMetallic(pal.Accent, 0.25f);
-            Material black = PrimitiveBuilder.MatHex(0x1F2937);
-            Material brown = PrimitiveBuilder.MatHex(0x7C4A2D);
+            Material primary = MaterialLibrary.GetFabric(pal.Primary);
+            Material secondary = MaterialLibrary.GetFabric(pal.Secondary);
+            Material fur = MaterialLibrary.GetFur(DesignSystem.SoftWhite);
+            Material furShade = MaterialLibrary.GetFur(PrimitiveBuilder.Hex(0xE4EBF6));
+            Material gold = MaterialLibrary.GetGold(pal.Accent);
+            Material leather = MaterialLibrary.GetLeather(PrimitiveBuilder.Hex(0x2A1D16));
+            Material brown = MaterialLibrary.GetLeather(PrimitiveBuilder.Hex(0x7C4A2D));
+            Material sackMat = MaterialLibrary.GetFabric(PrimitiveBuilder.Hex(0x9A3412));
 
-            // Manteau : jupe évasée, bordure fourrure devant, boutons or.
-            PrimitiveBuilder.Cone(rig.Hips, "CoatSkirt", new Vector3(0f, -0.04f, 0f), 0.42f, 0.52f, primary);
-            GameObject hem = PrimitiveBuilder.Torus(rig.Hips, "CoatHem", new Vector3(0f, -0.28f, 0f),
-                0.40f, 0.055f, fur, new Vector3(90f, 0f, 0f));
-            hem.transform.localScale = new Vector3(1f, 0.82f, 1f);
-            PrimitiveBuilder.Box(rig.Hips, "FurTrimFront", new Vector3(0f, 0.24f, 0.235f),
-                new Vector3(0.14f, 0.62f, 0.06f), fur, Vector3.zero, false);
+            // --- Manteau : jupe évasée lathe + ourlet festonné fourrure ---
+            Vector2[] skirtProfile =
+            {
+                new Vector2(0.30f, 0.06f), new Vector2(0.345f, -0.08f),
+                new Vector2(0.40f, -0.22f), new Vector2(0.435f, -0.32f),
+                new Vector2(0.42f, -0.36f)
+            };
+            PrimitiveBuilder.Lathe(rig.Hips, "CoatSkirt", Vector3.zero, skirtProfile, primary,
+                Vector3.zero, 28, true, new Vector3(1f, 1f, 0.80f));
+            PrimitiveBuilder.ScallopRing(rig.Hips, "CoatHem", new Vector3(0f, -0.345f, 0f),
+                0.42f, 0.115f, 16, fur, 0.80f);
+            // Patte fourrure devant, suivant le ventre (tube courbe).
+            PrimitiveBuilder.Tube(rig.Hips, "FurTrimFront",
+                new[]
+                {
+                    new Vector3(0f, 0.50f, 0.185f), new Vector3(0f, 0.32f, 0.245f),
+                    new Vector3(0f, 0.12f, 0.27f), new Vector3(0f, -0.10f, 0.265f),
+                    new Vector3(0f, -0.30f, 0.235f)
+                },
+                0.052f, 0.058f, fur, 10, false);
             for (int i = 0; i < 3; i++)
             {
-                PrimitiveBuilder.Sphere(rig.Hips, "GoldButton", new Vector3(0.13f, 0.42f - i * 0.18f, 0.225f),
-                    0.055f, gold, Vector3.zero, false);
+                PrimitiveBuilder.Sphere(rig.Hips, "GoldButton",
+                    new Vector3(0.135f, 0.40f - i * 0.19f, 0.225f - i * 0.008f),
+                    0.058f, gold, Vector3.zero, false);
             }
-            // Col fourrure + ceinture boucle or.
-            GameObject collar = PrimitiveBuilder.Torus(rig.Hips, "FurCollar", new Vector3(0f, 0.52f, 0f),
-                0.23f, 0.095f, fur, new Vector3(90f, 0f, 0f));
+            // Col fourrure festonné sur un tore de base.
+            GameObject collar = PrimitiveBuilder.Torus(rig.Hips, "FurCollar",
+                new Vector3(0f, 0.50f, 0f), 0.225f, 0.085f, fur, new Vector3(90f, 0f, 0f));
             collar.transform.localScale = new Vector3(1f, 0.85f, 1f);
-            GameObject belt = PrimitiveBuilder.Cylinder(rig.Hips, "Belt", new Vector3(0f, 0.03f, 0f),
-                0.335f, 0.15f, black);
-            belt.transform.localScale = new Vector3(belt.transform.localScale.x, belt.transform.localScale.y,
-                belt.transform.localScale.z * 0.80f);
-            PrimitiveBuilder.Box(rig.Hips, "Buckle", new Vector3(0f, 0.03f, 0.275f),
-                new Vector3(0.20f, 0.15f, 0.045f), gold, Vector3.zero, false);
-            PrimitiveBuilder.Box(rig.Hips, "BuckleInner", new Vector3(0f, 0.03f, 0.30f),
-                new Vector3(0.12f, 0.08f, 0.02f), black, Vector3.zero, false);
+            PrimitiveBuilder.ScallopRing(rig.Hips, "FurCollarBeads", new Vector3(0f, 0.515f, 0f),
+                0.235f, 0.125f, 12, fur, 0.85f);
 
-            // Barbe + moustache + sourcils blancs (face lisible).
-            PrimitiveBuilder.Sphere(rig.Head, "Beard", new Vector3(0f, -0.20f, 0.10f),
-                new Vector3(0.50f, 0.58f, 0.34f), fur);
-            PrimitiveBuilder.Sphere(rig.Head, "BeardTip", new Vector3(0f, -0.44f, 0.07f),
-                new Vector3(0.30f, 0.34f, 0.20f), fur);
-            PrimitiveBuilder.Sphere(rig.Head, "MustacheL", new Vector3(-0.10f, -0.085f, 0.27f),
-                new Vector3(0.20f, 0.09f, 0.09f), fur, new Vector3(0f, 0f, 18f), false);
-            PrimitiveBuilder.Sphere(rig.Head, "MustacheR", new Vector3(0.10f, -0.085f, 0.27f),
-                new Vector3(0.20f, 0.09f, 0.09f), fur, new Vector3(0f, 0f, -18f), false);
-            PrimitiveBuilder.Sphere(rig.Head, "HairSideL", new Vector3(-0.25f, -0.02f, -0.05f),
-                new Vector3(0.16f, 0.34f, 0.24f), fur);
-            PrimitiveBuilder.Sphere(rig.Head, "HairSideR", new Vector3(0.25f, -0.02f, -0.05f),
-                new Vector3(0.16f, 0.34f, 0.24f), fur);
-
-            // Bonnet penché + bande fourrure + gros pompon.
-            Transform hat = PrimitiveBuilder.Group(rig.Head, "Hat", new Vector3(0f, 0.24f, -0.02f),
-                new Vector3(-14f, 0f, 10f));
-            PrimitiveBuilder.Cylinder(hat, "HatBand", new Vector3(0f, 0.02f, 0f), 0.285f, 0.15f, fur);
-            PrimitiveBuilder.Cone(hat, "HatCone", new Vector3(0.03f, 0.34f, -0.03f), 0.27f, 0.58f, primary,
-                new Vector3(-10f, 0f, 14f));
-            PrimitiveBuilder.Sphere(hat, "Pompon", new Vector3(0.16f, 0.60f, -0.10f), 0.19f, fur);
-            PrimitiveBuilder.Star(hat, "HatStar", new Vector3(0f, 0.03f, 0.29f), 0.13f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.7f));
-
-            // Écharpe bleue flottante (animée : nœud "Scarf", pans dans le dos).
-            PrimitiveBuilder.Torus(rig.Hips, "ScarfRing", new Vector3(0f, 0.47f, 0.02f),
-                0.20f, 0.075f, secondary, new Vector3(90f, 0f, 0f));
-            Transform scarf = PrimitiveBuilder.Group(rig.Hips, "Scarf", new Vector3(0.18f, 0.52f, -0.30f));
-            PrimitiveBuilder.Box(scarf, "ScarfTailA", new Vector3(0f, -0.30f, -0.30f),
-                new Vector3(0.17f, 0.52f, 0.05f), secondary, new Vector3(12f, 0f, 6f));
-            PrimitiveBuilder.Box(scarf, "ScarfTailB", new Vector3(-0.30f, -0.24f, -0.28f),
-                new Vector3(0.14f, 0.40f, 0.05f), secondary, new Vector3(8f, 0f, -9f));
-            PrimitiveBuilder.Box(scarf, "ScarfStripe", new Vector3(0.01f, -0.50f, -0.36f),
-                new Vector3(0.18f, 0.07f, 0.055f), fur, new Vector3(12f, 0f, 6f), false);
-
-            // Hotte dans le dos (star de la vue caméra) : sac, cadeaux qui dépassent,
-            // canne en sucre, grelots or, bretelles devant.
-            Transform hotte = PrimitiveBuilder.Group(rig.Hips, "Hotte", new Vector3(0f, 0.30f, -0.36f));
-            PrimitiveBuilder.Sphere(hotte, "Sack", Vector3.zero, new Vector3(0.62f, 0.72f, 0.46f),
-                PrimitiveBuilder.MatHex(0x9A3412));
-            PrimitiveBuilder.Torus(hotte, "SackOpening", new Vector3(0f, 0.34f, 0f),
-                0.24f, 0.06f, brown, new Vector3(90f, 0f, 0f));
-            PrimitiveBuilder.Box(hotte, "SackPatch", new Vector3(0f, -0.05f, -0.235f),
-                new Vector3(0.30f, 0.30f, 0.03f), primary, new Vector3(0f, 0f, 45f), false);
-            PrimitiveBuilder.Star(hotte, "SackStar", new Vector3(0f, -0.05f, -0.27f), 0.22f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.8f), new Vector3(0f, 180f, 0f));
-            GiftMini(hotte, new Vector3(-0.15f, 0.46f, 0.02f), 0x2B6CB0, 0xFFC247, 0.24f, -12f);
-            GiftMini(hotte, new Vector3(0.14f, 0.50f, -0.04f), 0x1F9D66, 0xFF4655, 0.20f, 14f);
-            // Canne en sucre rayée qui dépasse.
-            Transform cane = PrimitiveBuilder.Group(hotte, "CandyCane", new Vector3(0.26f, 0.42f, 0.06f),
-                new Vector3(0f, 0f, -18f));
-            for (int i = 0; i < 5; i++)
+            // --- Ceinture cuir en lathe + boucle or arrondie ---
+            Vector2[] beltProfile =
             {
-                PrimitiveBuilder.Cylinder(cane, "CaneStripe", new Vector3(0f, i * 0.09f, 0f), 0.035f, 0.09f,
-                    i % 2 == 0 ? fur : primary, Vector3.zero, false);
+                new Vector2(0.335f, -0.045f), new Vector2(0.360f, 0.0f),
+                new Vector2(0.362f, 0.07f), new Vector2(0.340f, 0.115f)
+            };
+            PrimitiveBuilder.Lathe(rig.Hips, "Belt", Vector3.zero, beltProfile, leather,
+                Vector3.zero, 28, true, new Vector3(1f, 1f, 0.79f));
+            PrimitiveBuilder.RoundedBox(rig.Hips, "Buckle", new Vector3(0f, 0.035f, 0.282f),
+                new Vector3(0.21f, 0.155f, 0.05f), 0.022f, gold, Vector3.zero, false);
+            PrimitiveBuilder.RoundedBox(rig.Hips, "BuckleInner", new Vector3(0f, 0.035f, 0.302f),
+                new Vector3(0.125f, 0.082f, 0.025f), 0.012f, leather, Vector3.zero, false);
+            PrimitiveBuilder.CapsuleBetween(rig.Hips, "BucklePin",
+                new Vector3(-0.055f, 0.035f, 0.312f), new Vector3(0.01f, 0.035f, 0.312f),
+                0.018f, gold, false);
+
+            // --- Barbe lathe pointue à mèches (nœud Beard : follow-through) ---
+            // Inclinée vers l'avant : la pointe repose SUR le ventre, pas dedans.
+            Transform beard = PrimitiveBuilder.Group(rig.Head, "Beard",
+                new Vector3(0f, -0.06f, 0.08f), new Vector3(-14f, 0f, 0f));
+            Vector2[] beardProfile =
+            {
+                new Vector2(0.00f, -0.54f), new Vector2(0.075f, -0.47f),
+                new Vector2(0.155f, -0.35f), new Vector2(0.215f, -0.18f),
+                new Vector2(0.245f, -0.02f), new Vector2(0.24f, 0.10f),
+                new Vector2(0.185f, 0.19f), new Vector2(0.00f, 0.23f)
+            };
+            PrimitiveBuilder.Lathe(beard, "BeardMain", Vector3.zero, beardProfile, fur,
+                Vector3.zero, 26, true, new Vector3(1.12f, 1f, 0.80f));
+            // Mèches goutte inversées, longueurs alternées, ombre bleutée.
+            float[] strandX = { -0.20f, -0.10f, 0f, 0.10f, 0.20f };
+            float[] strandLen = { 0.34f, 0.44f, 0.52f, 0.44f, 0.34f };
+            for (int i = 0; i < strandX.Length; i++)
+            {
+                PrimitiveBuilder.Teardrop(beard, "BeardStrand" + i,
+                    new Vector3(strandX[i], -0.10f - strandLen[i] * 0.32f, 0.115f - Mathf.Abs(strandX[i]) * 0.22f),
+                    new Vector3(0.15f, strandLen[i], 0.13f),
+                    i % 2 == 0 ? fur : furShade,
+                    new Vector3(180f, 0f, strandX[i] * 55f));
             }
-            PrimitiveBuilder.Torus(cane, "CaneHook", new Vector3(-0.07f, 0.47f, 0f), 0.07f, 0.035f, primary);
+            // Moustache en tubes courbés qui retombent.
             for (int side = -1; side <= 1; side += 2)
             {
-                PrimitiveBuilder.Box(rig.Hips, "Strap", new Vector3(side * 0.19f, 0.36f, 0.225f),
-                    new Vector3(0.10f, 0.44f, 0.04f), brown, new Vector3(0f, 0f, side * 14f), false);
-                PrimitiveBuilder.Sphere(hotte, "Bell", new Vector3(side * 0.30f, 0.18f, -0.10f),
-                    0.09f, gold, Vector3.zero, false);
+                PrimitiveBuilder.TubeFlat(beard, side < 0 ? "MustacheL" : "MustacheR",
+                    new[]
+                    {
+                        new Vector3(side * 0.015f, -0.015f, 0.225f),
+                        new Vector3(side * 0.11f, -0.005f, 0.245f),
+                        new Vector3(side * 0.20f, -0.055f, 0.205f),
+                        new Vector3(side * 0.245f, -0.13f, 0.15f)
+                    },
+                    0.048f, 0.020f, 0.72f, fur, 10, false);
+                // Cheveux latéraux + masse arrière (dos de tête sous le bonnet).
+                PrimitiveBuilder.Teardrop(rig.Head, side < 0 ? "HairSideL" : "HairSideR",
+                    new Vector3(side * 0.26f, -0.10f, -0.06f),
+                    new Vector3(0.17f, 0.42f, 0.22f), furShade,
+                    new Vector3(180f, 0f, side * 7f));
             }
-            // Moufles rouges par-dessus les mains.
-            PrimitiveBuilder.Sphere(rig.ForearmL, "MittenL", new Vector3(0f, -0.36f, 0f), 0.20f, primary);
-            PrimitiveBuilder.Sphere(rig.ForearmR, "MittenR", new Vector3(0f, -0.36f, 0f), 0.20f, primary);
+            PrimitiveBuilder.Blob(rig.Head, "HairBack", new Vector3(0f, -0.04f, -0.20f),
+                new Vector3(0.50f, 0.48f, 0.28f), furShade, Vector3.zero, 0.1f, 0.25f);
+
+            // --- Bonnet courbé retombant (nœud Hat) + pompon duveteux ---
+            Transform hat = PrimitiveBuilder.Group(rig.Head, "Hat",
+                new Vector3(0f, 0.20f, -0.015f), new Vector3(-9f, 0f, 9f));
+            Vector2[] hatBandProfile =
+            {
+                new Vector2(0.275f, -0.055f), new Vector2(0.305f, 0.0f),
+                new Vector2(0.300f, 0.07f), new Vector2(0.270f, 0.105f)
+            };
+            PrimitiveBuilder.Lathe(hat, "HatBand", Vector3.zero, hatBandProfile, fur,
+                Vector3.zero, 26, true, new Vector3(1f, 1f, 0.94f));
+            PrimitiveBuilder.ScallopRing(hat, "HatBandBeads", new Vector3(0f, -0.035f, 0f),
+                0.29f, 0.105f, 13, fur, 0.94f);
+            // Pointe souple : tube effilé qui se courbe et retombe en arrière.
+            PrimitiveBuilder.Tube(hat, "HatCone",
+                new[]
+                {
+                    new Vector3(0f, 0.03f, 0f), new Vector3(0.015f, 0.24f, -0.02f),
+                    new Vector3(0.09f, 0.42f, -0.08f), new Vector3(0.23f, 0.52f, -0.17f),
+                    new Vector3(0.37f, 0.50f, -0.26f)
+                },
+                0.265f, 0.065f, primary, 16);
+            PrimitiveBuilder.Star(hat, "HatStar", new Vector3(0f, 0.015f, 0.30f), 0.135f,
+                MaterialLibrary.GetGold(DesignSystem.PremiumGold, 0.35f),
+                Vector3.zero, false);
+            PrimitiveBuilder.FluffyBall(hat, "Pompon", new Vector3(0.40f, 0.485f, -0.28f),
+                0.25f, fur, 9);
+
+            // --- Écharpe : anneau + nœud + pans ruban courbés à franges ---
+            GameObject scarfRing = PrimitiveBuilder.Torus(rig.Hips, "ScarfRing",
+                new Vector3(0f, 0.475f, 0.015f), 0.205f, 0.078f, secondary,
+                new Vector3(90f, 0f, 0f));
+            scarfRing.transform.localScale = new Vector3(1f, 0.88f, 1f);
+            PrimitiveBuilder.Blob(rig.Hips, "ScarfKnot", new Vector3(0.17f, 0.46f, 0.14f),
+                new Vector3(0.17f, 0.15f, 0.15f), secondary, new Vector3(0f, 0f, -18f), 0.1f, 0.1f);
+            Transform scarf = PrimitiveBuilder.Group(rig.Hips, "Scarf", new Vector3(0.15f, 0.50f, -0.22f));
+            Vector3[] tailA =
+            {
+                new Vector3(0f, 0f, 0f), new Vector3(0.04f, -0.17f, -0.20f),
+                new Vector3(-0.02f, -0.36f, -0.36f), new Vector3(0.05f, -0.55f, -0.44f)
+            };
+            Vector3[] tailB =
+            {
+                new Vector3(-0.24f, -0.02f, 0.01f), new Vector3(-0.30f, -0.16f, -0.16f),
+                new Vector3(-0.24f, -0.32f, -0.30f), new Vector3(-0.30f, -0.45f, -0.38f)
+            };
+            PrimitiveBuilder.Ribbon(scarf, "ScarfTailA", tailA, 0.175f, 0.045f, secondary);
+            PrimitiveBuilder.Ribbon(scarf, "ScarfTailB", tailB, 0.145f, 0.042f,
+                MaterialLibrary.GetFabric(PrimitiveBuilder.Hex(0x1D4E79)));
+            // Rayures fourrure près des extrémités (ruban légèrement plus épais).
+            PrimitiveBuilder.Ribbon(scarf, "ScarfStripeA",
+                new[] { new Vector3(0.005f, -0.44f, -0.405f), new Vector3(0.05f, -0.55f, -0.44f) },
+                0.182f, 0.052f, fur, false);
+            PrimitiveBuilder.Ribbon(scarf, "ScarfStripeB",
+                new[] { new Vector3(-0.265f, -0.36f, -0.335f), new Vector3(-0.30f, -0.45f, -0.38f) },
+                0.152f, 0.049f, fur, false);
+            // Franges : capsules fines en éventail au bout de chaque pan.
+            AddFringe(scarf, tailA[3], 0.175f, secondary);
+            AddFringe(scarf, tailB[3], 0.145f, secondary);
+
+            // --- Hotte affaissée (nœud Hotte) : star de la vue caméra ---
+            Transform hotte = PrimitiveBuilder.Group(rig.Hips, "Hotte", new Vector3(0f, 0.27f, -0.37f));
+            Vector2[] sackProfile =
+            {
+                new Vector2(0.00f, -0.42f), new Vector2(0.20f, -0.40f),
+                new Vector2(0.305f, -0.27f), new Vector2(0.35f, -0.06f),
+                new Vector2(0.335f, 0.15f), new Vector2(0.285f, 0.30f),
+                new Vector2(0.245f, 0.385f)
+            };
+            PrimitiveBuilder.Lathe(hotte, "Sack", Vector3.zero, sackProfile, sackMat,
+                Vector3.zero, 26, true, new Vector3(1f, 1f, 0.72f));
+            // Renflements latéraux : sac plein, pas un ballon régulier.
+            PrimitiveBuilder.Blob(hotte, "SackBulgeL", new Vector3(-0.24f, -0.16f, -0.08f),
+                new Vector3(0.30f, 0.36f, 0.30f), sackMat, Vector3.zero, 0.1f, 0.2f);
+            PrimitiveBuilder.Blob(hotte, "SackBulgeR", new Vector3(0.25f, 0.02f, -0.06f),
+                new Vector3(0.28f, 0.32f, 0.28f), sackMat, Vector3.zero, 0.15f, 0.1f);
+            // Intérieur sombre + bourrelet d'ouverture + corde nouée.
+            PrimitiveBuilder.Disc(hotte, "SackInside", new Vector3(0f, 0.365f, 0f), 0.235f, 0.03f,
+                MaterialLibrary.GetFabric(PrimitiveBuilder.Hex(0x4A1E0C)));
+            GameObject rim = PrimitiveBuilder.Torus(hotte, "SackOpening", new Vector3(0f, 0.385f, 0f),
+                0.245f, 0.055f, brown, new Vector3(90f, 0f, 0f));
+            rim.transform.localScale = new Vector3(1f, 0.72f, 1f);
+            GameObject rope = PrimitiveBuilder.Torus(hotte, "SackRope", new Vector3(0f, 0.30f, 0f),
+                0.285f, 0.026f, MaterialLibrary.GetFabric(PrimitiveBuilder.Hex(0xD9B36A)),
+                new Vector3(90f, 0f, 0f), false);
+            rope.transform.localScale = new Vector3(1f, 0.74f, 1f);
+            PrimitiveBuilder.Blob(hotte, "RopeKnot", new Vector3(0f, 0.30f, -0.225f),
+                new Vector3(0.11f, 0.09f, 0.07f),
+                MaterialLibrary.GetFabric(PrimitiveBuilder.Hex(0xD9B36A)),
+                Vector3.zero, 0f, 0f, false);
+            // Pièce cousue + étoile or au dos du sac.
+            PrimitiveBuilder.RoundedBox(hotte, "SackPatch", new Vector3(0f, -0.06f, -0.245f),
+                new Vector3(0.31f, 0.31f, 0.035f), 0.05f, primary, new Vector3(0f, 0f, 45f), false);
+            PrimitiveBuilder.Star(hotte, "SackStar", new Vector3(0f, -0.06f, -0.285f), 0.23f,
+                MaterialLibrary.GetGold(DesignSystem.PremiumGold, 0.4f),
+                new Vector3(0f, 180f, 0f), false);
+            // Cadeaux qui dépassent, canne en sucre courbée, grelots.
+            GiftMini(hotte, new Vector3(-0.15f, 0.47f, 0.02f), 0x2B6CB0, 0xFFC247, 0.25f, -13f);
+            GiftMini(hotte, new Vector3(0.13f, 0.51f, -0.05f), 0x1F9D66, 0xFF4655, 0.21f, 15f);
+            GiftMini(hotte, new Vector3(0.02f, 0.44f, 0.10f), 0x7C3AED, 0xFFF8EC, 0.17f, 6f);
+            Transform cane = PrimitiveBuilder.Group(hotte, "CandyCane",
+                new Vector3(0.27f, 0.38f, 0.05f), new Vector3(0f, 0f, -16f));
+            PrimitiveBuilder.Tube(cane, "CaneBody",
+                new[]
+                {
+                    new Vector3(0f, -0.05f, 0f), new Vector3(0f, 0.22f, 0f),
+                    new Vector3(-0.01f, 0.42f, 0f), new Vector3(-0.08f, 0.54f, 0f),
+                    new Vector3(-0.18f, 0.55f, 0f), new Vector3(-0.22f, 0.46f, 0f)
+                },
+                0.038f, 0.034f, MaterialLibrary.GetGlossy(DesignSystem.SoftWhite), 10, false);
+            for (int i = 0; i < 4; i++)
+            {
+                PrimitiveBuilder.Torus(cane, "CaneStripe", new Vector3(0f, 0.02f + i * 0.11f, 0f),
+                    0.039f, 0.015f, MaterialLibrary.GetGlossy(pal.Primary),
+                    new Vector3(90f, 0f, 0f), false);
+            }
+            for (int side = -1; side <= 1; side += 2)
+            {
+                // Bretelle ruban : de la hotte, par-dessus l'épaule, au ventre.
+                PrimitiveBuilder.Ribbon(rig.Hips, side < 0 ? "StrapL" : "StrapR",
+                    new[]
+                    {
+                        new Vector3(side * 0.20f, 0.52f, -0.30f),
+                        new Vector3(side * 0.24f, 0.56f, -0.05f),
+                        new Vector3(side * 0.22f, 0.42f, 0.20f),
+                        new Vector3(side * 0.19f, 0.16f, 0.26f)
+                    },
+                    0.095f, 0.032f, brown, Vector3.right, false);
+                PrimitiveBuilder.Sphere(hotte, "Bell", new Vector3(side * 0.315f, 0.16f, -0.12f),
+                    0.095f, gold, Vector3.zero, false);
+                PrimitiveBuilder.RoundedBox(hotte, "BellSlit",
+                    new Vector3(side * 0.315f, 0.135f, -0.165f),
+                    new Vector3(0.07f, 0.016f, 0.02f), 0.007f, leather, Vector3.zero, false);
+            }
+
+            // --- Moufles à pouce par-dessus les mains ---
+            BuildMitten(rig.ForearmL, -1, primary, fur);
+            BuildMitten(rig.ForearmR, 1, primary, fur);
+        }
+
+        private static void AddFringe(Transform parent, Vector3 end, float width, Material mat)
+        {
+            const int strands = 5;
+            for (int i = 0; i < strands; i++)
+            {
+                float f = strands > 1 ? i / (float)(strands - 1) - 0.5f : 0f;
+                Vector3 from = end + new Vector3(f * width * 0.85f, 0f, 0f);
+                Vector3 to = from + new Vector3(f * 0.05f, -0.085f, -0.035f);
+                PrimitiveBuilder.CapsuleBetween(parent, "ScarfFringe", from, to, 0.020f, mat, false);
+            }
+        }
+
+        private static void BuildMitten(Transform forearm, int side, Material primary, Material fur)
+        {
+            // Paume blob + pouce capsule orienté vers l'intérieur/avant.
+            PrimitiveBuilder.Blob(forearm, side < 0 ? "MittenL" : "MittenR",
+                new Vector3(0f, -0.395f, 0.015f),
+                new Vector3(0.205f, 0.24f, 0.20f), primary, Vector3.zero, 0.12f, 0.22f);
+            PrimitiveBuilder.CapsuleBetween(forearm, "MittenThumb",
+                new Vector3(-side * 0.06f, -0.36f, 0.05f),
+                new Vector3(-side * 0.135f, -0.44f, 0.085f), 0.085f, primary);
+            PrimitiveBuilder.ScallopRing(forearm, "MittenFur", new Vector3(0f, -0.315f, 0.005f),
+                0.105f, 0.085f, 8, fur, 1f, false);
         }
 
         private static void GiftMini(Transform parent, Vector3 pos, int boxHex, int ribbonHex, float size, float tilt)
         {
-            Transform gift = PrimitiveBuilder.Group(parent, "GiftMini", pos, new Vector3(0f, 0f, tilt));
-            PrimitiveBuilder.Box(gift, "Box", Vector3.zero, new Vector3(size, size, size),
-                PrimitiveBuilder.MatHex(boxHex));
-            PrimitiveBuilder.Box(gift, "RibbonA", Vector3.zero,
-                new Vector3(size + 0.015f, size + 0.015f, size * 0.32f), PrimitiveBuilder.MatHex(ribbonHex), Vector3.zero, false);
-            PrimitiveBuilder.Box(gift, "RibbonB", Vector3.zero,
-                new Vector3(size * 0.32f, size + 0.015f, size + 0.015f), PrimitiveBuilder.MatHex(ribbonHex), Vector3.zero, false);
+            Transform gift = PrimitiveBuilder.Group(parent, "GiftMini", pos, new Vector3(0f, tilt * 0.6f, tilt));
+            PrimitiveBuilder.RoundedBox(gift, "Box", Vector3.zero,
+                new Vector3(size, size, size), size * 0.14f,
+                MaterialLibrary.GetGlossy(PrimitiveBuilder.Hex(boxHex)));
+            PrimitiveBuilder.RoundedBox(gift, "RibbonA", Vector3.zero,
+                new Vector3(size + 0.016f, size + 0.016f, size * 0.34f), size * 0.08f,
+                MaterialLibrary.GetGlossy(PrimitiveBuilder.Hex(ribbonHex)), Vector3.zero, false);
+            PrimitiveBuilder.RoundedBox(gift, "RibbonB", Vector3.zero,
+                new Vector3(size * 0.34f, size + 0.016f, size + 0.016f), size * 0.08f,
+                MaterialLibrary.GetGlossy(PrimitiveBuilder.Hex(ribbonHex)), Vector3.zero, false);
+            // Nœud papillon : deux boucles tore aplaties.
+            for (int side = -1; side <= 1; side += 2)
+            {
+                GameObject loop = PrimitiveBuilder.Torus(gift, "BowLoop",
+                    new Vector3(side * size * 0.20f, size * 0.56f, 0f),
+                    size * 0.16f, size * 0.055f,
+                    MaterialLibrary.GetGlossy(PrimitiveBuilder.Hex(ribbonHex)),
+                    new Vector3(20f, side * 35f, side * 30f), false);
+                loop.transform.localScale = new Vector3(1f, 0.65f, 1f);
+            }
         }
 
         // ---------- ZIA (à développer : silhouette néon simple mais distincte) ----------
@@ -306,8 +582,8 @@ namespace PereNoelDash
             // Cheveux violets : masse arrière + frange + deux chignons.
             PrimitiveBuilder.Sphere(rig.Head, "HairBack", new Vector3(0f, 0.10f, -0.10f),
                 new Vector3(0.58f, 0.62f, 0.50f), hair);
-            PrimitiveBuilder.Box(rig.Head, "Fringe", new Vector3(0f, 0.27f, 0.20f),
-                new Vector3(0.46f, 0.16f, 0.14f), hair, new Vector3(10f, 0f, 0f));
+            PrimitiveBuilder.RoundedBox(rig.Head, "Fringe", new Vector3(0f, 0.27f, 0.20f),
+                new Vector3(0.46f, 0.16f, 0.14f), 0.06f, hair, new Vector3(10f, 0f, 0f));
             PrimitiveBuilder.Sphere(rig.Head, "BunL", new Vector3(-0.24f, 0.34f, -0.05f), 0.22f, hair);
             PrimitiveBuilder.Sphere(rig.Head, "BunR", new Vector3(0.24f, 0.34f, -0.05f), 0.22f, hair);
             PrimitiveBuilder.Torus(rig.Head, "BunTieL", new Vector3(-0.24f, 0.28f, -0.05f), 0.09f, 0.03f,
@@ -335,7 +611,7 @@ namespace PereNoelDash
             PrimitiveBuilder.Box(rig.Hips, "BackGlowStripe", new Vector3(0f, 0.56f, -0.225f),
                 new Vector3(0.09f, 0.26f, 0.03f), accentGlow, Vector3.zero, false);
             Transform pack = PrimitiveBuilder.Group(rig.Hips, "Accessory", new Vector3(0f, 0.27f, -0.34f));
-            PrimitiveBuilder.Box(pack, "MiniPack", Vector3.zero, new Vector3(0.40f, 0.48f, 0.20f), dark);
+            PrimitiveBuilder.RoundedBox(pack, "MiniPack", Vector3.zero, new Vector3(0.40f, 0.48f, 0.20f), 0.07f, dark);
             PrimitiveBuilder.Star(pack, "PackStar", new Vector3(0f, 0.02f, -0.12f), 0.24f,
                 accentGlow, new Vector3(0f, 180f, 0f));
             // Bracelets lumineux aux avant-bras.
@@ -378,7 +654,7 @@ namespace PereNoelDash
                 MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0xC0C8D8), 0.1f));
             // Sac à dos brun + tapis roulé + lanterne qui balance (Accessory).
             Transform pack = PrimitiveBuilder.Group(rig.Hips, "Backpack", new Vector3(0f, 0.30f, -0.36f));
-            PrimitiveBuilder.Sphere(pack, "PackBody", Vector3.zero, new Vector3(0.54f, 0.64f, 0.36f), brown);
+            PrimitiveBuilder.Blob(pack, "PackBody", Vector3.zero, new Vector3(0.54f, 0.64f, 0.36f), brown, Vector3.zero, 0.22f, 0.12f);
             PrimitiveBuilder.Box(pack, "PackFlap", new Vector3(0f, 0.20f, -0.16f),
                 new Vector3(0.44f, 0.24f, 0.08f), PrimitiveBuilder.Mat(pal.Primary));
             PrimitiveBuilder.Cylinder(pack, "Bedroll", new Vector3(0f, 0.40f, 0f), 0.13f, 0.56f,
@@ -403,10 +679,14 @@ namespace PereNoelDash
                 secondary, new Vector3(8f, 0f, 0f));
             PrimitiveBuilder.Sphere(rig.Head, "ScarfKnot", new Vector3(0.26f, 0.16f, 0.05f), 0.15f, secondary);
             Transform scarf = PrimitiveBuilder.Group(rig.Hips, "Scarf", new Vector3(-0.08f, 0.50f, -0.28f));
-            PrimitiveBuilder.Box(scarf, "ScarfTailA", new Vector3(0f, -0.26f, -0.20f),
-                new Vector3(0.20f, 0.58f, 0.05f), primary, new Vector3(14f, 0f, 7f));
-            PrimitiveBuilder.Box(scarf, "ScarfTailB", new Vector3(0.18f, -0.20f, -0.18f),
-                new Vector3(0.16f, 0.46f, 0.05f), secondary, new Vector3(10f, 0f, -8f));
+            PrimitiveBuilder.Ribbon(scarf, "ScarfTailA",
+                new[] { new Vector3(0f, 0f, 0f), new Vector3(0.03f, -0.28f, -0.16f),
+                        new Vector3(-0.02f, -0.52f, -0.30f) },
+                0.20f, 0.045f, primary);
+            PrimitiveBuilder.Ribbon(scarf, "ScarfTailB",
+                new[] { new Vector3(0.16f, -0.02f, 0.01f), new Vector3(0.20f, -0.24f, -0.13f),
+                        new Vector3(0.15f, -0.42f, -0.25f) },
+                0.16f, 0.042f, secondary);
             // Lunettes de course sur le front.
             for (int side = -1; side <= 1; side += 2)
             {
@@ -426,7 +706,7 @@ namespace PereNoelDash
             PrimitiveBuilder.FitLabel(number, 0.22f, 0.24f);
             PrimitiveBuilder.Cylinder(rig.Hips, "Belt", new Vector3(0f, 0.02f, 0f), 0.33f, 0.11f, accent);
             Transform pack = PrimitiveBuilder.Group(rig.Hips, "Backpack", new Vector3(0f, 0.32f, -0.34f));
-            PrimitiveBuilder.Box(pack, "SlimPack", Vector3.zero, new Vector3(0.42f, 0.54f, 0.20f), accent);
+            PrimitiveBuilder.RoundedBox(pack, "SlimPack", Vector3.zero, new Vector3(0.42f, 0.54f, 0.20f), 0.08f, accent);
             PrimitiveBuilder.Star(pack, "PackStar", new Vector3(0f, 0.04f, -0.12f), 0.26f,
                 MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.8f), new Vector3(0f, 180f, 0f));
             PrimitiveBuilder.Cylinder(pack, "Bottle", new Vector3(0.26f, -0.05f, 0f), 0.06f, 0.24f,
