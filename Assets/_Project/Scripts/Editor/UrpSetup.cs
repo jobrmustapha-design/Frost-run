@@ -1,15 +1,18 @@
-// Père Noël Dash — Configuration URP (obligatoire, décision de Mustapha).
+// Frost Run — Configuration URP (obligatoire, décision de Mustapha).
 // Crée/configure par code, à la première ouverture (menu Setup ou CI) :
 //   Assets/_Project/Settings/URP/PereNoelDash_Renderer.asset   (UniversalRendererData)
 //   Assets/_Project/Settings/URP/PereNoelDash_URP.asset        (UniversalRenderPipelineAsset)
-//   Assets/_Project/Settings/URP/GlobalVolumeProfile.asset     (Bloom/Vignette/Couleurs/Tonemapping)
+//   Assets/_Project/Settings/URP/GlobalVolumeProfile.asset     (Bloom/Vignette/Couleurs/ACES)
 // puis assigne le pipeline dans GraphicsSettings + chaque niveau de QualitySettings.
-// Réglages mobile raisonnables : Forward, MSAA x2, HDR off (LDR), ombres lumière
-// principale 2048, distance d'ombre 60, lumières additionnelles par pixel (max 4,
-// sans ombres), pas de depth/opaque texture, SRP Batcher activé.
-// ⚠ Non validé dans un éditeur réel sur cette machine (Unity absent) : voir
-// docs/RENDER_PIPELINE.md pour les risques exacts à vérifier à la 1re ouverture.
-using System.IO;
+// Réglages « premium mobile » : Forward, MSAA x4, HDR activé (repli LDR
+// automatique si l'appareil ne supporte pas le format), grading HDR pour
+// le Tonemapping ACES, ombres principales 2048 douces, distance d'ombre
+// 55 (au-delà le brouillard masque tout), 4 cascades resserrées sur le
+// héros, lumières additionnelles par pixel (max 4, sans ombres : rim +
+// fill du bootstrap), pas de depth/opaque texture, SRP Batcher activé.
+// Le profil de volume d'asset miroite celui créé au runtime par
+// GameBootstrap (qui prime, priorité 10) : même image en scène d'édition.
+// Idempotent : relancer le setup met aussi à jour les valeurs existantes.
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -52,6 +55,7 @@ namespace PereNoelDash.Editor
             rendererData.renderingMode = RenderingMode.Forward;
             rendererData.depthPrimingMode = DepthPrimingMode.Disabled;
             rendererData.copyDepthMode = CopyDepthMode.AfterOpaques;
+            EnsurePostProcessData(rendererData);
             EditorUtility.SetDirty(rendererData);
 
             // --- Pipeline asset ---
@@ -87,9 +91,33 @@ namespace PereNoelDash.Editor
             return profile;
         }
 
+        /// <summary>Un UniversalRendererData créé par code peut ne pas avoir
+        /// de PostProcessData : sans elle, Bloom/Vignette/ACES ne rendent
+        /// rien. On assigne l'asset par défaut du package URP si absent.</summary>
+        private static void EnsurePostProcessData(UniversalRendererData rendererData)
+        {
+            var so = new SerializedObject(rendererData);
+            var prop = so.FindProperty("m_PostProcessData");
+            if (prop == null || prop.objectReferenceValue != null) return;
+            string[] guids = AssetDatabase.FindAssets("t:PostProcessData");
+            foreach (string guid in guids)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                var data = AssetDatabase.LoadAssetAtPath<Object>(path);
+                if (data == null) continue;
+                prop.objectReferenceValue = data;
+                so.ApplyModifiedPropertiesWithoutUndo();
+                Debug.Log("[URP] PostProcessData assignée : " + path);
+                return;
+            }
+            Debug.LogWarning("[URP] Aucune PostProcessData trouvée : " +
+                             "le post-traitement risque de ne pas rendre.");
+        }
+
         /// <summary>Les matériaux sont créés par code (Shader.Find) : sans
         /// Always Included Shaders, le shader URP Lit est strippé du build
-        /// et Shader.Find retourne null (crash runtime constaté).</summary>
+        /// et Shader.Find retourne null (crash runtime constaté).
+        /// Sprites/Default porte le ciel procédural (sans brouillard).</summary>
         private static void EnsureAlwaysIncludedShaders()
         {
             var graphics = AssetDatabase.LoadAllAssetsAtPath(
@@ -127,8 +155,16 @@ namespace PereNoelDash.Editor
             // Unity 6 / URP 17 : la plupart des réglages sont des champs
             // sérialisés sans setter public -> SerializedObject, null-safe.
             var so = new SerializedObject(pipeline);
-            SetBool(so, "m_SupportsHDR", false);                 // LDR : perf mobile
-            SetInt(so, "m_MSAA", (int)MsaaQuality._2x);
+            // HDR : indispensable pour ACES + Bloom sélectif sur les
+            // émissifs > 1. URP retombe en LDR tout seul si le format
+            // n'est pas supporté par l'appareil.
+            SetBool(so, "m_SupportsHDR", true);
+            SetInt(so, "m_ColorGradingMode", (int)ColorGradingMode.HighDynamicRange);
+            SetInt(so, "m_ColorGradingLutSize", 32);
+            // MSAA x4 : sur GPU tuile mobile le coût est surtout la
+            // résolution ; levier de repli documenté = x2 si 60 FPS
+            // n'est pas tenu sur appareil bas de gamme.
+            SetInt(so, "m_MSAA", (int)MsaaQuality._4x);
             SetFloat(so, "m_RenderScale", 1f);
             SetBool(so, "m_SupportsCameraDepthTexture", false);
             SetBool(so, "m_SupportsCameraOpaqueTexture", false);
@@ -143,13 +179,17 @@ namespace PereNoelDash.Editor
             SetBool(so, "m_AdditionalLightShadowsSupported", false);
             SetInt(so, "m_AdditionalLightsShadowmapResolution",
                 (int)UnityEngine.Rendering.Universal.ShadowResolution._512);
-            SetFloat(so, "m_ShadowDistance", 60f);
-            SetInt(so, "m_ShadowCascadeCount", 2);
-            SetFloat(so, "m_Cascade2Split", 0.25f);
+            // Ombres : 55 m (le brouillard finit à 92, le gameplay net
+            // est à < 40), 4 cascades resserrées sur le héros pour des
+            // ombres douces et stables au premier plan.
+            SetFloat(so, "m_ShadowDistance", 55f);
+            SetInt(so, "m_ShadowCascadeCount", 4);
+            SetFloat(so, "m_Cascade2Split", 0.15f);
+            SetVector2(so, "m_Cascade3Split", new Vector2(0.10f, 0.30f));
+            SetVector3(so, "m_Cascade4Split", new Vector3(0.07f, 0.18f, 0.42f));
             SetFloat(so, "m_ShadowDepthBias", 1f);
             SetFloat(so, "m_ShadowNormalBias", 1f);
-            SetFloat(so, "m_CascadeBorder", 0.2f);
-            SetInt(so, "m_ColorGradingMode", (int)ColorGradingMode.LowDynamicRange);
+            SetFloat(so, "m_CascadeBorder", 0.25f);
             SetBool(so, "m_SoftShadowsSupported", true);
             SetBool(so, "m_UseRenderingLayers", false);
             SetBool(so, "m_SupportsLightCookies", false);
@@ -177,6 +217,23 @@ namespace PereNoelDash.Editor
             else Debug.LogWarning("[URP] Propriété absente (ignorée) : " + name);
         }
 
+        private static void SetVector2(SerializedObject so, string name, Vector2 value)
+        {
+            var prop = so.FindProperty(name);
+            if (prop != null) prop.vector2Value = value;
+            else Debug.LogWarning("[URP] Propriété absente (ignorée) : " + name);
+        }
+
+        private static void SetVector3(SerializedObject so, string name, Vector3 value)
+        {
+            var prop = so.FindProperty(name);
+            if (prop != null) prop.vector3Value = value;
+            else Debug.LogWarning("[URP] Propriété absente (ignorée) : " + name);
+        }
+
+        /// <summary>Profil d'asset miroir du profil runtime de
+        /// GameBootstrap. Toujours ré-écrit (pas seulement à la création)
+        /// pour qu'un ancien réglage ne survive pas à un re-setup.</summary>
         private static VolumeProfile EnsureVolumeProfile()
         {
             var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(VolumeProfilePath);
@@ -186,44 +243,58 @@ namespace PereNoelDash.Editor
                 AssetDatabase.CreateAsset(profile, VolumeProfilePath);
             }
 
-            if (!profile.Has<Bloom>())
-            {
-                var bloom = profile.Add<Bloom>(true);
-                bloom.threshold.Override(0.85f);
-                bloom.intensity.Override(0.35f);
-                bloom.scatter.Override(0.65f);
-                bloom.tint.Override(new Color(1f, 0.95f, 0.9f, 1f));
-                EditorUtility.SetDirty(bloom);
-            }
-            if (!profile.Has<Vignette>())
-            {
-                var vignette = profile.Add<Vignette>(true);
-                vignette.color.Override(new Color(0x10 / 255f, 0x1A / 255f, 0x38 / 255f, 1f)); // MidnightNavy
-                vignette.intensity.Override(0.28f);
-                vignette.smoothness.Override(0.45f);
-                vignette.rounded.Override(true);
-                EditorUtility.SetDirty(vignette);
-            }
-            if (!profile.Has<ColorAdjustments>())
-            {
-                var colors = profile.Add<ColorAdjustments>(true);
-                colors.postExposure.Override(0.1f);
-                colors.contrast.Override(8f);
-                colors.saturation.Override(12f);
-                EditorUtility.SetDirty(colors);
-            }
-            if (!profile.Has<Tonemapping>())
-            {
-                var tonemapping = profile.Add<Tonemapping>(true);
-                tonemapping.mode.Override(TonemappingMode.Neutral);
-                EditorUtility.SetDirty(tonemapping);
-            }
+            Bloom bloom;
+            if (!profile.TryGet(out bloom)) bloom = profile.Add<Bloom>(true);
+            bloom.active = true;
+            bloom.threshold.Override(0.72f);
+            bloom.intensity.Override(0.55f);
+            bloom.scatter.Override(0.62f);
+            bloom.tint.Override(new Color(1f, 0.96f, 0.90f, 1f));
+            bloom.highQualityFiltering.Override(false);
+            EditorUtility.SetDirty(bloom);
+
+            Vignette vignette;
+            if (!profile.TryGet(out vignette)) vignette = profile.Add<Vignette>(true);
+            vignette.active = true;
+            vignette.color.Override(new Color(0.03f, 0.05f, 0.13f, 1f));
+            vignette.intensity.Override(0.32f);
+            vignette.smoothness.Override(0.5f);
+            vignette.rounded.Override(true);
+            EditorUtility.SetDirty(vignette);
+
+            ColorAdjustments colors;
+            if (!profile.TryGet(out colors)) colors = profile.Add<ColorAdjustments>(true);
+            colors.active = true;
+            colors.postExposure.Override(0.22f);
+            colors.contrast.Override(14f);
+            colors.saturation.Override(16f);
+            EditorUtility.SetDirty(colors);
+
+            Tonemapping tonemapping;
+            if (!profile.TryGet(out tonemapping)) tonemapping = profile.Add<Tonemapping>(true);
+            tonemapping.active = true;
+            tonemapping.mode.Override(TonemappingMode.ACES);
+            EditorUtility.SetDirty(tonemapping);
+
+            WhiteBalance whiteBalance;
+            if (!profile.TryGet(out whiteBalance)) whiteBalance = profile.Add<WhiteBalance>(true);
+            whiteBalance.active = true;
+            whiteBalance.temperature.Override(-12f);
+            whiteBalance.tint.Override(2f);
+            EditorUtility.SetDirty(whiteBalance);
+
+            ChromaticAberration chroma;
+            if (!profile.TryGet(out chroma)) chroma = profile.Add<ChromaticAberration>(true);
+            chroma.active = true;
+            chroma.intensity.Override(0.05f); // le runtime monte avec la vitesse
+            EditorUtility.SetDirty(chroma);
 
             EditorUtility.SetDirty(profile);
             return profile;
         }
 
-        /// <summary>Ajoute le Volume global + post-traitement caméra à une scène générée.</summary>
+        /// <summary>Ajoute le Volume global + post-traitement caméra à une
+        /// scène générée (sans dupliquer un volume déjà présent).</summary>
         public static void AddGlobalVolumeToScene(VolumeProfile profile, Camera camera)
         {
             if (camera != null)
@@ -231,15 +302,20 @@ namespace PereNoelDash.Editor
                 var camData = camera.gameObject.GetComponent<UniversalAdditionalCameraData>();
                 if (camData == null) camData = camera.gameObject.AddComponent<UniversalAdditionalCameraData>();
                 camData.renderPostProcessing = true;
-                camData.antialiasing = AntialiasingMode.None; // MSAA x2 du pipeline suffit
+                camData.antialiasing = AntialiasingMode.None; // MSAA du pipeline
                 camData.renderShadows = true;
+                camData.dithering = true;
                 camData.volumeLayerMask = ~0;
             }
             if (profile == null) return;
-            var volumeGo = new GameObject("Global Volume");
-            var volume = volumeGo.AddComponent<Volume>();
+            Volume volume = Object.FindAnyObjectByType<Volume>();
+            if (volume == null)
+            {
+                var volumeGo = new GameObject("Global Volume");
+                volume = volumeGo.AddComponent<Volume>();
+            }
             volume.isGlobal = true;
-            volume.priority = 0f;
+            volume.priority = 0f; // le profil runtime (priorité 10) prime en jeu
             volume.weight = 1f;
             volume.profile = profile;
         }

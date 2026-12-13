@@ -37,7 +37,7 @@ namespace PereNoelDash
         public void FitBadgeLabel()
         {
             if (_labelFitted || BadgeLabel == null) return;
-            if (PrimitiveBuilder.FitLabel(BadgeLabel, 1.72f, 0.40f))
+            if (PrimitiveBuilder.FitLabel(BadgeLabel, 2.02f, 0.50f))
                 _labelFitted = true;
         }
 
@@ -50,10 +50,16 @@ namespace PereNoelDash
                 // Billboard : le panneau fait face à la caméra, texte jamais miroir.
                 Badge.rotation = _camera.transform.rotation;
             }
-            // Léger battement pour attirer l'œil sans distraire.
+            // Léger battement + échelle selon la distance : lisible dès l'apparition au loin.
             _time += Time.deltaTime;
             float pulse = 1f + Mathf.Sin(_time * 4.5f) * 0.035f;
-            Badge.localScale = _badgeBaseScale * pulse;
+            float distScale = 1f;
+            if (_camera != null)
+            {
+                float dist = Vector3.Distance(_camera.transform.position, Badge.position);
+                distScale = Mathf.Clamp(dist / 16f, 1f, 1.65f);
+            }
+            Badge.localScale = _badgeBaseScale * (pulse * distScale);
         }
     }
 }

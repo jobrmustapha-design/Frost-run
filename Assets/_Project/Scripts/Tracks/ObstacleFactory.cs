@@ -70,14 +70,14 @@ namespace PereNoelDash
             Transform badge = PrimitiveBuilder.Group(parent, "Badge", new Vector3(0f, y, 0f));
             // Cadre couleur action (émissif léger) + panneau bleu nuit + texte Baloo2.
             PrimitiveBuilder.Box(badge, "BadgeBorder", new Vector3(0f, 0f, 0.02f),
-                new Vector3(2.00f, 0.62f, 0.05f), MaterialLibrary.Get(color, 0.45f), Vector3.zero, false);
+                new Vector3(2.34f, 0.74f, 0.05f), MaterialLibrary.Get(color, 0.45f), Vector3.zero, false);
             PrimitiveBuilder.Box(badge, "BadgePanel", new Vector3(0f, 0f, -0.015f),
-                new Vector3(1.88f, 0.50f, 0.06f), PrimitiveBuilder.Mat(DesignSystem.MidnightNavy),
+                new Vector3(2.20f, 0.60f, 0.06f), PrimitiveBuilder.Mat(DesignSystem.MidnightNavy),
                 Vector3.zero, false);
             TextMesh label = PrimitiveBuilder.Label(badge, "BadgeLabel", new Vector3(0f, 0.01f, -0.07f),
-                text, color, 0.34f);
+                text, color, 0.42f);
             // Petite pointe vers l'obstacle.
-            PrimitiveBuilder.Cone(badge, "BadgePointer", new Vector3(0f, -0.44f, 0f),
+            PrimitiveBuilder.Cone(badge, "BadgePointer", new Vector3(0f, -0.54f, 0f),
                 0.13f, 0.24f, MaterialLibrary.Get(color, 0.45f), new Vector3(0f, 0f, 180f), false);
 
             view.Badge = badge;

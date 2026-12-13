@@ -29,8 +29,34 @@ namespace PereNoelDash.Editor
         [MenuItem("Frost Run/Build iOS (projet Xcode)")]
         public static void BuildIosMenu() { BuildIos(); }
 
+        // Le module Android installé par Unity CLI peut imbriquer le NDK
+        // (NDK/android-ndk-rXXc) : Unity le déclare alors "not found".
+        // On pointe explicitement les racines SDK/NDK/JDK embarquées si présentes.
+        private static void FixAndroidToolPaths()
+        {
+            string androidPlayer = Path.Combine(EditorApplication.applicationContentsPath,
+                "PlaybackEngines", "AndroidPlayer");
+            string sdk = Environment.GetEnvironmentVariable("FROST_ANDROID_SDK");
+            if (string.IsNullOrEmpty(sdk) || !Directory.Exists(sdk))
+                sdk = Path.Combine(androidPlayer, "SDK");
+            string jdk = Path.Combine(androidPlayer, "OpenJDK");
+            string ndk = Path.Combine(androidPlayer, "NDK");
+            if (!File.Exists(Path.Combine(ndk, "ndk-build")) && Directory.Exists(ndk))
+            {
+                foreach (string sub in Directory.GetDirectories(ndk, "android-ndk-*"))
+                {
+                    if (File.Exists(Path.Combine(sub, "ndk-build"))) { ndk = sub; break; }
+                }
+            }
+            if (Directory.Exists(sdk)) EditorPrefs.SetString("AndroidSdkRoot", sdk);
+            if (Directory.Exists(jdk)) EditorPrefs.SetString("JdkPath", jdk);
+            if (Directory.Exists(ndk)) EditorPrefs.SetString("AndroidNdkRoot", ndk);
+            Debug.Log("[Build] Android SDK=" + sdk + " NDK=" + ndk + " JDK=" + jdk);
+        }
+
         public static void BuildAndroidApk()
         {
+            FixAndroidToolPaths();
             string output = OutputPath("build/Android/FrostRun.apk");
             EditorUserBuildSettings.buildAppBundle = false;
             EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
@@ -39,6 +65,7 @@ namespace PereNoelDash.Editor
 
         public static void BuildAndroidAab()
         {
+            FixAndroidToolPaths();
             string output = OutputPath("build/Android/FrostRun.aab");
             EditorUserBuildSettings.buildAppBundle = true;
             EditorUserBuildSettings.exportAsGoogleAndroidProject = false;

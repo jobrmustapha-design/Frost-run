@@ -5,8 +5,12 @@ namespace PereNoelDash
     /// <summary>
     /// Segments de piste procéduraux de 20 unités (Z de -10 à +10, origine au centre).
     /// 3 voies, largeur de voie 2,2 (x = -2,2 / 0 / +2,2). Aucun collider.
-    /// PRIORITÉ : Royaume de glace riche et varié (sapins décorés, chalets aux
-    /// fenêtres chaudes, lampadaires, arches de guirlandes, neige).
+    /// PRIORITÉ : Royaume de glace premium — piste en glace texturée
+    /// procédurale (voies polies, traces de glisse, gloss/normales), profondeur
+    /// en couches (forêt silhouette fusionnée, montagnes), chalets/lampadaires/
+    /// arches très émissifs pour le bloom, neige dense + lucioles dorées.
+    /// Budget : ~390-410 renderers/segment glace (contre ~650-720 avant),
+    /// matériaux et textures cachés partagés, aucune allocation par frame.
     /// Néon / Jungle / Désert : silhouettes propres, à développer ensuite.
     /// Variantes 0..3 déterministes (même variante = même segment, recyclage propre).
     /// Ciel / fog / soleil : gérés par le bootstrap via GameCatalog.
@@ -38,9 +42,14 @@ namespace PereNoelDash
         }
 
         // ---------- sol + piste 3 voies (commun, reskiné) ----------
+        // Glace premium : texture procédurale cachée (albédo + gloss + normales),
+        // tuile de 5 unités le long de Z (répétée 4x par segment), voies polies
+        // sombres, traces de glisse, givre entre voies, neige aux bords,
+        // tirets dorés incrustés, fissures et étincelles. Remplace ~25 micro-meshes.
         private static void BuildGroundAndTrack(Transform t, TrackId track)
         {
             TrackDefinition def = GameCatalog.Track(track);
+            bool ice = track == TrackId.IceKingdom;
             Color bedColor;
             Color curbColor;
             switch (track)
@@ -48,139 +57,461 @@ namespace PereNoelDash
                 case TrackId.NeonCity: bedColor = PrimitiveBuilder.Hex(0x20284A); curbColor = PrimitiveBuilder.Hex(0x2A1454); break;
                 case TrackId.Jungle: bedColor = PrimitiveBuilder.Hex(0x9A7B4F); curbColor = PrimitiveBuilder.Hex(0x2F6B3A); break;
                 case TrackId.GoldenDesert: bedColor = PrimitiveBuilder.Hex(0xD9A44A); curbColor = PrimitiveBuilder.Hex(0xB45309); break;
-                default: bedColor = PrimitiveBuilder.Hex(0xCDEFFF); curbColor = DesignSystem.SoftWhite; break;
+                default: bedColor = PrimitiveBuilder.Hex(0x8FC9F0); curbColor = DesignSystem.SoftWhite; break;
             }
 
             // Sol large + piste surélevée dont le dessus est exactement y = 0.
+            // Glace : neige texturée (étincelles, ombres bleues) au sol et bas-côtés.
+            Material groundMat = ice ? SnowGroundMaterial(false) : PrimitiveBuilder.Mat(def.GroundColor);
             PrimitiveBuilder.Box(t, "Ground", new Vector3(0f, -0.37f, 0f),
-                new Vector3(34f, 0.50f, SegmentLength), PrimitiveBuilder.Mat(def.GroundColor),
-                Vector3.zero, false);
-            // Bas-côtés au niveau de la piste : les props reposent à y = 0.
+                new Vector3(34f, 0.50f, SegmentLength), groundMat, Vector3.zero, false);
             Color apronColor = def.GroundColor * 0.94f;
             apronColor.a = 1f;
+            Material apronMat = ice ? SnowGroundMaterial(true) : PrimitiveBuilder.Mat(apronColor);
             for (int side = -1; side <= 1; side += 2)
             {
                 PrimitiveBuilder.Box(t, "Apron", new Vector3(side * 8.0f, -0.12f, 0f),
-                    new Vector3(8.2f, 0.24f, SegmentLength), PrimitiveBuilder.Mat(apronColor),
-                    Vector3.zero, false);
+                    new Vector3(8.2f, 0.24f, SegmentLength), apronMat, Vector3.zero, false);
             }
             PrimitiveBuilder.Box(t, "TrackBed", new Vector3(0f, -0.12f, 0f),
-                new Vector3(7.70f, 0.24f, SegmentLength), PrimitiveBuilder.Mat(bedColor),
-                Vector3.zero, false);
+                new Vector3(7.70f, 0.24f, SegmentLength),
+                ice ? IceTrackMaterial() : PrimitiveBuilder.Mat(bedColor), Vector3.zero, false);
 
-            // Lignes de séparation de voies + bordures lumineuses.
-            Material laneLine = MaterialLibrary.Get(def.LaneColor, track == TrackId.IceKingdom ? 0.25f : 0.85f);
-            Material edgeLine = MaterialLibrary.Get(def.AccentColor, 0.8f);
+            // Lignes de séparation de voies + bordures lumineuses (lisibles, pas criardes).
+            Material laneLine = MaterialLibrary.Get(ice ? PrimitiveBuilder.Hex(0x2E9BD8) : def.LaneColor, ice ? 0.50f : 0.85f);
+            Material edgeLine = MaterialLibrary.Get(def.AccentColor, ice ? 0.95f : 0.8f);
             for (int side = -1; side <= 1; side += 2)
             {
                 PrimitiveBuilder.Box(t, "LaneLine", new Vector3(side * 1.1f, 0.012f, 0f),
-                    new Vector3(0.10f, 0.025f, SegmentLength), laneLine, Vector3.zero, false);
+                    new Vector3(0.13f, 0.025f, SegmentLength), laneLine, Vector3.zero, false);
                 PrimitiveBuilder.Box(t, "EdgeLine", new Vector3(side * 3.45f, 0.014f, 0f),
-                    new Vector3(0.16f, 0.028f, SegmentLength), edgeLine, Vector3.zero, false);
-                PrimitiveBuilder.Box(t, "Curb", new Vector3(side * 3.95f, 0.08f, 0f),
-                    new Vector3(0.48f, 0.32f, SegmentLength), PrimitiveBuilder.Mat(curbColor),
-                    Vector3.zero, false);
+                    new Vector3(0.15f, 0.028f, SegmentLength), edgeLine, Vector3.zero, false);
             }
-            // Tirets centraux par voie (sensation de vitesse).
-            Material dash = PrimitiveBuilder.Mat(track == TrackId.IceKingdom
-                ? DesignSystem.SoftWhite : def.LaneColor);
-            for (int lane = -1; lane <= 1; lane++)
+            if (!ice)
+            {
+                // Tirets centraux par voie (sensation de vitesse) — sur glace ils
+                // sont incrustés dans la texture, aucun mesh supplémentaire.
+                Material dash = MaterialLibrary.Get(def.LaneColor, 0.55f);
+                for (int lane = -1; lane <= 1; lane++)
+                    for (int i = 0; i < 4; i++)
+                        PrimitiveBuilder.Box(t, "Dash", new Vector3(lane * LaneWidth, 0.010f, -7.5f + i * 5f),
+                            new Vector3(0.20f, 0.02f, 1.15f), dash, Vector3.zero, false);
+                for (int side = -1; side <= 1; side += 2)
+                    PrimitiveBuilder.Box(t, "Curb", new Vector3(side * 3.95f, 0.08f, 0f),
+                        new Vector3(0.48f, 0.32f, SegmentLength), PrimitiveBuilder.Mat(curbColor),
+                        Vector3.zero, false);
+                return;
+            }
+
+            // ---- Bordures sculptées : blocs arrondis rouge/blanc alternés,
+            //      chapeau de neige continu (congère), bornes dorées. ----
+            Material curbWhite = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            Material curbRed = PrimitiveBuilder.MatHex(0xC93A47);
+            Material driftSnow = SnowGroundMaterial(true);
+            Material goldBall = MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.85f);
+            for (int side = -1; side <= 1; side += 2)
             {
                 for (int i = 0; i < 4; i++)
                 {
-                    PrimitiveBuilder.Box(t, "Dash", new Vector3(lane * LaneWidth, 0.010f, -7.5f + i * 5f),
-                        new Vector3(0.15f, 0.02f, 0.95f), dash, Vector3.zero, false);
+                    PrimitiveBuilder.RoundedBox(t, "CurbBlock",
+                        new Vector3(side * 3.95f, 0.10f, -7.5f + i * 5f),
+                        new Vector3(0.54f, 0.36f, 4.90f), 0.13f,
+                        i % 2 == 0 ? curbWhite : curbRed, Vector3.zero, false);
                 }
-            }
-            if (track == TrackId.IceKingdom)
-            {
-                // Reflets de glace : bandes claires peu rugueuses au centre des voies.
-                Material iceSheen = MaterialLibrary.Get(PrimitiveBuilder.Hex(0xEAF9FF), 0.38f);
-                for (int lane = -1; lane <= 1; lane++)
+                for (int i = 0; i < 2; i++)
                 {
-                    PrimitiveBuilder.Box(t, "IceSheen", new Vector3(lane * LaneWidth, 0.006f, 0f),
-                        new Vector3(1.55f, 0.012f, SegmentLength), iceSheen, Vector3.zero, false);
+                    // Congère longue aux extrémités rondes, ombre bleutée dessous.
+                    PrimitiveBuilder.Sphere(t, "CurbDrift",
+                        new Vector3(side * 4.42f, 0.02f, -5f + i * 10f),
+                        new Vector3(0.95f, 0.42f, 9.4f), driftSnow, Vector3.zero, false);
+                    PrimitiveBuilder.Sphere(t, "CurbSnowCap",
+                        new Vector3(side * 3.95f, 0.30f, -5f + i * 10f),
+                        new Vector3(0.62f, 0.26f, 9.2f), curbWhite, Vector3.zero, false);
                 }
-                // Congères sculptées le long des bordures + bornes sucre d'orge.
-                Material driftSnow = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
-                Material candyRed = PrimitiveBuilder.MatHex(0xD62839);
-                for (int side = -1; side <= 1; side += 2)
+                for (int i = 0; i < 2; i++)
                 {
-                    for (int i = 0; i < 5; i++)
-                    {
-                        float z = -8f + i * 4f;
-                        PrimitiveBuilder.Sphere(t, "CurbDrift", new Vector3(side * 4.38f, 0.04f, z),
-                            new Vector3(0.80f, 0.36f, 1.90f), driftSnow, Vector3.zero, false);
-                    }
-                    for (int i = 0; i < 3; i++)
-                    {
-                        float z = -6.6f + i * 6.6f;
-                        PrimitiveBuilder.Cylinder(t, "CandyBollard", new Vector3(side * 4.18f, 0.30f, z),
-                            0.09f, 0.60f, driftSnow, Vector3.zero, false);
-                        PrimitiveBuilder.Torus(t, "BollardRing", new Vector3(side * 4.18f, 0.38f, z),
-                            0.095f, 0.032f, candyRed, new Vector3(90f, 0f, 0f), false);
-                        PrimitiveBuilder.Sphere(t, "BollardTop", new Vector3(side * 4.18f, 0.64f, z),
-                            0.15f, MaterialLibrary.Get(DesignSystem.PremiumGold, 0.7f), Vector3.zero, false);
-                    }
+                    float z = -7.5f + i * 10f;
+                    PrimitiveBuilder.Cylinder(t, "CandyBollard", new Vector3(side * 4.18f, 0.28f, z),
+                        0.10f, 0.56f, curbRed, Vector3.zero, false);
+                    PrimitiveBuilder.Sphere(t, "BollardTop", new Vector3(side * 4.18f, 0.64f, z),
+                        0.20f, goldBall, Vector3.zero, false);
                 }
-                // Bordures rayées rouge/blanc type piste de Noël.
-                Material red = PrimitiveBuilder.MatHex(0xD62839);
-                for (int side = -1; side <= 1; side += 2)
+                // Flaques de lumière chaude sous les lampadaires (faux halo au sol,
+                // reflet doré sur la glace au premier plan).
+                for (int i = 0; i < 2; i++)
                 {
-                    for (int i = 0; i < 8; i++)
-                    {
-                        if (i % 2 == 0) continue;
-                        PrimitiveBuilder.Box(t, "CurbStripe", new Vector3(side * 3.95f, 0.25f, -8.75f + i * 2.5f),
-                            new Vector3(0.50f, 0.06f, 1.25f), red, Vector3.zero, false);
-                    }
+                    GameObject pool = PrimitiveBuilder.Disc(t, "LampPool",
+                        new Vector3(side * 3.55f, 0.018f, -5f + i * 10f), 1.55f, 0.012f,
+                        MaterialLibrary.GetTransparent(new Color(1f, 0.72f, 0.38f, 0.16f), 0.55f));
+                    MeshRenderer mr = pool.GetComponent<MeshRenderer>();
+                    if (mr != null) mr.sortingOrder = 1;
                 }
             }
         }
 
         // =====================================================================
+        // TEXTURES PROCÉDURALES CACHÉES (générées une fois, partagées)
+        // =====================================================================
+        private static Material _iceTrackMat;
+        private static Material _snowGroundMat;
+        private static Material _snowApronMat;
+
+        private static Shader LitShaderCached()
+        {
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null) shader = Shader.Find("Standard");
+            return shader;
+        }
+
+        private static void SetMap(Material mat, string urpName, string legacyName,
+            Texture2D tex, Vector2 scale)
+        {
+            if (tex == null) return;
+            if (mat.HasProperty(urpName))
+            {
+                mat.SetTexture(urpName, tex);
+                mat.SetTextureScale(urpName, scale);
+            }
+            if (legacyName != null && mat.HasProperty(legacyName))
+            {
+                mat.SetTexture(legacyName, tex);
+                mat.SetTextureScale(legacyName, scale);
+            }
+        }
+
+        private static Material IceTrackMaterial()
+        {
+            if (_iceTrackMat != null) return _iceTrackMat;
+            Texture2D albedo, gloss, normal;
+            BuildIceTextures(out albedo, out gloss, out normal);
+            Material mat = new Material(LitShaderCached())
+            {
+                name = "PND_IceTrack",
+                hideFlags = HideFlags.DontSave
+            };
+            Vector2 scale = new Vector2(1f, 4f); // tuile 5 u le long du segment
+            SetMap(mat, "_BaseMap", "_MainTex", albedo, scale);
+            SetMap(mat, "_MetallicGlossMap", "_MetallicGlossMap", gloss, scale);
+            SetMap(mat, "_BumpMap", "_BumpMap", normal, scale);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+            // La gloss map porte la rugosité par zone (voies miroir, givre mat).
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 1f);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.96f);
+            if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.96f);
+            if (mat.HasProperty("_BumpScale")) mat.SetFloat("_BumpScale", 0.55f);
+            if (mat.HasProperty("_EnvironmentReflections")) mat.SetFloat("_EnvironmentReflections", 1f);
+            if (mat.HasProperty("_SpecularHighlights")) mat.SetFloat("_SpecularHighlights", 1f);
+            mat.EnableKeyword("_METALLICGLOSSMAP");
+            mat.EnableKeyword("_NORMALMAP");
+            _iceTrackMat = mat;
+            return mat;
+        }
+
+        private static Material SnowGroundMaterial(bool apron)
+        {
+            if (apron && _snowApronMat != null) return _snowApronMat;
+            if (!apron && _snowGroundMat != null) return _snowGroundMat;
+            Material mat = new Material(LitShaderCached())
+            {
+                name = apron ? "PND_SnowApron" : "PND_SnowGround",
+                hideFlags = HideFlags.DontSave
+            };
+            Vector2 scale = apron ? new Vector2(2f, 5f) : new Vector2(8f, 5f);
+            SetMap(mat, "_BaseMap", "_MainTex", SnowTexture(), scale);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.52f);
+            if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.52f);
+            if (mat.HasProperty("_EnvironmentReflections")) mat.SetFloat("_EnvironmentReflections", 1f);
+            if (apron) _snowApronMat = mat; else _snowGroundMat = mat;
+            return mat;
+        }
+
+        private static Texture2D _snowTex;
+        private static Texture2D SnowTexture()
+        {
+            if (_snowTex != null) return _snowTex;
+            const int size = 256;
+            Color32[] pixels = new Color32[size * size];
+            Color bright = PrimitiveBuilder.Hex(0xF2F8FF);
+            Color shadow = PrimitiveBuilder.Hex(0xA9C6E8);
+            Color mid = PrimitiveBuilder.Hex(0xD7E8F8);
+            for (int y = 0; y < size; y++)
+            {
+                float v = y / (float)size;
+                for (int x = 0; x < size; x++)
+                {
+                    float u = x / (float)size;
+                    float blotch = Fbm(u, v, 3, 3, 4);
+                    float grain = Fbm(u, v, 24, 24, 3);
+                    Color c = Color.Lerp(shadow, mid, Mathf.Clamp01(blotch * 1.5f));
+                    c = Color.Lerp(c, bright, Mathf.Clamp01((grain - 0.45f) * 1.6f));
+                    if (Hash01(x, y) > 0.9965f) c = Color.white; // étincelle de neige
+                    pixels[y * size + x] = c;
+                }
+            }
+            _snowTex = MakeTexture(size, pixels, false);
+            return _snowTex;
+        }
+
+        private static void BuildIceTextures(out Texture2D albedoTex,
+            out Texture2D glossTex, out Texture2D normalTex)
+        {
+            const int size = 512;
+            Color[] pixels = new Color[size * size];
+            Color32[] gloss = new Color32[size * size];
+            Color polished = PrimitiveBuilder.Hex(0x4E96CC); // voie glissée, sombre
+            Color polishedCore = PrimitiveBuilder.Hex(0x3E82BC);
+            Color frost = PrimitiveBuilder.Hex(0xBFE3F8);    // givre entre voies
+            Color snowEdge = PrimitiveBuilder.Hex(0xEFF7FF);
+            Color dashGold = PrimitiveBuilder.Hex(0xFFE9A8);
+            float[] laneCenters = { -LaneWidth, 0f, LaneWidth };
+
+            for (int y = 0; y < size; y++)
+            {
+                float v = y / (float)size;
+                for (int x = 0; x < size; x++)
+                {
+                    float u = x / (float)size;
+                    float worldX = (u - 0.5f) * 7.70f;
+                    float laneDist = 10f;
+                    for (int l = 0; l < 3; l++)
+                        laneDist = Mathf.Min(laneDist, Mathf.Abs(worldX - laneCenters[l]));
+
+                    float polish = 1f - Mathf.SmoothStep(0.52f, 1.08f, laneDist);
+                    float blotch = Fbm(u, v, 3, 3, 4);
+                    float grain = Fbm(u, v, 28, 28, 3);
+                    Color c = Color.Lerp(frost, polished, polish * 0.88f);
+                    c = Color.Lerp(c, polishedCore,
+                        (1f - Mathf.SmoothStep(0f, 0.42f, laneDist)) * 0.55f);
+                    float shade = 0.92f + blotch * 0.14f + (grain - 0.5f) * 0.10f;
+                    c.r *= shade; c.g *= shade; c.b *= shade;
+
+                    // Traces de glisse : deux sillons sombres par voie.
+                    float grooveDist = 10f;
+                    for (int l = 0; l < 3; l++)
+                    {
+                        grooveDist = Mathf.Min(grooveDist,
+                            Mathf.Abs(worldX - (laneCenters[l] - 0.34f)));
+                        grooveDist = Mathf.Min(grooveDist,
+                            Mathf.Abs(worldX - (laneCenters[l] + 0.34f)));
+                    }
+                    float groove = Mathf.Exp(-(grooveDist / 0.040f) * (grooveDist / 0.040f));
+                    float grooveFade = 0.65f + 0.35f * Mathf.Sin(v * Mathf.PI * 4f + laneDist * 3f);
+                    c = Color.Lerp(c, polishedCore * 0.72f, groove * 0.45f * grooveFade);
+
+                    // Liseré de givre sur les séparations de voies.
+                    float sepDist = Mathf.Abs(Mathf.Abs(worldX) - 1.1f);
+                    float sep = Mathf.Exp(-(sepDist / 0.05f) * (sepDist / 0.05f));
+                    c = Color.Lerp(c, Color.white, sep * 0.35f);
+
+                    // Neige soufflée sur les bords, en plaques irrégulières.
+                    float edge = Mathf.SmoothStep(2.95f, 3.80f, Mathf.Abs(worldX));
+                    float patch = edge > 0.001f
+                        ? Mathf.Clamp01((Fbm(u, v, 5, 5, 3) - 0.32f) * 2.2f) : 0f;
+                    c = Color.Lerp(c, snowEdge, edge * (0.35f + 0.65f * patch));
+
+                    // Joint transversal givré (rythme + vitesse au premier plan).
+                    float seamDist = Mathf.Min(v, 1f - v);
+                    float seam = Mathf.Exp(-(seamDist / 0.010f) * (seamDist / 0.010f));
+                    c = Color.Lerp(c, Color.white, seam * 0.22f);
+                    float band = 0.985f + 0.015f * Mathf.Sin(v * Mathf.PI * 4f);
+                    c.r *= band; c.g *= band; c.b *= band;
+
+                    // Tiret doré incrusté au centre de chaque voie (1 par tuile).
+                    float dv = Mathf.Abs(v - 0.5f);
+                    if (laneDist < 0.17f && dv < 0.13f)
+                    {
+                        float dashA = (1f - Mathf.SmoothStep(0.085f, 0.115f, laneDist))
+                                    * (1f - Mathf.SmoothStep(0.085f, 0.115f, dv));
+                        c = Color.Lerp(c, dashGold, dashA * 0.92f);
+                    }
+
+                    // Étincelles cristallines éparses.
+                    float sparkle = Hash01(x * 3 + 17, y * 5 + 31);
+                    if (sparkle > 0.9972f) c = Color.Lerp(c, Color.white, 0.85f);
+                    c.a = 1f;
+                    pixels[y * size + x] = c;
+
+                    // Gloss : voies quasi miroir, givre satiné, neige mate.
+                    float smooth = Mathf.Lerp(0.48f, 0.97f, polish);
+                    smooth -= edge * 0.22f + (grain - 0.5f) * 0.12f + groove * 0.10f;
+                    gloss[y * size + x] = new Color32(20, 0, 0,
+                        (byte)Mathf.RoundToInt(Mathf.Clamp01(smooth) * 255f));
+                }
+            }
+
+            // Fissures fines claires, surtout dans les zones polies (wrap en V).
+            System.Random rng = new System.Random(20261213);
+            for (int i = 0; i < 30; i++)
+            {
+                float px = (float)rng.NextDouble() * size;
+                float py = (float)rng.NextDouble() * size;
+                float angle = (float)rng.NextDouble() * Mathf.PI * 2f;
+                int steps = 18 + rng.Next(46);
+                for (int s = 0; s < steps; s++)
+                {
+                    angle += ((float)rng.NextDouble() - 0.5f) * 0.55f;
+                    px += Mathf.Cos(angle) * 1.6f;
+                    py += Mathf.Sin(angle) * 1.6f;
+                    int ix = Mathf.Clamp(Mathf.RoundToInt(px), 0, size - 1);
+                    int iy = ((Mathf.RoundToInt(py) % size) + size) % size;
+                    int idx = iy * size + ix;
+                    pixels[idx] = Color.Lerp(pixels[idx], Color.white, 0.38f);
+                }
+            }
+
+            Color32[] albedo = new Color32[size * size];
+            for (int i = 0; i < pixels.Length; i++) albedo[i] = pixels[i];
+            albedoTex = MakeTexture(size, albedo, false);
+            glossTex = MakeTexture(size, gloss, true);
+            normalTex = BuildIceNormalTexture(256);
+        }
+
+        private static Texture2D BuildIceNormalTexture(int size)
+        {
+            Color32[] pixels = new Color32[size * size];
+            float step = 1f / size;
+            for (int y = 0; y < size; y++)
+            {
+                float v = y / (float)size;
+                for (int x = 0; x < size; x++)
+                {
+                    float u = x / (float)size;
+                    float hx = IceHeight(u + step, v) - IceHeight(u - step, v);
+                    float hy = IceHeight(u, v + step) - IceHeight(u, v - step);
+                    Vector3 n = new Vector3(-hx * 2.4f, -hy * 2.4f, 1f).normalized;
+                    pixels[y * size + x] = new Color32(
+                        (byte)Mathf.RoundToInt((n.x * 0.5f + 0.5f) * 255f),
+                        (byte)Mathf.RoundToInt((n.y * 0.5f + 0.5f) * 255f),
+                        (byte)Mathf.RoundToInt((n.z * 0.5f + 0.5f) * 255f), 255);
+                }
+            }
+            return MakeTexture(size, pixels, true);
+        }
+
+        private static float IceHeight(float u, float v)
+        {
+            return Fbm(u, v, 10, 10, 4) * 0.65f + Fbm(u, v, 40, 40, 2) * 0.35f;
+        }
+
+        private static Texture2D MakeTexture(int size, Color32[] pixels, bool linear)
+        {
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, true, linear)
+            {
+                name = linear ? "PND_ProcLinear" : "PND_ProcAlbedo",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 8,
+                hideFlags = HideFlags.DontSave
+            };
+            tex.SetPixels32(pixels);
+            tex.Apply(true, true);
+            return tex;
+        }
+
+        // Bruit de valeur périodique (tuilable en U et V), déterministe.
+        private static float Hash01(int ix, int iy)
+        {
+            unchecked
+            {
+                int h = ix * 374761393 + iy * 668265263;
+                h = (h ^ (h >> 13)) * 1274126177;
+                return ((h ^ (h >> 16)) & 0xffff) / 65535f;
+            }
+        }
+
+        private static float ValueNoise(float u, float v, int periodX, int periodY)
+        {
+            float fx = u * periodX;
+            float fy = v * periodY;
+            int ix = Mathf.FloorToInt(fx);
+            int iy = Mathf.FloorToInt(fy);
+            float tx = fx - ix;
+            float ty = fy - iy;
+            float sx = tx * tx * (3f - 2f * tx);
+            float sy = ty * ty * (3f - 2f * ty);
+            int x0 = ((ix % periodX) + periodX) % periodX;
+            int x1 = (x0 + 1) % periodX;
+            int y0 = ((iy % periodY) + periodY) % periodY;
+            int y1 = (y0 + 1) % periodY;
+            float a = Hash01(x0, y0);
+            float b = Hash01(x1, y0);
+            float c = Hash01(x0, y1);
+            float d = Hash01(x1, y1);
+            return Mathf.Lerp(Mathf.Lerp(a, b, sx), Mathf.Lerp(c, d, sx), sy);
+        }
+
+        private static float Fbm(float u, float v, int periodX, int periodY, int octaves)
+        {
+            float sum = 0f;
+            float amp = 0.5f;
+            float norm = 0f;
+            for (int i = 0; i < octaves; i++)
+            {
+                sum += ValueNoise(u, v, periodX, periodY) * amp;
+                norm += amp;
+                periodX *= 2;
+                periodY *= 2;
+                amp *= 0.5f;
+            }
+            return sum / norm;
+        }
+
+        // =====================================================================
         // ROYAUME DE GLACE — circuit prioritaire, le plus riche
+        // Profondeur en couches : premier plan (congères, cadeaux tombés) ->
+        // sapins/chalets/lampadaires -> forêt silhouette bleu nuit (fusionnée
+        // en 2 meshes) -> montagnes enneigées. Pièces moins nombreuses mais
+        // plus grandes et lisibles que l'ancienne version (~650 renderers).
         // =====================================================================
         private static void BuildIceProps(Transform t, int variant, System.Random rng)
         {
-            // Sapins proches décorés + sapins lointains simples (profondeur).
             float[] nearZ = { -7.5f, 2.5f };
-            float[] farZ = { -2.5f };
             for (int side = -1; side <= 1; side += 2)
             {
                 for (int i = 0; i < nearZ.Length; i++)
                 {
-                    float scale = 0.95f + (float)rng.NextDouble() * 0.35f;
-                    PineTree(t, new Vector3(side * 5.6f, 0f, nearZ[i] + side * 0.4f), scale, true, rng);
+                    float scale = 1.05f + (float)rng.NextDouble() * 0.35f;
+                    // Un sapin « héros » décoré par côté, l'autre semi-décoré.
+                    PineTree(t, new Vector3(side * 5.7f, 0f, nearZ[i] + side * 0.4f),
+                        scale, i == 0, rng);
                 }
-                for (int i = 0; i < farZ.Length; i++)
-                {
-                    float scale = 1.35f + (float)rng.NextDouble() * 0.5f;
-                    PineTree(t, new Vector3(side * 8.6f, 0f, farZ[i] + (side > 0 ? 9f : 0f)), scale, false, rng);
-                }
+                // Sapin lointain simple, plus grand (silhouette intermédiaire).
+                float farScale = 1.55f + (float)rng.NextDouble() * 0.45f;
+                PineTree(t, new Vector3(side * 8.8f, 0f, side > 0 ? 6.5f : -2.5f),
+                    farScale, false, rng);
                 // Lampadaires chauds le long de la piste.
                 LampPost(t, new Vector3(side * 4.45f, 0f, -5f), side);
                 LampPost(t, new Vector3(side * 4.45f, 0f, 5f), side);
-                // Monticules de neige + cristaux de glace.
-                for (int i = 0; i < 4; i++)
+                // Congères sculptées teintées (ombre bleue / neige claire).
+                for (int i = 0; i < 3; i++)
                 {
-                    float z = -8.5f + i * 5.2f + (float)rng.NextDouble() * 1.6f;
-                    float x = side * (4.8f + (float)rng.NextDouble() * 2.6f);
-                    PrimitiveBuilder.Sphere(t, "SnowMound", new Vector3(x, -0.05f, z),
-                        new Vector3(1.1f + (float)rng.NextDouble(), 0.42f, 0.9f),
-                        PrimitiveBuilder.Mat(DesignSystem.SoftWhite), Vector3.zero, false);
+                    float z = -8f + i * 7f + (float)rng.NextDouble() * 2f;
+                    float x = side * (5.0f + (float)rng.NextDouble() * 2.4f);
+                    PrimitiveBuilder.Sphere(t, "SnowMound", new Vector3(x, -0.06f, z),
+                        new Vector3(1.5f + (float)rng.NextDouble() * 0.9f, 0.52f, 1.15f),
+                        i % 2 == 0 ? SnowGroundMaterial(true)
+                            : PrimitiveBuilder.Mat(PrimitiveBuilder.Hex(0xC4DDF4)),
+                        Vector3.zero, false);
                 }
-                IceCrystals(t, new Vector3(side * 4.9f, 0f, variant % 2 == 0 ? -0.5f : 8.6f), rng);
+                IceCrystals(t, new Vector3(side * 4.95f, 0f, variant % 2 == 0 ? -0.5f : 8.6f), rng);
             }
 
-            // Profondeur : montagnes enneigées lointaines + barrières sucre d'orge.
-            Mountain(t, new Vector3(-13.5f, 0f, -6f), 1.15f);
-            Mountain(t, new Vector3(13.5f, 0f, 5f), 1.35f);
-            Mountain(t, new Vector3(-14.5f, 0f, 7f), 0.85f);
-            Mountain(t, new Vector3(14.5f, 0f, -8f), 0.95f);
+            // Château de glace lointain (réf. accueil premium), côté alterné.
+            if (variant % 2 == 0) IceCastle(t, variant == 0 ? -13.8f : 13.8f, 1f);
+            // Couches lointaines : forêt silhouette fusionnée + grandes montagnes.
+            SilhouetteForest(t, variant);
+            Mountain(t, new Vector3(-14.6f, 0f, -5f), 1.45f);
+            Mountain(t, new Vector3(14.6f, 0f, 4f), 1.65f);
+            Mountain(t, new Vector3(-15.0f, 0f, 8f), 1.05f);
             CandyFence(t, -4.55f, -1.5f);
             CandyFence(t, 4.55f, 8.2f);
-            GiftPile(t, new Vector3(-5.15f, 0f, -3.4f), 1.0f, rng);
-            GiftPile(t, new Vector3(5.15f, 0f, 1.8f), 0.85f, rng);
+            GiftPile(t, new Vector3(-5.2f, 0f, -3.4f), 1.05f, rng);
+            GiftPile(t, new Vector3(5.2f, 0f, 1.8f), 0.9f, rng);
+            FallenDetails(t, variant, rng);
 
             switch (variant)
             {
@@ -190,15 +521,18 @@ namespace PereNoelDash
                     break;
                 case 1: // Arche de guirlandes au centre + bonhomme décoratif
                     GarlandArch(t, 0f);
-                    MiniSnowman(t, new Vector3(-5.0f, 0f, 6.8f), 0.8f);
-                    Chalet(t, new Vector3(7.8f, 0f, -5.5f), 1, 0.85f);
+                    MiniSnowman(t, new Vector3(-5.0f, 0f, 6.8f), 0.85f);
+                    Chalet(t, new Vector3(7.8f, 0f, -5.5f), 1, 0.88f);
                     break;
                 case 2: // Grand sapin de Noël + chalet + lac gelé
-                    PineTree(t, new Vector3(-6.4f, 0f, 0.5f), 1.9f, true, rng);
+                    PineTree(t, new Vector3(-6.5f, 0f, 0.5f), 2.0f, true, rng);
                     Chalet(t, new Vector3(7.6f, 0f, -1.5f), 1, 1.05f);
-                    PrimitiveBuilder.Disc(t, "FrozenPond", new Vector3(6.2f, 0.015f, 6.5f), 1.7f, 0.03f,
-                        MaterialLibrary.GetTransparent(new Color(0.62f, 0.86f, 1f, 0.85f), 0.25f));
-                    MiniSnowman(t, new Vector3(5.1f, 0f, 5.2f), 0.65f);
+                    PrimitiveBuilder.Disc(t, "FrozenPondRim", new Vector3(6.3f, 0.012f, 6.5f),
+                        1.95f, 0.025f, PrimitiveBuilder.Mat(DesignSystem.SoftWhite));
+                    PrimitiveBuilder.Disc(t, "FrozenPond", new Vector3(6.3f, 0.028f, 6.5f),
+                        1.75f, 0.03f,
+                        MaterialLibrary.GetIceTransparent(new Color(0.55f, 0.82f, 1f, 0.88f), 0.30f));
+                    MiniSnowman(t, new Vector3(5.1f, 0f, 5.0f), 0.68f);
                     break;
                 default: // Arche + chalet + panneau Pôle Nord
                     GarlandArch(t, -2f);
@@ -208,439 +542,526 @@ namespace PereNoelDash
             }
         }
 
-        private static void PineTree(Transform parent, Vector3 pos, float scale, bool decorated, System.Random rng)
+        // Château de glace : tours cyan émissives + fenêtres chaudes, silhouette
+        // lointaine bon marché (~15 renderers, aucun shadow casting).
+        private static void IceCastle(Transform parent, float x, float z)
         {
-            Transform tree = PrimitiveBuilder.Group(parent, "PineTree", pos,
-                new Vector3(0f, (float)rng.NextDouble() * 360f, 0f));
-            tree.localScale = Vector3.one * scale;
-            // Variantes de teinte déterministes : vert profond / émeraude / bleuté.
-            int tone = rng.Next(3);
-            Material pine = PrimitiveBuilder.MatHex(tone == 0 ? 0x166534 : tone == 1 ? 0x15803D : 0x0F766E);
-            Material pineDark = PrimitiveBuilder.MatHex(tone == 0 ? 0x14532D : tone == 1 ? 0x166534 : 0x115E59);
-            Material snow = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
-            PrimitiveBuilder.Cylinder(tree, "Trunk", new Vector3(0f, 0.35f, 0f), 0.16f, 0.70f,
-                PrimitiveBuilder.MatHex(0x5C3D24));
-            PrimitiveBuilder.Torus(tree, "TrunkRing", new Vector3(0f, 0.30f, 0f), 0.17f, 0.035f,
-                PrimitiveBuilder.MatHex(0x7A4E2A), new Vector3(90f, 0f, 0f), false);
-            // 4 étages décalés, teintes alternées, jupes de branches sculptées.
-            PrimitiveBuilder.Cone(tree, "Tier1", new Vector3(0f, 1.05f, 0f), 1.12f, 1.45f, pineDark);
-            PrimitiveBuilder.Cone(tree, "Tier2", new Vector3(0.05f, 1.78f, 0f), 0.88f, 1.28f, pine);
-            PrimitiveBuilder.Cone(tree, "Tier3", new Vector3(-0.04f, 2.45f, 0.03f), 0.64f, 1.12f, pineDark);
-            PrimitiveBuilder.Cone(tree, "Tier4", new Vector3(0f, 3.02f, 0f), 0.40f, 0.95f, pine);
-            // Touffes de branches autour des deux étages bas (silhouette cartoon).
-            int skirtCount = decorated ? 7 : 5;
-            for (int i = 0; i < skirtCount; i++)
+            Transform castle = PrimitiveBuilder.Group(parent, "IceCastle", new Vector3(x, 0f, z));
+            Material ice = MaterialLibrary.GetIce(PrimitiveBuilder.Hex(0x7FD4F2), 0.35f);
+            Material iceDark = MaterialLibrary.GetIce(PrimitiveBuilder.Hex(0x3E8FC4), 0.22f);
+            Material roof = MaterialLibrary.GetIce(PrimitiveBuilder.Hex(0xBDEFFF), 0.45f);
+            Material window = MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFC247), 1.8f);
+            // Socle rocheux enneigé + corps central + 3 tours.
+            PrimitiveBuilder.Cone(castle, "CastleBase", new Vector3(0f, 1.1f, 0f), 3.4f, 2.4f,
+                PrimitiveBuilder.Mat(PrimitiveBuilder.Hex(0x5B7FA6)), Vector3.zero, false);
+            PrimitiveBuilder.Box(castle, "CastleKeep", new Vector3(0f, 3.6f, 0f),
+                new Vector3(3.2f, 3.4f, 2.6f), iceDark, Vector3.zero, false);
+            float[] towerX = { -2.1f, 0f, 2.1f };
+            float[] towerH = { 5.2f, 7.4f, 5.8f };
+            for (int i = 0; i < 3; i++)
             {
-                float a = i / (float)skirtCount * Mathf.PI * 2f;
-                PrimitiveBuilder.Sphere(tree, "BranchSkirt",
-                    new Vector3(Mathf.Cos(a) * 0.88f, 0.62f, Mathf.Sin(a) * 0.88f),
-                    new Vector3(0.62f, 0.34f, 0.62f), i % 2 == 0 ? pineDark : pine, Vector3.zero, false);
-                if (decorated && i % 2 == 0)
-                    PrimitiveBuilder.Sphere(tree, "BranchSkirt2",
-                        new Vector3(Mathf.Cos(a + 0.45f) * 0.64f, 1.36f, Mathf.Sin(a + 0.45f) * 0.64f),
-                        new Vector3(0.48f, 0.28f, 0.48f), pine, Vector3.zero, false);
-                // Neige posée sur les branches basses.
-                if (i % 2 == 0)
-                    PrimitiveBuilder.Sphere(tree, "BranchSnow",
-                        new Vector3(Mathf.Cos(a) * 0.90f, 0.82f, Mathf.Sin(a) * 0.90f),
-                        new Vector3(0.44f, 0.15f, 0.44f), snow, Vector3.zero, false);
+                PrimitiveBuilder.Cylinder(castle, "CastleTower", new Vector3(towerX[i], towerH[i] * 0.5f + 1.6f, 0f),
+                    0.85f, towerH[i], ice, Vector3.zero, false);
+                PrimitiveBuilder.Cone(castle, "CastleRoof", new Vector3(towerX[i], towerH[i] + 2.7f, 0f),
+                    1.15f, 2.2f, roof, Vector3.zero, false);
+                PrimitiveBuilder.Sphere(castle, "CastleOrb", new Vector3(towerX[i], towerH[i] + 3.95f, 0f),
+                    0.34f, MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.2f), Vector3.zero, false);
+                for (int w = 0; w < 3; w++)
+                {
+                    PrimitiveBuilder.Box(castle, "CastleWindow",
+                        new Vector3(towerX[i], 3.0f + w * 1.5f, -0.86f),
+                        new Vector3(0.34f, 0.52f, 0.06f), window, Vector3.zero, false);
+                }
             }
-            // Neige sur chaque étage + cime.
-            PrimitiveBuilder.Cone(tree, "SnowTier1", new Vector3(0f, 1.42f, 0f), 0.72f, 0.50f, snow,
-                Vector3.zero, false);
-            PrimitiveBuilder.Cone(tree, "SnowTier2", new Vector3(0.05f, 2.08f, 0f), 0.54f, 0.46f, snow,
-                Vector3.zero, false);
-            PrimitiveBuilder.Cone(tree, "SnowTier3", new Vector3(-0.04f, 2.72f, 0.03f), 0.38f, 0.42f, snow,
-                Vector3.zero, false);
-            PrimitiveBuilder.Cone(tree, "SnowTop", new Vector3(0f, 3.32f, 0f), 0.24f, 0.48f, snow,
-                Vector3.zero, false);
-            PrimitiveBuilder.Sphere(tree, "SnowBase", new Vector3(0f, 0.04f, 0f),
-                new Vector3(1.5f, 0.28f, 1.5f), snow, Vector3.zero, false);
-            if (!decorated) return;
-            // Boules colorées émissives + guirlande lumineuse + étoile.
+            PrimitiveBuilder.Box(castle, "CastleGate", new Vector3(0f, 2.6f, -1.34f),
+                new Vector3(0.9f, 1.5f, 0.08f), window, Vector3.zero, false);
+        }
+
+        // Forêt lointaine en silhouette bleu nuit : ~16 cônes fusionnés en
+        // 2 meshes (rang proche sombre, rang lointain voilé par le fog).
+        // Motif périodique de 20 u : raccord invisible entre segments.
+        private static void SilhouetteForest(Transform parent, int variant)
+        {
+            BuildSilhouetteRow(parent, "ForestNear", 11.9f, 0x1B3A63, 3.6f, 5.2f, variant);
+            BuildSilhouetteRow(parent, "ForestFar", 15.3f, 0x2A4E7E, 5.0f, 7.4f, variant + 2);
+        }
+
+        private static void BuildSilhouetteRow(Transform parent, string name, float absX,
+            int colorHex, float minH, float maxH, int seed)
+        {
+            System.Collections.Generic.List<Vector3> verts =
+                new System.Collections.Generic.List<Vector3>();
+            System.Collections.Generic.List<int> tris =
+                new System.Collections.Generic.List<int>();
+            System.Random rng = new System.Random(777 + seed * 31 + (int)absX);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    float z = -8f + i * 4f + (side > 0 ? 2f : 0f);
+                    if (z >= 10f) z -= SegmentLength;
+                    float h = minH + (float)rng.NextDouble() * (maxH - minH);
+                    float r = h * (0.30f + (float)rng.NextDouble() * 0.07f);
+                    float x = side * (absX + ((float)rng.NextDouble() - 0.5f) * 0.9f);
+                    // Deux cônes empilés = silhouette de sapin lisible de loin.
+                    AppendCone(verts, tris, new Vector3(x, -0.35f, z), r, h * 0.72f, 8);
+                    AppendCone(verts, tris, new Vector3(x, h * 0.34f, z), r * 0.66f, h * 0.66f, 8);
+                }
+            }
+            Mesh mesh = new Mesh { name = "PND_" + name, hideFlags = HideFlags.DontSave };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer renderer = go.AddComponent<MeshRenderer>();
+            // Légère émission : la silhouette reste lisible contre le ciel nuit
+            // même si le fog de l'autre chantier est dense.
+            renderer.sharedMaterial = MaterialLibrary.Get(PrimitiveBuilder.Hex(colorHex), 0.10f);
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+        }
+
+        private static void AppendCone(System.Collections.Generic.List<Vector3> verts,
+            System.Collections.Generic.List<int> tris, Vector3 baseCenter,
+            float radius, float height, int segments)
+        {
+            int apex = verts.Count;
+            verts.Add(baseCenter + new Vector3(0f, height, 0f));
+            int ring = verts.Count;
+            for (int i = 0; i < segments; i++)
+            {
+                float a = i / (float)segments * Mathf.PI * 2f;
+                verts.Add(baseCenter + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius));
+            }
+            for (int i = 0; i < segments; i++)
+            {
+                tris.Add(apex);
+                tris.Add(ring + (i + 1) % segments);
+                tris.Add(ring + i);
+            }
+        }
+
+        // Détails de premier plan tombés dans la neige près des bordures :
+        // boules égarées, mini-cadeau, étoiles scintillantes. Peu de pièces,
+        // grandes et brillantes pour accrocher l'œil en bas du cadre.
+        private static void FallenDetails(Transform t, int variant, System.Random rng)
+        {
             Color[] baubles =
             {
                 DesignSystem.CoralRed, DesignSystem.PremiumGold,
                 DesignSystem.ElectricCyan, PrimitiveBuilder.Hex(0xFF4FD8)
             };
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < 4; i++)
             {
-                float angle = i / 8f * Mathf.PI * 2f + (float)rng.NextDouble() * 0.5f;
-                float y = 0.78f + (i % 4) * 0.58f;
-                float radius = 0.98f - (i % 4) * 0.22f;
-                PrimitiveBuilder.Sphere(tree, "Bauble",
-                    new Vector3(Mathf.Cos(angle) * radius, y, Mathf.Sin(angle) * radius), 0.14f,
-                    MaterialLibrary.GetMetallic(baubles[i % 4], 0.9f), Vector3.zero, false);
+                int side = i % 2 == 0 ? -1 : 1;
+                float z = -8.5f + i * 5.3f + variant * 1.1f;
+                if (z > 9.5f) z -= SegmentLength;
+                PrimitiveBuilder.Sphere(t, "FallenBauble",
+                    new Vector3(side * 4.62f, 0.10f, z), 0.26f,
+                    MaterialLibrary.GetMetallic(baubles[i % 4], 0.85f), Vector3.zero, false);
             }
-            // Guirlande lumineuse en spirale autour du sapin.
-            for (int i = 0; i < 11; i++)
+            int giftSide = variant % 2 == 0 ? 1 : -1;
+            GiftBox(t, new Vector3(giftSide * 4.75f, 0.20f, variant % 2 == 0 ? -6.2f : 6.4f),
+                0.46f, PrimitiveBuilder.Hex(0x0E7490), DesignSystem.PremiumGold, 24f);
+            for (int i = 0; i < 2; i++)
             {
-                float f = i / 10f;
-                float angle = f * Mathf.PI * 4.5f;
-                float radius = Mathf.Lerp(1.02f, 0.30f, f);
-                PrimitiveBuilder.Sphere(tree, "GarlandBulb",
-                    new Vector3(Mathf.Cos(angle) * radius, 0.66f + f * 2.45f, Mathf.Sin(angle) * radius),
-                    0.085f, MaterialLibrary.Get(baubles[i % 4], 1.9f), Vector3.zero, false);
+                int side = i == 0 ? -1 : 1;
+                PrimitiveBuilder.Star(t, "SnowSparkle",
+                    new Vector3(side * 4.55f, 0.22f, i == 0 ? 4.6f : -3.8f), 0.30f,
+                    MaterialLibrary.Get(DesignSystem.PremiumGold, 1.5f),
+                    new Vector3(-18f, side * 20f, 0f), false);
             }
-            PrimitiveBuilder.Star(tree, "TreeStar", new Vector3(0f, 3.66f, 0f), 0.46f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
-            PrimitiveBuilder.Sphere(tree, "StarHalo", new Vector3(0f, 3.66f, 0f), 0.85f,
-                MaterialLibrary.GetTransparent(new Color(1f, 0.85f, 0.45f, 0.13f), 0.9f),
-                Vector3.zero, false);
-            // Cadeau au pied du sapin décoré (un seul : budget draw calls).
-            GiftBox(tree, new Vector3(0.72f, 0.24f, -0.55f), 0.52f,
-                PrimitiveBuilder.Hex(0xD62839), DesignSystem.PremiumGold, 18f);
         }
 
+        // Sapin : 3 étages massifs + jupe de branches + neige. Décoré = boules
+        // grosses, guirlande spirale lumineuse, étoile à halo (bloom).
+        // Non décoré lointain = silhouette simple bon marché.
+        private static void PineTree(Transform parent, Vector3 pos, float scale, bool decorated, System.Random rng)
+        {
+            Transform tree = PrimitiveBuilder.Group(parent, "PineTree", pos,
+                new Vector3(0f, (float)rng.NextDouble() * 360f, 0f));
+            tree.localScale = Vector3.one * scale;
+            int tone = rng.Next(3);
+            Material pine = PrimitiveBuilder.MatHex(tone == 0 ? 0x166534 : tone == 1 ? 0x15803D : 0x0F766E);
+            Material pineDark = PrimitiveBuilder.MatHex(tone == 0 ? 0x114A2A : tone == 1 ? 0x14532D : 0x0C4F49);
+            Material snow = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            PrimitiveBuilder.Cylinder(tree, "Trunk", new Vector3(0f, 0.35f, 0f), 0.17f, 0.70f,
+                PrimitiveBuilder.MatHex(0x5C3D24));
+            PrimitiveBuilder.Cone(tree, "Tier1", new Vector3(0f, 1.22f, 0f), 1.22f, 1.85f, pineDark);
+            PrimitiveBuilder.Cone(tree, "Tier2", new Vector3(0.05f, 2.12f, 0f), 0.92f, 1.60f, pine);
+            PrimitiveBuilder.Cone(tree, "Tier3", new Vector3(-0.03f, 2.95f, 0.02f), 0.60f, 1.35f, pineDark);
+            // Jupe de branches basses (silhouette cartoon) — 5 touffes larges,
+            // absente sur les sapins lointains (silhouette seule).
+            for (int i = 0; i < (decorated || scale <= 1.4f ? 5 : 0); i++)
+            {
+                float a = i / 5f * Mathf.PI * 2f + 0.4f;
+                PrimitiveBuilder.Sphere(tree, "BranchSkirt",
+                    new Vector3(Mathf.Cos(a) * 0.95f, 0.58f, Mathf.Sin(a) * 0.95f),
+                    new Vector3(0.78f, 0.42f, 0.78f), i % 2 == 0 ? pineDark : pine,
+                    Vector3.zero, false);
+            }
+            // Neige épaisse sur l'étage médian + cime + base.
+            PrimitiveBuilder.Cone(tree, "SnowTier", new Vector3(0.05f, 2.52f, 0f), 0.58f, 0.62f, snow,
+                Vector3.zero, false);
+            PrimitiveBuilder.Cone(tree, "SnowTop", new Vector3(-0.03f, 3.42f, 0.02f), 0.34f, 0.66f, snow,
+                Vector3.zero, false);
+            PrimitiveBuilder.Sphere(tree, "SnowBase", new Vector3(0f, 0.04f, 0f),
+                new Vector3(1.7f, 0.32f, 1.7f), snow, Vector3.zero, false);
+            if (!decorated && scale > 1.4f) return; // lointain : silhouette seule
+
+            Color[] baubles =
+            {
+                DesignSystem.CoralRed, DesignSystem.PremiumGold,
+                DesignSystem.ElectricCyan, PrimitiveBuilder.Hex(0xFF4FD8)
+            };
+            for (int i = 0; i < 6; i++)
+            {
+                float angle = i / 6f * Mathf.PI * 2f + (float)rng.NextDouble() * 0.6f;
+                float y = 0.95f + (i % 3) * 0.78f;
+                float radius = 1.05f - (i % 3) * 0.27f;
+                PrimitiveBuilder.Sphere(tree, "Bauble",
+                    new Vector3(Mathf.Cos(angle) * radius, y, Mathf.Sin(angle) * radius), 0.19f,
+                    MaterialLibrary.GetMetallic(baubles[i % 4], 1.0f), Vector3.zero, false);
+            }
+            if (!decorated) return; // semi-décoré : boules seulement
+
+            // Guirlande lumineuse en spirale, ampoules plus grosses (bloom).
+            for (int i = 0; i < 8; i++)
+            {
+                float f = i / 7f;
+                float angle = f * Mathf.PI * 4.2f + 0.6f;
+                float radius = Mathf.Lerp(1.12f, 0.36f, f);
+                PrimitiveBuilder.Sphere(tree, "GarlandBulb",
+                    new Vector3(Mathf.Cos(angle) * radius, 0.78f + f * 2.55f, Mathf.Sin(angle) * radius),
+                    0.115f, MaterialLibrary.Get(baubles[i % 4], 2.25f), Vector3.zero, false);
+            }
+            PrimitiveBuilder.Star(tree, "TreeStar", new Vector3(0f, 3.88f, 0f), 0.54f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.5f));
+            PrimitiveBuilder.Sphere(tree, "StarHalo", new Vector3(0f, 3.88f, 0f), 1.0f,
+                MaterialLibrary.GetTransparent(new Color(1f, 0.85f, 0.45f, 0.15f), 1.0f),
+                Vector3.zero, false);
+        }
+
+        // Chalet chaleureux : fenêtres très émissives (bloom), halo chaud en
+        // façade, fumée douce, guirlande sous le toit. Micro-détails fusionnés
+        // en pièces larges (plus de pierres/bûches/berries unitaires).
         private static void Chalet(Transform parent, Vector3 pos, int side, float scale)
         {
             // Façade locale -Z, tournée vers la piste.
             Transform chalet = PrimitiveBuilder.Group(parent, "Chalet", pos, new Vector3(0f, side * 90f, 0f));
             chalet.localScale = Vector3.one * scale;
             Material wood = PrimitiveBuilder.MatHex(0x8B5E34);
-            Material woodDark = PrimitiveBuilder.MatHex(0x6B4423);
+            Material woodDark = PrimitiveBuilder.MatHex(0x5F3B1E);
             Material snow = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
-            Material warmWindow = MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFC978), 1.7f);
+            Material warmWindow = MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFBE62), 2.4f);
 
-            // Fondation de pierres + congère sculptée.
             PrimitiveBuilder.Box(chalet, "Foundation", new Vector3(0f, 0.16f, 0f),
                 new Vector3(3.35f, 0.34f, 2.85f), PrimitiveBuilder.MatHex(0x8A8FA3));
-            for (int i = 0; i < 3; i++)
-                PrimitiveBuilder.Sphere(chalet, "FoundationStone",
-                    new Vector3(-1.05f + i * 1.05f, 0.14f, -1.44f),
-                    new Vector3(0.55f, 0.30f, 0.22f),
-                    PrimitiveBuilder.MatHex(i % 2 == 0 ? 0x9AA0B5 : 0x7C8299), Vector3.zero, false);
             PrimitiveBuilder.Box(chalet, "Walls", new Vector3(0f, 1.05f, 0f),
                 new Vector3(3.1f, 2.1f, 2.6f), wood);
-            // Rondins d'angle verticaux + extrémités de rondins en façade.
+            // Poutres de façade larges (rythme rondins sans micro-pièces).
+            for (int i = 0; i < 2; i++)
+                PrimitiveBuilder.Box(chalet, "Beam", new Vector3(0f, 0.52f + i * 1.05f, -1.32f),
+                    new Vector3(3.16f, 0.15f, 0.07f), woodDark, Vector3.zero, false);
             for (int sx = -1; sx <= 1; sx += 2)
-            {
                 PrimitiveBuilder.Cylinder(chalet, "CornerLog", new Vector3(sx * 1.55f, 1.15f, -1.30f),
-                    0.13f, 2.05f, woodDark);
-                PrimitiveBuilder.Cylinder(chalet, "CornerLogBack", new Vector3(sx * 1.55f, 1.15f, 1.30f),
-                    0.13f, 2.05f, woodDark);
-                for (int i = 0; i < 2; i++)
-                    PrimitiveBuilder.Disc(chalet, "LogEnd", new Vector3(sx * 1.55f, 0.55f + i * 1.05f, -1.44f),
-                        0.105f, 0.05f, PrimitiveBuilder.MatHex(0xD9B36A), new Vector3(90f, 0f, 0f));
-            }
-            // Pignon triangulaire sous le toit (façade).
+                    0.14f, 2.05f, woodDark);
+            // Pignon + fenêtre ronde chaude.
             PrimitiveBuilder.Pyramid(chalet, "Gable", new Vector3(0f, 2.42f, -1.18f),
                 new Vector3(2.55f, 0.95f, 0.28f), wood, new Vector3(0f, 45f, 0f));
-            PrimitiveBuilder.Sphere(chalet, "GableWindow", new Vector3(0f, 2.42f, -1.42f), 0.30f,
+            PrimitiveBuilder.Sphere(chalet, "GableWindow", new Vector3(0f, 2.42f, -1.42f), 0.34f,
                 warmWindow, Vector3.zero, false);
-            PrimitiveBuilder.Torus(chalet, "GableWindowRing", new Vector3(0f, 2.42f, -1.44f), 0.17f, 0.04f,
+            PrimitiveBuilder.Torus(chalet, "GableWindowRing", new Vector3(0f, 2.42f, -1.44f), 0.19f, 0.045f,
                 woodDark);
-            // Poutres horizontales.
-            for (int i = 0; i < 3; i++)
-            {
-                PrimitiveBuilder.Box(chalet, "Beam", new Vector3(0f, 0.45f + i * 0.62f, -1.32f),
-                    new Vector3(3.16f, 0.12f, 0.06f), woodDark, Vector3.zero, false);
-            }
             // Toit à deux pans + neige épaisse + faîte.
             for (int s = -1; s <= 1; s += 2)
             {
                 PrimitiveBuilder.Box(chalet, "RoofPanel", new Vector3(s * 0.92f, 2.62f, 0f),
                     new Vector3(2.25f, 0.16f, 3.15f), PrimitiveBuilder.MatHex(0x7C2D3E),
                     new Vector3(0f, 0f, s * -38f));
-                PrimitiveBuilder.Box(chalet, "RoofSnow", new Vector3(s * 0.95f, 2.74f, 0f),
-                    new Vector3(2.30f, 0.14f, 3.20f), snow, new Vector3(0f, 0f, s * -38f), false);
+                PrimitiveBuilder.Box(chalet, "RoofSnow", new Vector3(s * 0.95f, 2.75f, 0f),
+                    new Vector3(2.32f, 0.16f, 3.22f), snow, new Vector3(0f, 0f, s * -38f), false);
             }
-            PrimitiveBuilder.Cylinder(chalet, "RoofRidge", new Vector3(0f, 3.28f, 0f), 0.16f, 3.2f, snow,
+            PrimitiveBuilder.Cylinder(chalet, "RoofRidge", new Vector3(0f, 3.30f, 0f), 0.17f, 3.2f, snow,
                 new Vector3(90f, 0f, 0f), false);
-            // Porte + couronne + fenêtres chaudes à croisillons.
-            // Marches + arche de porte + lanterne chaude.
-            PrimitiveBuilder.Box(chalet, "Step1", new Vector3(0f, 0.09f, -1.62f),
-                new Vector3(1.05f, 0.18f, 0.55f), PrimitiveBuilder.MatHex(0x8A8FA3));
-            PrimitiveBuilder.Box(chalet, "StepSnow", new Vector3(0f, 0.20f, -1.62f),
-                new Vector3(1.08f, 0.06f, 0.58f), snow, Vector3.zero, false);
+            // Porte, couronne, lanterne très chaude, marches enneigées.
+            PrimitiveBuilder.Box(chalet, "Step", new Vector3(0f, 0.10f, -1.62f),
+                new Vector3(1.10f, 0.20f, 0.58f), PrimitiveBuilder.MatHex(0x8A8FA3));
             PrimitiveBuilder.Box(chalet, "Door", new Vector3(0f, 0.92f, -1.33f),
-                new Vector3(0.72f, 1.56f, 0.08f), PrimitiveBuilder.MatHex(0x9A3412));
-            PrimitiveBuilder.Torus(chalet, "DoorArch", new Vector3(0f, 1.68f, -1.36f), 0.40f, 0.06f,
+                new Vector3(0.74f, 1.58f, 0.08f), PrimitiveBuilder.MatHex(0x9A3412));
+            PrimitiveBuilder.Torus(chalet, "DoorArch", new Vector3(0f, 1.68f, -1.36f), 0.42f, 0.065f,
                 woodDark);
-            PrimitiveBuilder.Sphere(chalet, "DoorKnob", new Vector3(0.24f, 0.92f, -1.40f), 0.09f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.4f), Vector3.zero, false);
-            PrimitiveBuilder.Box(chalet, "DoorLantern", new Vector3(0.58f, 1.62f, -1.48f),
-                new Vector3(0.16f, 0.24f, 0.16f), MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFD9A0), 2.0f),
-                Vector3.zero, false);
-            PrimitiveBuilder.Cone(chalet, "DoorLanternCap", new Vector3(0.58f, 1.82f, -1.48f),
-                0.16f, 0.16f, woodDark, Vector3.zero, false);
-            PrimitiveBuilder.Torus(chalet, "Wreath", new Vector3(0f, 1.30f, -1.40f), 0.24f, 0.075f,
+            PrimitiveBuilder.Box(chalet, "DoorLantern", new Vector3(0.60f, 1.62f, -1.50f),
+                new Vector3(0.19f, 0.28f, 0.19f),
+                MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFD9A0), 2.45f), Vector3.zero, false);
+            PrimitiveBuilder.Cone(chalet, "DoorLanternCap", new Vector3(0.60f, 1.85f, -1.50f),
+                0.19f, 0.18f, woodDark, Vector3.zero, false);
+            PrimitiveBuilder.Torus(chalet, "Wreath", new Vector3(0f, 1.30f, -1.41f), 0.26f, 0.085f,
                 PrimitiveBuilder.MatHex(0x166534));
-            PrimitiveBuilder.Sphere(chalet, "WreathBow", new Vector3(0f, 1.07f, -1.42f), 0.12f,
+            PrimitiveBuilder.Sphere(chalet, "WreathBow", new Vector3(0f, 1.04f, -1.43f), 0.15f,
                 PrimitiveBuilder.MatHex(0xD62839), Vector3.zero, false);
+            // Fenêtres chaudes à croisillons + jardinière sapin.
             for (int s = -1; s <= 1; s += 2)
             {
                 PrimitiveBuilder.Box(chalet, "Window", new Vector3(s * 1.0f, 1.30f, -1.33f),
-                    new Vector3(0.68f, 0.78f, 0.06f), warmWindow, Vector3.zero, false);
+                    new Vector3(0.72f, 0.82f, 0.06f), warmWindow, Vector3.zero, false);
                 PrimitiveBuilder.Box(chalet, "WindowBarV", new Vector3(s * 1.0f, 1.30f, -1.37f),
-                    new Vector3(0.06f, 0.78f, 0.03f), woodDark, Vector3.zero, false);
+                    new Vector3(0.07f, 0.82f, 0.03f), woodDark, Vector3.zero, false);
                 PrimitiveBuilder.Box(chalet, "WindowBarH", new Vector3(s * 1.0f, 1.30f, -1.37f),
-                    new Vector3(0.68f, 0.06f, 0.03f), woodDark, Vector3.zero, false);
-                PrimitiveBuilder.Box(chalet, "WindowSnow", new Vector3(s * 1.0f, 1.74f, -1.34f),
-                    new Vector3(0.80f, 0.12f, 0.14f), snow, Vector3.zero, false);
-                // Volets rouges + jardinière de sapin avec baies.
-                for (int v = -1; v <= 1; v += 2)
-                    PrimitiveBuilder.Box(chalet, "Shutter", new Vector3(s * 1.0f + v * 0.52f, 1.30f, -1.35f),
-                        new Vector3(0.30f, 0.82f, 0.05f), PrimitiveBuilder.MatHex(0xB91C2E),
-                        Vector3.zero, false);
-                PrimitiveBuilder.Box(chalet, "FlowerBox", new Vector3(s * 1.0f, 0.84f, -1.44f),
-                    new Vector3(0.82f, 0.16f, 0.20f), woodDark, Vector3.zero, false);
-                for (int b = 0; b < 3; b++)
-                    PrimitiveBuilder.Sphere(chalet, "BerrySprig",
-                        new Vector3(s * 1.0f - 0.24f + b * 0.24f, 0.97f, -1.46f), 0.14f,
-                        b % 2 == 0 ? PrimitiveBuilder.MatHex(0x166534)
-                            : MaterialLibrary.Get(DesignSystem.CoralRed, 0.5f), Vector3.zero, false);
-            }
-            // Glaçons sous les avant-toits.
-            for (int i = 0; i < 7; i++)
-            {
-                float x = -1.45f + i * 0.48f;
-                PrimitiveBuilder.Cone(chalet, "EaveIcicle", new Vector3(x, 2.02f, -1.58f),
-                    0.045f, 0.30f + (i % 3) * 0.09f,
-                    MaterialLibrary.GetTransparent(new Color(0.78f, 0.93f, 1f, 0.80f)),
-                    new Vector3(0f, 0f, 180f), false);
-            }
-            // Tas de bois de chauffage sur le côté.
-            for (int row = 0; row < 2; row++)
-                for (int i = 0; i < 3 - row; i++)
-                    PrimitiveBuilder.Cylinder(chalet, "Firewood",
-                        new Vector3(1.95f, 0.18f + row * 0.30f, -0.55f + i * 0.34f + row * 0.17f),
-                        0.15f, 0.85f, PrimitiveBuilder.MatHex(row % 2 == 0 ? 0x7A4E2A : 0x8B5E34),
-                        new Vector3(0f, 0f, 90f));
-            // Cheminée + fumée douce.
-            PrimitiveBuilder.Box(chalet, "Chimney", new Vector3(0.95f, 3.15f, 0.55f),
-                new Vector3(0.42f, 0.95f, 0.42f), PrimitiveBuilder.MatHex(0x9C6644));
-            PrimitiveBuilder.Box(chalet, "ChimneyCap", new Vector3(0.95f, 3.66f, 0.55f),
-                new Vector3(0.56f, 0.12f, 0.56f), snow, Vector3.zero, false);
-            for (int i = 0; i < 4; i++)
-            {
-                PrimitiveBuilder.Sphere(chalet, "Smoke",
-                    new Vector3(0.95f + i * 0.20f, 3.92f + i * 0.36f, 0.55f - i * 0.05f),
-                    0.32f + i * 0.16f,
-                    MaterialLibrary.GetTransparent(new Color(1f, 1f, 1f, 0.44f - i * 0.075f)),
+                    new Vector3(0.72f, 0.07f, 0.03f), woodDark, Vector3.zero, false);
+                PrimitiveBuilder.Box(chalet, "WindowSnow", new Vector3(s * 1.0f, 1.76f, -1.35f),
+                    new Vector3(0.86f, 0.14f, 0.16f), snow, Vector3.zero, false);
+                PrimitiveBuilder.Box(chalet, "FlowerBox", new Vector3(s * 1.0f, 0.82f, -1.46f),
+                    new Vector3(0.88f, 0.24f, 0.24f), PrimitiveBuilder.MatHex(0x166534),
                     Vector3.zero, false);
             }
-            // Guirlande lumineuse sous le toit.
-            Color[] bulbs = { DesignSystem.CoralRed, DesignSystem.PremiumGold, DesignSystem.ElectricCyan, DesignSystem.SuccessGreen };
-            for (int i = 0; i < 7; i++)
+            // Halo chaud de façade (le bloom fera le reste).
+            GameObject glow = PrimitiveBuilder.Sphere(chalet, "FacadeGlow",
+                new Vector3(0f, 1.35f, -1.62f), new Vector3(3.1f, 1.9f, 0.55f),
+                MaterialLibrary.GetTransparent(new Color(1f, 0.70f, 0.36f, 0.13f), 0.85f),
+                Vector3.zero, false);
+            MeshRenderer glowRenderer = glow.GetComponent<MeshRenderer>();
+            if (glowRenderer != null) glowRenderer.sortingOrder = 2;
+            // Glaçons larges sous l'avant-toit.
+            for (int i = 0; i < 4; i++)
             {
-                float x = -1.44f + i * 0.48f;
-                float y = 2.02f - Mathf.Abs(i - 3) * 0.05f;
-                PrimitiveBuilder.Sphere(chalet, "StringBulb", new Vector3(x, y, -1.48f), 0.09f,
-                    MaterialLibrary.Get(bulbs[i % 4], 1.7f), Vector3.zero, false);
+                PrimitiveBuilder.Cone(chalet, "EaveIcicle",
+                    new Vector3(-1.28f + i * 0.85f, 1.98f, -1.60f),
+                    0.065f, 0.42f + (i % 2) * 0.16f,
+                    MaterialLibrary.GetIceTransparent(new Color(0.78f, 0.93f, 1f, 0.82f), 0.35f),
+                    new Vector3(0f, 0f, 180f), false);
+            }
+            // Tas de bois : deux grosses bûches croisées sur le côté.
+            PrimitiveBuilder.Cylinder(chalet, "FirewoodA", new Vector3(1.95f, 0.20f, -0.35f),
+                0.19f, 0.95f, PrimitiveBuilder.MatHex(0x7A4E2A), new Vector3(0f, 0f, 90f));
+            PrimitiveBuilder.Cylinder(chalet, "FirewoodB", new Vector3(1.95f, 0.52f, -0.35f),
+                0.17f, 0.85f, PrimitiveBuilder.MatHex(0x8B5E34), new Vector3(0f, 0f, 90f));
+            // Cheminée + fumée douce et large.
+            PrimitiveBuilder.Box(chalet, "Chimney", new Vector3(0.95f, 3.15f, 0.55f),
+                new Vector3(0.44f, 0.98f, 0.44f), PrimitiveBuilder.MatHex(0x9C6644));
+            PrimitiveBuilder.Box(chalet, "ChimneyCap", new Vector3(0.95f, 3.68f, 0.55f),
+                new Vector3(0.58f, 0.13f, 0.58f), snow, Vector3.zero, false);
+            for (int i = 0; i < 3; i++)
+            {
+                PrimitiveBuilder.Sphere(chalet, "Smoke",
+                    new Vector3(0.95f + i * 0.30f, 4.02f + i * 0.48f, 0.55f - i * 0.07f),
+                    0.46f + i * 0.26f,
+                    MaterialLibrary.GetTransparent(new Color(0.95f, 0.97f, 1f, 0.40f - i * 0.10f)),
+                    Vector3.zero, false);
+            }
+            // Guirlande lumineuse sous le toit, ampoules grosses.
+            Color[] bulbs = { DesignSystem.CoralRed, DesignSystem.PremiumGold, DesignSystem.ElectricCyan, DesignSystem.SuccessGreen };
+            for (int i = 0; i < 5; i++)
+            {
+                float x = -1.30f + i * 0.65f;
+                float y = 2.04f - Mathf.Abs(i - 2) * 0.07f;
+                PrimitiveBuilder.Sphere(chalet, "StringBulb", new Vector3(x, y, -1.52f), 0.125f,
+                    MaterialLibrary.Get(bulbs[i % 4], 2.3f), Vector3.zero, false);
             }
             PrimitiveBuilder.Sphere(chalet, "SnowBase", new Vector3(0f, 0.02f, -0.9f),
-                new Vector3(3.4f, 0.35f, 1.6f), snow, Vector3.zero, false);
+                new Vector3(3.6f, 0.38f, 1.7f), snow, Vector3.zero, false);
         }
 
+        // Lampadaire : lanterne très chaude à grand halo, couronne, bras courbé.
         private static void LampPost(Transform parent, Vector3 pos, int side)
         {
             Transform lamp = PrimitiveBuilder.Group(parent, "LampPost", pos);
             Material iron = PrimitiveBuilder.MatHex(0x192B54);
-            PrimitiveBuilder.Cylinder(lamp, "Base", new Vector3(0f, 0.18f, 0f), 0.20f, 0.36f, iron);
-            PrimitiveBuilder.Cylinder(lamp, "BaseTier", new Vector3(0f, 0.44f, 0f), 0.13f, 0.20f, iron);
-            PrimitiveBuilder.Torus(lamp, "BaseRing", new Vector3(0f, 0.56f, 0f), 0.11f, 0.035f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.4f), new Vector3(90f, 0f, 0f), false);
-            PrimitiveBuilder.Cylinder(lamp, "Pole", new Vector3(0f, 1.65f, 0f), 0.065f, 3.0f, iron);
-            // Couronne de Noël sur le poteau, face à la piste.
-            PrimitiveBuilder.Torus(lamp, "LampWreath", new Vector3(-side * 0.14f, 2.05f, 0f), 0.24f, 0.075f,
-                PrimitiveBuilder.MatHex(0x166534), new Vector3(0f, 90f, 0f));
-            for (int i = 0; i < 4; i++)
-            {
-                float a = i / 4f * Mathf.PI * 2f + 0.4f;
-                PrimitiveBuilder.Sphere(lamp, "WreathBerry",
-                    new Vector3(-side * 0.22f, 2.05f + Mathf.Sin(a) * 0.24f, Mathf.Cos(a) * 0.24f), 0.065f,
-                    MaterialLibrary.Get(DesignSystem.CoralRed, 0.6f), Vector3.zero, false);
-            }
-            PrimitiveBuilder.Sphere(lamp, "WreathBow", new Vector3(-side * 0.22f, 1.80f, 0f), 0.11f,
+            Material gold = MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.55f);
+            PrimitiveBuilder.Cylinder(lamp, "Base", new Vector3(0f, 0.22f, 0f), 0.22f, 0.44f, iron);
+            PrimitiveBuilder.Torus(lamp, "BaseRing", new Vector3(0f, 0.52f, 0f), 0.13f, 0.04f,
+                gold, new Vector3(90f, 0f, 0f), false);
+            PrimitiveBuilder.Cylinder(lamp, "Pole", new Vector3(0f, 1.72f, 0f), 0.07f, 3.1f, iron);
+            PrimitiveBuilder.Torus(lamp, "LampWreath", new Vector3(-side * 0.15f, 2.08f, 0f),
+                0.27f, 0.09f, PrimitiveBuilder.MatHex(0x166534), new Vector3(0f, 90f, 0f));
+            PrimitiveBuilder.Sphere(lamp, "WreathBow", new Vector3(-side * 0.24f, 1.80f, 0f), 0.14f,
                 PrimitiveBuilder.MatHex(0xD62839), Vector3.zero, false);
-            // Bras courbé en segments vers la piste, lanterne suspendue au bout.
-            float armX = -side * 0.52f;
-            PrimitiveBuilder.Cylinder(lamp, "ArmA", new Vector3(-side * 0.14f, 3.22f, 0f), 0.05f, 0.42f, iron,
+            float armX = -side * 0.55f;
+            PrimitiveBuilder.Cylinder(lamp, "ArmA", new Vector3(-side * 0.15f, 3.28f, 0f), 0.055f, 0.46f, iron,
                 new Vector3(0f, 0f, side * 62f));
-            PrimitiveBuilder.Cylinder(lamp, "ArmB", new Vector3(-side * 0.38f, 3.44f, 0f), 0.045f, 0.40f, iron,
+            PrimitiveBuilder.Cylinder(lamp, "ArmB", new Vector3(-side * 0.40f, 3.50f, 0f), 0.05f, 0.42f, iron,
                 new Vector3(0f, 0f, side * 88f));
-            PrimitiveBuilder.Sphere(lamp, "ArmJoint", new Vector3(-side * 0.26f, 3.38f, 0f), 0.11f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.4f), Vector3.zero, false);
-            PrimitiveBuilder.Cylinder(lamp, "LanternChain", new Vector3(armX, 3.38f, 0f), 0.025f, 0.22f, iron,
-                Vector3.zero, false);
-            PrimitiveBuilder.Torus(lamp, "PoleRing", new Vector3(0f, 2.45f, 0f), 0.10f, 0.035f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.4f), new Vector3(90f, 0f, 0f));
-            // Lanterne chaude + chapeau neige + halo.
-            PrimitiveBuilder.Box(lamp, "LanternGlass", new Vector3(armX, 3.02f, 0f),
-                new Vector3(0.34f, 0.44f, 0.34f), MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFD9A0), 2.0f),
-                Vector3.zero, false);
-            PrimitiveBuilder.Cone(lamp, "LanternCap", new Vector3(armX, 3.40f, 0f), 0.36f, 0.36f, iron);
-            PrimitiveBuilder.Cone(lamp, "LanternSnow", new Vector3(armX, 3.52f, 0f), 0.27f, 0.24f,
+            // Lanterne chaude + chapeau neige + grand halo (bloom).
+            PrimitiveBuilder.Box(lamp, "LanternGlass", new Vector3(armX, 3.05f, 0f),
+                new Vector3(0.38f, 0.50f, 0.38f),
+                MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFD9A0), 2.45f), Vector3.zero, false);
+            PrimitiveBuilder.Cone(lamp, "LanternCap", new Vector3(armX, 3.46f, 0f), 0.40f, 0.40f, iron);
+            PrimitiveBuilder.Cone(lamp, "LanternSnow", new Vector3(armX, 3.60f, 0f), 0.30f, 0.27f,
                 PrimitiveBuilder.Mat(DesignSystem.SoftWhite), Vector3.zero, false);
-            PrimitiveBuilder.Sphere(lamp, "LampHalo", new Vector3(armX, 3.02f, 0f), 1.05f,
-                MaterialLibrary.GetTransparent(new Color(1f, 0.82f, 0.55f, 0.14f), 0.9f),
+            GameObject halo = PrimitiveBuilder.Sphere(lamp, "LampHalo",
+                new Vector3(armX, 3.05f, 0f), 1.35f,
+                MaterialLibrary.GetTransparent(new Color(1f, 0.80f, 0.50f, 0.17f), 1.0f),
                 Vector3.zero, false);
-            // Montants de la lanterne vitrée + flamme intérieure.
-            for (int sx = -1; sx <= 1; sx += 2)
-                for (int sz = -1; sz <= 1; sz += 2)
-                    PrimitiveBuilder.Box(lamp, "LanternFrame",
-                        new Vector3(armX + sx * 0.17f, 3.02f, sz * 0.17f),
-                        new Vector3(0.045f, 0.50f, 0.045f), iron, Vector3.zero, false);
-            PrimitiveBuilder.Sphere(lamp, "LanternFlame", new Vector3(armX, 3.00f, 0f), 0.20f,
-                MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFB35C), 2.2f), Vector3.zero, false);
-            PrimitiveBuilder.Sphere(lamp, "Finial", new Vector3(0f, 3.24f, 0f), 0.13f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.5f), Vector3.zero, false);
+            MeshRenderer haloRenderer = halo.GetComponent<MeshRenderer>();
+            if (haloRenderer != null) haloRenderer.sortingOrder = 2;
+            PrimitiveBuilder.Sphere(lamp, "Finial", new Vector3(0f, 3.32f, 0f), 0.15f,
+                gold, Vector3.zero, false);
             PrimitiveBuilder.Sphere(lamp, "SnowBase", new Vector3(0f, 0.03f, 0f),
-                new Vector3(0.65f, 0.22f, 0.65f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                new Vector3(0.75f, 0.26f, 0.75f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
                 Vector3.zero, false);
         }
 
+        // Arche spectaculaire : poteaux sucre d'orge, poutre sapin, ampoules
+        // grosses très émissives, feston en chaînette, étoile centrale à halo.
         private static void GarlandArch(Transform parent, float z)
         {
             Transform arch = PrimitiveBuilder.Group(parent, "GarlandArch", new Vector3(0f, 0f, z));
             Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
             Material red = PrimitiveBuilder.MatHex(0xD62839);
-            Material pine = PrimitiveBuilder.MatHex(0x166534);
+            Material pine = PrimitiveBuilder.MatHex(0x14532D);
             for (int side = -1; side <= 1; side += 2)
             {
-                // Poteau sucre d'orge.
-                PrimitiveBuilder.Cylinder(arch, "CandyPole", new Vector3(side * 4.35f, 2.05f, 0f),
-                    0.17f, 4.10f, white);
-                for (int i = 0; i < 5; i++)
-                {
-                    PrimitiveBuilder.Torus(arch, "CandyRing", new Vector3(side * 4.35f, 0.55f + i * 0.78f, 0f),
-                        0.18f, 0.055f, red, new Vector3(90f, 0f, 0f), false);
-                }
+                PrimitiveBuilder.Cylinder(arch, "CandyPole", new Vector3(side * 4.35f, 2.10f, 0f),
+                    0.19f, 4.20f, white);
+                for (int i = 0; i < 3; i++)
+                    PrimitiveBuilder.Torus(arch, "CandyRing",
+                        new Vector3(side * 4.35f, 0.85f + i * 1.25f, 0f),
+                        0.20f, 0.07f, red, new Vector3(90f, 0f, 0f), false);
                 PrimitiveBuilder.Sphere(arch, "PoleSnow", new Vector3(side * 4.35f, 0.05f, 0f),
-                    new Vector3(0.85f, 0.32f, 0.85f), white, Vector3.zero, false);
-                PrimitiveBuilder.Star(arch, "PoleStar", new Vector3(side * 4.35f, 4.32f, 0f), 0.40f,
-                    MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.0f));
+                    new Vector3(0.95f, 0.36f, 0.95f), white, Vector3.zero, false);
+                PrimitiveBuilder.Star(arch, "PoleStar", new Vector3(side * 4.35f, 4.45f, 0f), 0.46f,
+                    MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.3f));
             }
-            // Poutre guirlande : touffes de sapin + ampoules + étoile centrale.
-            PrimitiveBuilder.Cylinder(arch, "ArchBeam", new Vector3(0f, 4.18f, 0f), 0.15f, 8.90f, pine,
+            PrimitiveBuilder.Cylinder(arch, "ArchBeam", new Vector3(0f, 4.28f, 0f), 0.17f, 8.90f, pine,
                 new Vector3(0f, 0f, 90f));
             Color[] bulbs = { DesignSystem.CoralRed, DesignSystem.PremiumGold, DesignSystem.ElectricCyan, PrimitiveBuilder.Hex(0xFF4FD8) };
-            for (int i = 0; i < 13; i++)
+            for (int i = 0; i < 7; i++)
             {
-                float x = -4.2f + i * 0.70f;
-                PrimitiveBuilder.Sphere(arch, "GarlandTuft", new Vector3(x, 4.18f, 0f), 0.44f, pine,
+                float x = -3.9f + i * 1.30f;
+                PrimitiveBuilder.Sphere(arch, "GarlandTuft", new Vector3(x, 4.28f, 0f), 0.62f, pine,
                     Vector3.zero, false);
-                PrimitiveBuilder.Sphere(arch, "GarlandBulb", new Vector3(x, 3.94f, -0.16f), 0.12f,
-                    MaterialLibrary.Get(bulbs[i % 4], 1.9f), Vector3.zero, false);
-                if (i % 3 == 1)
-                {
-                    PrimitiveBuilder.Sphere(arch, "HangingBauble", new Vector3(x, 3.62f, 0f), 0.16f,
-                        MaterialLibrary.GetMetallic(bulbs[(i + 1) % 4], 0.9f), Vector3.zero, false);
-                }
+                PrimitiveBuilder.Sphere(arch, "GarlandBulb", new Vector3(x, 3.96f, -0.20f), 0.16f,
+                    MaterialLibrary.Get(bulbs[i % 4], 2.4f), Vector3.zero, false);
+                if (i % 2 == 1)
+                    PrimitiveBuilder.Sphere(arch, "HangingBauble", new Vector3(x, 3.58f, 0f), 0.21f,
+                        MaterialLibrary.GetMetallic(bulbs[(i + 1) % 4], 1.1f), Vector3.zero, false);
             }
-            PrimitiveBuilder.Star(arch, "ArchStar", new Vector3(0f, 4.62f, 0f), 0.72f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.3f));
-            // Couronne centrale face caméra + feston lumineux en chaînette.
-            PrimitiveBuilder.Torus(arch, "ArchWreath", new Vector3(0f, 4.18f, -0.30f), 0.34f, 0.11f, pine);
-            PrimitiveBuilder.Sphere(arch, "ArchWreathBow", new Vector3(0f, 3.82f, -0.34f), 0.16f,
+            PrimitiveBuilder.Star(arch, "ArchStar", new Vector3(0f, 4.85f, 0f), 0.84f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.7f));
+            GameObject archHalo = PrimitiveBuilder.Sphere(arch, "ArchStarHalo",
+                new Vector3(0f, 4.85f, 0f), 1.45f,
+                MaterialLibrary.GetTransparent(new Color(1f, 0.85f, 0.45f, 0.15f), 1.0f),
+                Vector3.zero, false);
+            MeshRenderer archHaloRenderer = archHalo.GetComponent<MeshRenderer>();
+            if (archHaloRenderer != null) archHaloRenderer.sortingOrder = 2;
+            PrimitiveBuilder.Torus(arch, "ArchWreath", new Vector3(0f, 4.28f, -0.34f), 0.38f, 0.13f, pine);
+            PrimitiveBuilder.Sphere(arch, "ArchWreathBow", new Vector3(0f, 3.88f, -0.38f), 0.19f,
                 red, Vector3.zero, false);
-            for (int i = 0; i < 11; i++)
+            // Feston lumineux en chaînette + glaçons.
+            for (int i = 0; i < 7; i++)
             {
-                float f = i / 10f;
+                float f = i / 6f;
                 float x = Mathf.Lerp(-4.0f, 4.0f, f);
-                float sag = Mathf.Sin(f * Mathf.PI) * 0.42f;
-                PrimitiveBuilder.Sphere(arch, "SwagBulb", new Vector3(x, 4.02f - sag, -0.30f), 0.10f,
-                    MaterialLibrary.Get(bulbs[i % 4], 2.0f), Vector3.zero, false);
+                float sag = Mathf.Sin(f * Mathf.PI) * 0.48f;
+                PrimitiveBuilder.Sphere(arch, "SwagBulb", new Vector3(x, 4.08f - sag, -0.34f), 0.15f,
+                    MaterialLibrary.Get(bulbs[i % 4], 2.45f), Vector3.zero, false);
                 if (i % 2 == 0)
-                    PrimitiveBuilder.Cone(arch, "ArchIcicle", new Vector3(x + 0.18f, 3.86f - sag, 0.10f),
-                        0.045f, 0.30f, MaterialLibrary.Get(PrimitiveBuilder.Hex(0xCDEFFF), 0.55f),
+                    PrimitiveBuilder.Cone(arch, "ArchIcicle", new Vector3(x + 0.22f, 3.88f - sag, 0.12f),
+                        0.055f, 0.38f,
+                        MaterialLibrary.GetIceTransparent(new Color(0.80f, 0.94f, 1f, 0.85f), 0.4f),
                         new Vector3(0f, 0f, 180f), false);
             }
         }
 
-        // Montagne lointaine sculptée : 2 pics, neige, mini-sapins en silhouette.
+        // Montagne lointaine sculptée : pics bleutés voilés, neige, sapins
+        // silhouette sur les pentes. Grande échelle = profondeur lisible.
         private static void Mountain(Transform parent, Vector3 pos, float scale)
         {
             Transform m = PrimitiveBuilder.Group(parent, "Mountain", pos);
             m.localScale = Vector3.one * scale;
-            Material rock = PrimitiveBuilder.MatHex(0x4A6FA5);
-            Material rockDark = PrimitiveBuilder.MatHex(0x37567F);
-            Material snow = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
-            PrimitiveBuilder.Cone(m, "PeakMain", new Vector3(0f, 2.5f, 0f), 3.1f, 5.0f, rock);
-            PrimitiveBuilder.Cone(m, "PeakSide", new Vector3(2.0f, 1.7f, 0.6f), 2.0f, 3.4f, rockDark);
-            PrimitiveBuilder.Cone(m, "PeakSnow", new Vector3(0f, 4.35f, 0f), 1.05f, 1.55f, snow,
+            Material rock = PrimitiveBuilder.MatHex(0x46689B);
+            Material rockDark = PrimitiveBuilder.MatHex(0x33517D);
+            Material snow = PrimitiveBuilder.Mat(PrimitiveBuilder.Hex(0xEAF3FF));
+            PrimitiveBuilder.Cone(m, "PeakMain", new Vector3(0f, 2.6f, 0f), 3.2f, 5.2f, rock);
+            PrimitiveBuilder.Cone(m, "PeakSide", new Vector3(2.1f, 1.8f, 0.6f), 2.1f, 3.6f, rockDark);
+            PrimitiveBuilder.Cone(m, "PeakSnow", new Vector3(0f, 4.55f, 0f), 1.12f, 1.65f, snow,
                 Vector3.zero, false);
-            PrimitiveBuilder.Cone(m, "PeakSideSnow", new Vector3(2.0f, 2.95f, 0.6f), 0.68f, 1.05f, snow,
+            PrimitiveBuilder.Cone(m, "PeakSideSnow", new Vector3(2.1f, 3.12f, 0.6f), 0.72f, 1.12f, snow,
                 Vector3.zero, false);
             PrimitiveBuilder.Sphere(m, "MountainBase", new Vector3(0.4f, 0.02f, 0f),
-                new Vector3(6.4f, 0.55f, 4.6f), snow, Vector3.zero, false);
-            for (int i = 0; i < 3; i++)
+                new Vector3(6.8f, 0.60f, 4.8f), snow, Vector3.zero, false);
+            for (int i = 0; i < 2; i++)
                 PrimitiveBuilder.Cone(m, "SlopePine",
-                    new Vector3(-1.7f + i * 1.55f, 0.55f + (i % 2) * 0.35f, -1.85f + (i % 2) * 0.5f),
-                    0.42f, 1.15f, PrimitiveBuilder.MatHex(0x14532D), Vector3.zero, false);
+                    new Vector3(-1.6f + i * 2.6f, 0.70f + i * 0.30f, -1.95f),
+                    0.52f, 1.45f, PrimitiveBuilder.MatHex(0x173F2E), Vector3.zero, false);
         }
 
-        // Barrière sucre d'orge le long de la piste (axe Z), guirlande sur le dessus.
+        // Barrière sucre d'orge le long de la piste, guirlande lumineuse dessus.
         private static void CandyFence(Transform parent, float x, float zCenter)
         {
             Transform fence = PrimitiveBuilder.Group(parent, "CandyFence", new Vector3(x, 0f, zCenter));
             Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
             Material red = PrimitiveBuilder.MatHex(0xD62839);
-            Material pine = PrimitiveBuilder.MatHex(0x166534);
-            for (int i = 0; i < 4; i++)
+            Material pine = PrimitiveBuilder.MatHex(0x14532D);
+            for (int i = 0; i < 3; i++)
             {
-                float z = -1.65f + i * 1.10f;
-                PrimitiveBuilder.Cylinder(fence, "FencePost", new Vector3(0f, 0.42f, z), 0.075f, 0.84f, white);
-                PrimitiveBuilder.Torus(fence, "FenceRing", new Vector3(0f, 0.52f, z), 0.082f, 0.030f, red,
-                    new Vector3(90f, 0f, 0f), false);
-                PrimitiveBuilder.Sphere(fence, "FenceBall", new Vector3(0f, 0.92f, z), 0.17f,
-                    MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.55f), Vector3.zero, false);
+                float z = -1.65f + i * 1.65f;
+                PrimitiveBuilder.Cylinder(fence, "FencePost", new Vector3(0f, 0.44f, z), 0.085f, 0.88f, white);
+                PrimitiveBuilder.Sphere(fence, "FenceBall", new Vector3(0f, 0.97f, z), 0.20f,
+                    MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.8f), Vector3.zero, false);
             }
-            PrimitiveBuilder.Cylinder(fence, "FenceRailTop", new Vector3(0f, 0.72f, 0f), 0.045f, 3.55f, red,
+            PrimitiveBuilder.Cylinder(fence, "FenceRailTop", new Vector3(0f, 0.74f, 0f), 0.055f, 3.60f, red,
                 new Vector3(90f, 0f, 0f), false);
-            PrimitiveBuilder.Cylinder(fence, "FenceRailLow", new Vector3(0f, 0.34f, 0f), 0.040f, 3.55f, white,
+            PrimitiveBuilder.Cylinder(fence, "FenceRailLow", new Vector3(0f, 0.34f, 0f), 0.045f, 3.60f, white,
                 new Vector3(90f, 0f, 0f), false);
             Color[] bulbs = { DesignSystem.CoralRed, DesignSystem.PremiumGold, DesignSystem.ElectricCyan };
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 2; i++)
             {
-                float z = -1.35f + i * 0.90f;
-                PrimitiveBuilder.Sphere(fence, "FenceGarland", new Vector3(0f, 0.80f, z),
-                    new Vector3(0.30f, 0.22f, 0.42f), pine, Vector3.zero, false);
-                PrimitiveBuilder.Sphere(fence, "FenceBulb", new Vector3(-Mathf.Sign(x) * 0.14f, 0.72f, z),
-                    0.085f, MaterialLibrary.Get(bulbs[i % 3], 1.8f), Vector3.zero, false);
+                float z = -0.85f + i * 1.70f;
+                PrimitiveBuilder.Sphere(fence, "FenceGarland", new Vector3(0f, 0.84f, z),
+                    new Vector3(0.34f, 0.26f, 1.15f), pine, Vector3.zero, false);
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                float z = -1.35f + i * 1.35f;
+                PrimitiveBuilder.Sphere(fence, "FenceBulb",
+                    new Vector3(-Mathf.Sign(x) * 0.16f, 0.74f, z), 0.11f,
+                    MaterialLibrary.Get(bulbs[i % 3], 2.2f), Vector3.zero, false);
             }
             PrimitiveBuilder.Sphere(fence, "FenceSnow", new Vector3(0f, 0.03f, 0f),
-                new Vector3(0.55f, 0.20f, 3.8f), white, Vector3.zero, false);
+                new Vector3(0.60f, 0.22f, 3.9f), white, Vector3.zero, false);
         }
 
-        // Tas de cadeaux décoratif (bord de piste / pied de sapin).
+        // Tas de cadeaux décoratif : deux gros cadeaux + boule + étoile.
         private static void GiftPile(Transform parent, Vector3 pos, float scale, System.Random rng)
         {
             Transform pile = PrimitiveBuilder.Group(parent, "GiftPile", pos,
                 new Vector3(0f, (float)rng.NextDouble() * 50f - 25f, 0f));
             pile.localScale = Vector3.one * scale;
             PrimitiveBuilder.Sphere(pile, "PileSnow", new Vector3(0f, 0.02f, 0f),
-                new Vector3(1.25f, 0.22f, 1.05f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                new Vector3(1.40f, 0.26f, 1.15f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
                 Vector3.zero, false);
-            GiftBox(pile, new Vector3(-0.26f, 0.30f, 0f), 0.58f,
+            GiftBox(pile, new Vector3(-0.28f, 0.34f, 0f), 0.66f,
                 PrimitiveBuilder.Hex(0xD62839), DesignSystem.PremiumGold, 12f);
-            GiftBox(pile, new Vector3(0.34f, 0.24f, 0.14f), 0.46f,
+            GiftBox(pile, new Vector3(0.38f, 0.28f, 0.16f), 0.54f,
                 PrimitiveBuilder.Hex(0x0E7490), DesignSystem.SoftWhite, -18f);
-            GiftBox(pile, new Vector3(0.02f, 0.72f, -0.02f), 0.40f,
-                PrimitiveBuilder.Hex(0x6D28D9), DesignSystem.PremiumGold, 30f);
-            PrimitiveBuilder.Star(pile, "PileStar", new Vector3(0.02f, 1.08f, -0.02f), 0.26f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.0f));
+            PrimitiveBuilder.Sphere(pile, "PileBauble", new Vector3(0.05f, 0.82f, -0.05f), 0.30f,
+                MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0xFF4FD8), 1.0f),
+                Vector3.zero, false);
+            PrimitiveBuilder.Star(pile, "PileStar", new Vector3(0.05f, 1.18f, -0.05f), 0.32f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.3f));
         }
 
+        // Cadeau simplifié mais lisible : boîte arrondie, couvercle, ruban croisé
+        // en une bande + nœud sphère (4 pièces au lieu de 6).
         private static void GiftBox(Transform parent, Vector3 pos, float size,
             Color boxColor, Color ribbonColor, float yaw)
         {
             Transform gift = PrimitiveBuilder.Group(parent, "GiftBox", pos, new Vector3(0f, yaw, 0f));
-            Material box = PrimitiveBuilder.Mat(boxColor);
-            Material ribbon = MaterialLibrary.GetMetallic(ribbonColor, 0.35f);
-            PrimitiveBuilder.Box(gift, "Box", Vector3.zero,
-                new Vector3(size, size * 0.86f, size), box);
-            PrimitiveBuilder.Box(gift, "Lid", new Vector3(0f, size * 0.47f, 0f),
-                new Vector3(size * 1.10f, size * 0.18f, size * 1.10f), box, Vector3.zero, false);
-            PrimitiveBuilder.Box(gift, "RibbonA", Vector3.zero,
-                new Vector3(size * 1.13f, size * 0.98f, size * 0.28f), ribbon, Vector3.zero, false);
-            PrimitiveBuilder.Box(gift, "RibbonB", Vector3.zero,
-                new Vector3(size * 0.28f, size * 0.98f, size * 1.13f), ribbon, Vector3.zero, false);
-            PrimitiveBuilder.Torus(gift, "Bow", new Vector3(0f, size * 0.62f, 0f),
-                size * 0.20f, size * 0.065f, ribbon, new Vector3(18f, 20f, 0f), false);
-            PrimitiveBuilder.Sphere(gift, "BowKnot", new Vector3(0f, size * 0.60f, 0f),
-                size * 0.22f, ribbon, Vector3.zero, false);
+            Material box = MaterialLibrary.GetGlossy(boxColor);
+            Material ribbon = MaterialLibrary.GetMetallic(ribbonColor, 0.45f);
+            PrimitiveBuilder.RoundedBox(gift, "Box", Vector3.zero,
+                new Vector3(size, size * 0.86f, size), size * 0.10f, box);
+            PrimitiveBuilder.RoundedBox(gift, "Lid", new Vector3(0f, size * 0.47f, 0f),
+                new Vector3(size * 1.12f, size * 0.20f, size * 1.12f), size * 0.08f, box,
+                Vector3.zero, false);
+            PrimitiveBuilder.Box(gift, "Ribbon", Vector3.zero,
+                new Vector3(size * 1.15f, size * 1.0f, size * 0.30f), ribbon, Vector3.zero, false);
+            PrimitiveBuilder.Sphere(gift, "BowKnot", new Vector3(0f, size * 0.62f, 0f),
+                new Vector3(size * 0.42f, size * 0.26f, size * 0.42f), ribbon, Vector3.zero, false);
         }
 
         private static void MiniSnowman(Transform parent, Vector3 pos, float scale)
@@ -649,101 +1070,91 @@ namespace PereNoelDash
                 new Vector3(0f, pos.x < 0f ? 55f : -55f, 0f));
             snowman.localScale = Vector3.one * scale;
             Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
-            PrimitiveBuilder.Sphere(snowman, "Base", new Vector3(0f, 0.40f, 0f),
-                new Vector3(0.95f, 0.82f, 0.82f), white);
-            PrimitiveBuilder.Sphere(snowman, "Head", new Vector3(0f, 1.08f, 0f), 0.62f, white);
-            PrimitiveBuilder.Cone(snowman, "Carrot", new Vector3(0f, 1.04f, -0.40f), 0.07f, 0.38f,
+            PrimitiveBuilder.Sphere(snowman, "Base", new Vector3(0f, 0.42f, 0f),
+                new Vector3(1.0f, 0.86f, 0.86f), white);
+            PrimitiveBuilder.Sphere(snowman, "Head", new Vector3(0f, 1.12f, 0f), 0.66f, white);
+            PrimitiveBuilder.Cone(snowman, "Carrot", new Vector3(0f, 1.08f, -0.42f), 0.08f, 0.42f,
                 PrimitiveBuilder.MatHex(0xF97316), new Vector3(-90f, 0f, 0f), false);
-            PrimitiveBuilder.Torus(snowman, "Scarf", new Vector3(0f, 0.82f, 0f), 0.28f, 0.085f,
+            PrimitiveBuilder.Torus(snowman, "Scarf", new Vector3(0f, 0.85f, 0f), 0.30f, 0.095f,
                 PrimitiveBuilder.MatHex(0x2B6CB0), new Vector3(90f, 0f, 0f));
-            PrimitiveBuilder.Cylinder(snowman, "Hat", new Vector3(0f, 1.48f, 0f), 0.20f, 0.32f,
+            PrimitiveBuilder.Box(snowman, "ScarfTail", new Vector3(0.26f, 0.58f, -0.32f),
+                new Vector3(0.16f, 0.44f, 0.06f), PrimitiveBuilder.MatHex(0x2B6CB0),
+                new Vector3(0f, 0f, -10f), false);
+            PrimitiveBuilder.Cylinder(snowman, "Hat", new Vector3(0f, 1.54f, 0f), 0.22f, 0.36f,
                 PrimitiveBuilder.MatHex(0xD62839));
-            PrimitiveBuilder.Disc(snowman, "HatBrim", new Vector3(0f, 1.34f, 0f), 0.27f, 0.05f,
+            PrimitiveBuilder.Disc(snowman, "HatBrim", new Vector3(0f, 1.40f, 0f), 0.30f, 0.05f,
                 white, new Vector3(6f, 0f, -6f));
-            PrimitiveBuilder.Sphere(snowman, "Pompon", new Vector3(0f, 1.68f, 0f), 0.16f, white,
+            PrimitiveBuilder.Sphere(snowman, "Pompon", new Vector3(0f, 1.76f, 0f), 0.18f, white,
                 Vector3.zero, false);
-            // Visage complet : yeux charbon, joues roses, sourire, boutons.
             Material coal = PrimitiveBuilder.MatHex(0x1F2937);
             for (int side = -1; side <= 1; side += 2)
             {
-                PrimitiveBuilder.Sphere(snowman, "Eye", new Vector3(side * 0.11f, 1.16f, -0.27f),
-                    0.06f, coal, Vector3.zero, false);
-                PrimitiveBuilder.Sphere(snowman, "Cheek", new Vector3(side * 0.20f, 0.98f, -0.24f),
-                    new Vector3(0.13f, 0.09f, 0.05f),
-                    MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFF9FB2), 0.35f), Vector3.zero, false);
-                PrimitiveBuilder.Cylinder(snowman, "StickArm", new Vector3(side * 0.52f, 0.72f, 0f),
-                    0.032f, 0.58f, PrimitiveBuilder.MatHex(0x5C3D24),
+                PrimitiveBuilder.Sphere(snowman, "Eye", new Vector3(side * 0.12f, 1.21f, -0.29f),
+                    0.07f, coal, Vector3.zero, false);
+                PrimitiveBuilder.Sphere(snowman, "Cheek", new Vector3(side * 0.22f, 1.02f, -0.26f),
+                    new Vector3(0.15f, 0.10f, 0.06f),
+                    MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFF9FB2), 0.4f), Vector3.zero, false);
+                PrimitiveBuilder.Cylinder(snowman, "StickArm", new Vector3(side * 0.56f, 0.76f, 0f),
+                    0.038f, 0.64f, PrimitiveBuilder.MatHex(0x5C3D24),
                     new Vector3(0f, 0f, side * 58f), false);
             }
-            for (int i = 0; i < 3; i++)
-                PrimitiveBuilder.Sphere(snowman, "SmileDot",
-                    new Vector3(-0.09f + i * 0.09f, 0.94f - Mathf.Abs(i - 1) * -0.03f, -0.29f),
-                    0.038f, coal, Vector3.zero, false);
-            for (int i = 0; i < 2; i++)
-                PrimitiveBuilder.Sphere(snowman, "Button", new Vector3(0f, 0.52f - i * 0.24f, -0.40f),
-                    0.06f, coal, Vector3.zero, false);
-            PrimitiveBuilder.Box(snowman, "ScarfTail", new Vector3(0.24f, 0.58f, -0.30f),
-                new Vector3(0.14f, 0.40f, 0.05f), PrimitiveBuilder.MatHex(0x2B6CB0),
-                new Vector3(0f, 0f, -10f), false);
+            PrimitiveBuilder.Sphere(snowman, "Button", new Vector3(0f, 0.52f, -0.43f),
+                0.08f, coal, Vector3.zero, false);
             PrimitiveBuilder.Sphere(snowman, "SnowBase", new Vector3(0f, 0.02f, 0f),
-                new Vector3(1.15f, 0.24f, 1.0f), white, Vector3.zero, false);
+                new Vector3(1.25f, 0.26f, 1.05f), white, Vector3.zero, false);
         }
 
+        // Cristaux de glace : 4 grands éclats translucides émissifs + scintillement.
         private static void IceCrystals(Transform parent, Vector3 pos, System.Random rng)
         {
             Transform group = PrimitiveBuilder.Group(parent, "IceCrystals", pos);
-            Material ice = MaterialLibrary.GetTransparent(new Color(0.62f, 0.88f, 1f, 0.80f), 0.45f);
-            Material iceCore = MaterialLibrary.Get(PrimitiveBuilder.Hex(0x9FE8FF), 0.85f);
+            Material ice = MaterialLibrary.GetIceTransparent(new Color(0.58f, 0.86f, 1f, 0.82f), 0.55f);
             PrimitiveBuilder.Sphere(group, "CrystalBase", new Vector3(0f, 0.02f, 0f),
-                new Vector3(1.25f, 0.30f, 0.95f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                new Vector3(1.40f, 0.34f, 1.05f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
                 Vector3.zero, false);
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < 4; i++)
             {
-                float h = 0.55f + (float)rng.NextDouble() * 0.95f;
-                Vector3 p = new Vector3((i - 2f) * 0.24f, h * 0.5f,
-                    (float)rng.NextDouble() * 0.34f - 0.17f);
+                float h = 0.75f + (float)rng.NextDouble() * 1.15f;
+                Vector3 p = new Vector3((i - 1.5f) * 0.30f, h * 0.5f,
+                    (float)rng.NextDouble() * 0.36f - 0.18f);
                 Vector3 tilt = new Vector3((float)rng.NextDouble() * 16f - 8f, 0f,
-                    (float)rng.NextDouble() * 26f - 13f);
-                PrimitiveBuilder.Cone(group, "Crystal", p, 0.17f, h, ice, tilt, false);
-                if (i % 2 == 0)
-                    PrimitiveBuilder.Cone(group, "CrystalCore", p, 0.085f, h * 0.82f, iceCore, tilt, false);
+                    (float)rng.NextDouble() * 28f - 14f);
+                PrimitiveBuilder.Cone(group, "Crystal", p, 0.22f, h, ice, tilt, false);
             }
-            PrimitiveBuilder.Star(group, "CrystalSparkle", new Vector3(0.15f, 1.35f, -0.15f), 0.22f,
-                MaterialLibrary.GetMetallic(DesignSystem.SoftWhite, 1.2f));
+            PrimitiveBuilder.Star(group, "CrystalSparkle", new Vector3(0.18f, 1.65f, -0.18f), 0.28f,
+                MaterialLibrary.Get(PrimitiveBuilder.Hex(0xCDEFFF), 1.8f));
         }
 
         private static void NorthPoleSign(Transform parent, Vector3 pos)
         {
             Transform sign = PrimitiveBuilder.Group(parent, "NorthPoleSign", pos, new Vector3(0f, -18f, 0f));
-            PrimitiveBuilder.Cylinder(sign, "Post", new Vector3(0f, 1.0f, 0f), 0.08f, 2.0f,
+            PrimitiveBuilder.Cylinder(sign, "Post", new Vector3(0f, 1.0f, 0f), 0.09f, 2.0f,
                 PrimitiveBuilder.MatHex(0x5C3D24));
-            PrimitiveBuilder.Box(sign, "Board", new Vector3(0f, 1.85f, 0f),
-                new Vector3(1.85f, 0.62f, 0.10f), PrimitiveBuilder.MatHex(0x9A3412));
-            PrimitiveBuilder.Box(sign, "BoardSnow", new Vector3(0f, 2.20f, 0f),
-                new Vector3(1.92f, 0.12f, 0.16f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+            PrimitiveBuilder.Torus(sign, "PostRing", new Vector3(0f, 0.55f, 0f), 0.10f, 0.04f,
+                PrimitiveBuilder.MatHex(0xD62839), new Vector3(90f, 0f, 0f), false);
+            PrimitiveBuilder.Box(sign, "Board", new Vector3(0f, 1.88f, 0f),
+                new Vector3(1.95f, 0.66f, 0.10f), PrimitiveBuilder.MatHex(0x9A3412));
+            PrimitiveBuilder.Box(sign, "BoardSnow", new Vector3(0f, 2.25f, 0f),
+                new Vector3(2.02f, 0.13f, 0.17f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
                 Vector3.zero, false);
-            PrimitiveBuilder.Label(sign, "SignText", new Vector3(0f, 1.85f, -0.08f), "PÔLE NORD",
-                DesignSystem.SoftWhite, 0.34f);
-            PrimitiveBuilder.Star(sign, "SignStar", new Vector3(0f, 2.48f, 0f), 0.34f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.0f));
-            // Anneaux sucre d'orge, flèche « atelier », lanterne et congère.
-            for (int i = 0; i < 3; i++)
-                PrimitiveBuilder.Torus(sign, "PostRing", new Vector3(0f, 0.35f + i * 0.42f, 0f),
-                    0.09f, 0.032f, PrimitiveBuilder.MatHex(0xD62839), new Vector3(90f, 0f, 0f), false);
+            PrimitiveBuilder.Label(sign, "SignText", new Vector3(0f, 1.88f, -0.08f), "PÔLE NORD",
+                DesignSystem.SoftWhite, 0.36f);
+            PrimitiveBuilder.Star(sign, "SignStar", new Vector3(0f, 2.56f, 0f), 0.40f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.3f));
             PrimitiveBuilder.Box(sign, "ArrowBoard", new Vector3(0.28f, 1.18f, 0f),
-                new Vector3(1.45f, 0.42f, 0.09f), PrimitiveBuilder.MatHex(0x0E7490),
+                new Vector3(1.50f, 0.44f, 0.09f), PrimitiveBuilder.MatHex(0x0E7490),
                 new Vector3(0f, 0f, -4f));
-            PrimitiveBuilder.Cone(sign, "ArrowTip", new Vector3(1.12f, 1.13f, 0f), 0.24f, 0.42f,
+            PrimitiveBuilder.Cone(sign, "ArrowTip", new Vector3(1.16f, 1.13f, 0f), 0.26f, 0.44f,
                 PrimitiveBuilder.MatHex(0x0E7490), new Vector3(0f, 0f, -90f), false);
             PrimitiveBuilder.Label(sign, "ArrowText", new Vector3(0.22f, 1.19f, -0.08f), "ATELIER",
-                DesignSystem.SoftWhite, 0.26f);
-            PrimitiveBuilder.Box(sign, "SignLantern", new Vector3(-0.72f, 1.52f, -0.10f),
-                new Vector3(0.20f, 0.28f, 0.20f),
-                MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFD9A0), 2.0f), Vector3.zero, false);
-            PrimitiveBuilder.Cone(sign, "SignLanternCap", new Vector3(-0.72f, 1.74f, -0.10f),
-                0.20f, 0.20f, PrimitiveBuilder.MatHex(0x9A3412), Vector3.zero, false);
+                DesignSystem.SoftWhite, 0.28f);
+            PrimitiveBuilder.Box(sign, "SignLantern", new Vector3(-0.76f, 1.52f, -0.12f),
+                new Vector3(0.23f, 0.32f, 0.23f),
+                MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFD9A0), 2.45f), Vector3.zero, false);
+            PrimitiveBuilder.Cone(sign, "SignLanternCap", new Vector3(-0.76f, 1.78f, -0.12f),
+                0.23f, 0.22f, PrimitiveBuilder.MatHex(0x9A3412), Vector3.zero, false);
             PrimitiveBuilder.Sphere(sign, "SignSnow", new Vector3(0f, 0.03f, 0f),
-                new Vector3(0.95f, 0.28f, 0.80f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                new Vector3(1.05f, 0.32f, 0.88f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
                 Vector3.zero, false);
         }
 
@@ -1092,40 +1503,52 @@ namespace PereNoelDash
             }
         }
 
-        // ---------- particules ambiantes légères (mobile friendly) ----------
+        // ---------- particules ambiantes (mobile friendly) ----------
+        // Glace : neige dense et visible (gros flocons, tourbillon via bruit)
+        // + lucioles dorées ambiantes qui montent lentement. Aucune allocation
+        // par frame : systèmes préchauffés, recyclés avec le segment.
         private static void BuildAmbientParticles(Transform parent, TrackId track)
         {
-            GameObject go = new GameObject("AmbientParticles");
-            go.transform.SetParent(parent, false);
-            ParticleSystem ps = go.AddComponent<ParticleSystem>();
-
-            Color color;
-            Vector3 velocity;
-            float rate, sizeMin, sizeMax, lifetime;
-            int maxParticles;
             switch (track)
             {
                 case TrackId.NeonCity: // étincelles montantes
-                    color = new Color(0.45f, 0.85f, 1f, 0.85f);
-                    velocity = new Vector3(0f, 0.85f, 0f);
-                    rate = 10f; sizeMin = 0.035f; sizeMax = 0.09f; lifetime = 4.5f; maxParticles = 55;
+                    AddParticles(parent, "AmbientParticles",
+                        new Color(0.45f, 0.85f, 1f, 0.90f), new Vector3(0f, 0.9f, 0f),
+                        14f, 0.04f, 0.10f, 4.5f, 70, 0.25f,
+                        new Vector3(0f, 3.4f, 0f), new Vector3(17f, 6.8f, SegmentLength));
                     break;
                 case TrackId.Jungle: // pollen doré flottant
-                    color = new Color(1f, 0.88f, 0.45f, 0.80f);
-                    velocity = new Vector3(0.18f, -0.22f, 0f);
-                    rate = 8f; sizeMin = 0.04f; sizeMax = 0.10f; lifetime = 6f; maxParticles = 50;
+                    AddParticles(parent, "AmbientParticles",
+                        new Color(1f, 0.88f, 0.45f, 0.85f), new Vector3(0.18f, -0.22f, 0f),
+                        11f, 0.045f, 0.11f, 6f, 65, 0.35f,
+                        new Vector3(0f, 3.4f, 0f), new Vector3(17f, 6.8f, SegmentLength));
                     break;
                 case TrackId.GoldenDesert: // poussière de sable
-                    color = new Color(1f, 0.82f, 0.50f, 0.55f);
-                    velocity = new Vector3(1.15f, 0.10f, 0f);
-                    rate = 12f; sizeMin = 0.05f; sizeMax = 0.13f; lifetime = 5f; maxParticles = 60;
+                    AddParticles(parent, "AmbientParticles",
+                        new Color(1f, 0.82f, 0.50f, 0.60f), new Vector3(1.2f, 0.10f, 0f),
+                        16f, 0.055f, 0.14f, 5f, 80, 0.20f,
+                        new Vector3(0f, 3.2f, 0f), new Vector3(17f, 6.4f, SegmentLength));
                     break;
-                default: // neige douce
-                    color = new Color(1f, 1f, 1f, 0.92f);
-                    velocity = new Vector3(0.35f, -0.85f, 0f);
-                    rate = 16f; sizeMin = 0.05f; sizeMax = 0.14f; lifetime = 7f; maxParticles = 75;
+                default: // Royaume de glace : neige dense + lucioles dorées
+                    AddParticles(parent, "Snowfall",
+                        new Color(1f, 1f, 1f, 0.96f), new Vector3(0.45f, -1.05f, 0f),
+                        36f, 0.065f, 0.19f, 6.5f, 175, 0.45f,
+                        new Vector3(0f, 4.0f, 0f), new Vector3(18f, 8.0f, SegmentLength));
+                    AddParticles(parent, "GoldenSparkles",
+                        new Color(1f, 0.78f, 0.35f, 0.92f), new Vector3(0.12f, 0.28f, 0f),
+                        9f, 0.035f, 0.085f, 5.5f, 60, 0.60f,
+                        new Vector3(0f, 2.1f, 0f), new Vector3(13f, 4.2f, SegmentLength));
                     break;
             }
+        }
+
+        private static void AddParticles(Transform parent, string name, Color color,
+            Vector3 velocity, float rate, float sizeMin, float sizeMax, float lifetime,
+            int maxParticles, float noiseStrength, Vector3 shapePos, Vector3 shapeScale)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            ParticleSystem ps = go.AddComponent<ParticleSystem>();
 
             ParticleSystem.MainModule main = ps.main;
             main.loop = true;
@@ -1144,15 +1567,23 @@ namespace PereNoelDash
 
             ParticleSystem.ShapeModule shape = ps.shape;
             shape.shapeType = ParticleSystemShapeType.Box;
-            shape.position = new Vector3(0f, 3.6f, 0f);
-            shape.scale = new Vector3(17f, 7.2f, SegmentLength);
+            shape.position = shapePos;
+            shape.scale = shapeScale;
 
             ParticleSystem.VelocityOverLifetimeModule vel = ps.velocityOverLifetime;
             vel.enabled = true;
             vel.space = ParticleSystemSimulationSpace.Local;
-            vel.x = new ParticleSystem.MinMaxCurve(velocity.x - 0.25f, velocity.x + 0.25f);
-            vel.y = new ParticleSystem.MinMaxCurve(velocity.y - 0.15f, velocity.y + 0.15f);
-            vel.z = new ParticleSystem.MinMaxCurve(-0.15f, 0.15f);
+            vel.x = new ParticleSystem.MinMaxCurve(velocity.x - 0.28f, velocity.x + 0.28f);
+            vel.y = new ParticleSystem.MinMaxCurve(velocity.y - 0.16f, velocity.y + 0.16f);
+            vel.z = new ParticleSystem.MinMaxCurve(-0.18f, 0.18f);
+
+            // Tourbillon doux : les flocons/lucioles dérivent sans script.
+            ParticleSystem.NoiseModule noise = ps.noise;
+            noise.enabled = true;
+            noise.strength = noiseStrength;
+            noise.frequency = 0.35f;
+            noise.scrollSpeed = 0.30f;
+            noise.damping = true;
 
             ParticleSystem.ColorOverLifetimeModule colorModule = ps.colorOverLifetime;
             colorModule.enabled = true;
@@ -1166,8 +1597,8 @@ namespace PereNoelDash
                 new[]
                 {
                     new GradientAlphaKey(0f, 0f),
-                    new GradientAlphaKey(1f, 0.18f),
-                    new GradientAlphaKey(1f, 0.82f),
+                    new GradientAlphaKey(1f, 0.15f),
+                    new GradientAlphaKey(1f, 0.85f),
                     new GradientAlphaKey(0f, 1f)
                 });
             colorModule.color = new ParticleSystem.MinMaxGradient(gradient);

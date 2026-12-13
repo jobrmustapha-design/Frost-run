@@ -423,6 +423,9 @@ namespace PereNoelDash
                     pair.Value.gameObject.SetActive(active);
             }
 
+            if (state == GameState.GameOver && _phraseBubble != null)
+                _phraseBubble.gameObject.SetActive(false);
+
             switch (state)
             {
                 case GameState.Home: RefreshHome(); break;
@@ -456,6 +459,8 @@ namespace PereNoelDash
         {
             if (string.IsNullOrEmpty(phrase)) return;
             EnsureBuilt();
+            // Game over : la cause du crash est déjà dans la carte, pas de bulle par-dessus les boutons.
+            if (_current == GameState.GameOver) return;
             if (_phraseBubble == null) return;
             _phraseText.text = phrase;
             _phraseBubble.gameObject.SetActive(true);
@@ -685,25 +690,29 @@ namespace PereNoelDash
                 150, DesignSystem.PremiumGold, 0.5f, 0.5f, 0f, -72f, 1000f, 180f);
             UiFactory.AddOutline(titleBottom, DesignSystem.WithAlpha(DesignSystem.Hex(0x8A4B00), 0.9f), 3f);
             UiFactory.AddShadow(titleBottom, 0f, -8f, 0.55f);
+            RectTransform taglineBg = UiFactory.Rect(screen, "TaglineBg", 0.5f, 1f, 0f, -502f, 920f, 80f);
+            UiFactory.OutlinePanel(taglineBg, "Bg",
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.96f),
+                DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.65f), 36, 4f);
             Text tagline = UiFactory.LabelAt(screen, "Tagline", Localization.T("game_tagline"),
-                44, DesignSystem.ElectricCyan, 0.5f, 1f, 0f, -505f, 960f, 70f);
+                44, DesignSystem.ElectricCyan, 0.5f, 1f, 0f, -464f, 900f, 76f);
             UiFactory.AddShadow(tagline, 0f, -4f, 0.5f);
 
             // Chip héros / circuit sélectionnés (centre bas, sous le héros 3D)
-            RectTransform chip = UiFactory.Rect(screen, "HeroChip", 0.5f, 0f, 0f, 712f, 820f, 128f);
-            UiFactory.Panel(chip, "ChipBg", DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.88f), 64);
+            RectTransform chip = UiFactory.Rect(screen, "HeroChip", 0.5f, 0f, 0f, 778f, 860f, 140f);
+            UiFactory.OutlinePanel(chip, "ChipBg", DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.88f), DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.55f), 64, 4f);
             _homeHeroAvatarHost = UiFactory.Rect(chip, "AvatarHost", 0f, 0.5f, 78f, 0f, 118f, 118f);
-            _homeHeroName = UiFactory.LabelAt(chip, "HeroName", string.Empty, 54, DesignSystem.SoftWhite,
-                0f, 0.5f, 165f, 26f, 560f, 66f, TextAnchor.MiddleLeft);
-            _homeTrackName = UiFactory.LabelAt(chip, "TrackName", string.Empty, 34, DesignSystem.ElectricCyan,
-                0f, 0.5f, 165f, -32f, 600f, 54f, TextAnchor.MiddleLeft);
+            _homeHeroName = UiFactory.LabelAt(chip, "HeroName", string.Empty, 52, DesignSystem.SoftWhite,
+                0f, 0.5f, 165f, 30f, 600f, 64f, TextAnchor.MiddleLeft);
+            _homeTrackName = UiFactory.LabelAt(chip, "TrackName", string.Empty, 36, DesignSystem.ElectricCyan,
+                0f, 0.5f, 165f, -34f, 600f, 54f, TextAnchor.MiddleLeft);
             UiFactory.LabelAt(chip, "Chevron", "›", 72, DesignSystem.PremiumGold,
                 1f, 0.5f, -52f, 4f, 70f, 90f);
             UiFactory.TapArea(chip, () => { PlaySfx("ui_click"); ShowScreen(GameState.CharacterSelect); });
 
             // Missions du jour (carte compacte)
-            RectTransform missionsCard = UiFactory.Rect(screen, "DailyMissions", 0.5f, 0f, 0f, 492f, 940f, 300f);
-            UiFactory.Panel(missionsCard, "CardBg", DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.92f), 44);
+            RectTransform missionsCard = UiFactory.Rect(screen, "DailyMissions", 0.5f, 0f, 0f, 548f, 940f, 300f);
+            UiFactory.OutlinePanel(missionsCard, "CardBg", DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.90f), DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.45f), 44, 4f);
             Text missionsTitle = UiFactory.LabelAt(missionsCard, "Title", "★  " + Localization.T("daily_missions"),
                 46, DesignSystem.PremiumGold, 0f, 1f, 44f, -48f, 700f, 64f, TextAnchor.MiddleLeft);
             UiFactory.AddShadow(missionsTitle, 0f, -3f, 0.45f);
@@ -713,7 +722,7 @@ namespace PereNoelDash
             List<MissionDef> daily = DailyMissions();
             for (int i = 0; i < daily.Count; i++)
             {
-                float y = -108f - i * 62f;
+                float y = -106f - i * 60f;
                 Text label = UiFactory.LabelAt(missionsCard, "MissionLabel" + i, string.Empty, 38,
                     DesignSystem.SoftWhite, 0f, 1f, 44f, y, 560f, 54f, TextAnchor.MiddleLeft);
                 Text progress = UiFactory.LabelAt(missionsCard, "MissionProgress" + i, string.Empty, 36,
@@ -731,14 +740,18 @@ namespace PereNoelDash
                 ShowScreen(GameState.Missions);
             });
 
-            // Gros bouton JOUER
+            // Gros bouton JOUER (halo doré pulsant derrière)
+            RectTransform playGlow = UiFactory.Rect(screen, "PlayGlow", 0.5f, 0f, 0f, 302f, 740f, 196f);
+            UiFactory.Panel(playGlow, "GlowBg",
+                DesignSystem.WithAlpha(DesignSystem.PremiumGold, 0.35f), 98);
+            playGlow.gameObject.AddComponent<UiPulse>().Amplitude = 0.06f;
             Button play = UiFactory.ButtonAt(screen, "PlayButton", "▶  " + Localization.T("play"),
-                DesignSystem.CoralRed, DesignSystem.SoftWhite,
-                0.5f, 0f, 0f, 292f, 680f, 160f, 84, StartRun, radius: 80);
+                DesignSystem.PremiumGold, DesignSystem.MidnightNavy,
+                0.5f, 0f, 0f, 302f, 680f, 152f, 84, StartRun, radius: 76);
             play.gameObject.AddComponent<UiPulse>();
 
-            _homeBestScore = UiFactory.LabelAt(screen, "BestScore", string.Empty, 40, DesignSystem.MutedBlue,
-                0.5f, 0f, 0f, 178f, 800f, 56f);
+            _homeBestScore = UiFactory.LabelAt(screen, "BestScore", string.Empty, 40, DesignSystem.SoftWhite,
+                0.5f, 0f, 0f, 192f, 800f, 54f);
             UiFactory.AddShadow(_homeBestScore, 0f, -3f, 0.45f);
 
             AddBottomNav(screen, GameState.Home);
@@ -1799,13 +1812,22 @@ namespace PereNoelDash
                 // Reprise répétable : le coût augmente à chaque fois (25, 50, 75…).
                 bool canContinue = StarBalance() >= ContinueCostValue;
                 _continueButton.gameObject.SetActive(true);
-                _continueButton.interactable = canContinue;
+                // Reste cliquable (toast explicatif) mais visuellement grisé si pas assez d'étoiles.
+                _continueButton.interactable = true;
+                Image continueBg = _continueButton.targetGraphic as Image;
+                if (continueBg != null)
+                    continueBg.color = canContinue ? DesignSystem.SuccessGreen
+                        : DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.55f);
                 Text label = _continueButton.GetComponentInChildren<Text>();
                 if (label != null)
                     label.text = canContinue
                         ? Localization.T("continue_stars", ContinueCostValue)
                         : Localization.T("continue_stars", ContinueCostValue) + " — " + Localization.T("not_enough_stars");
-                if (label != null) label.fontSize = canContinue ? 58 : 42;
+                if (label != null)
+                {
+                    label.fontSize = canContinue ? 58 : 42;
+                    label.color = canContinue ? DesignSystem.MidnightNavy : DesignSystem.SoftWhite;
+                }
             }
 
             // Missions du jour après la course
@@ -1879,11 +1901,11 @@ namespace PereNoelDash
         private void BuildOverlays()
         {
             // Bulle de phrase du héros (bas-gauche)
-            _phraseBubble = UiFactory.Rect(_safeRoot, "PhraseBubble", 0f, 0f, 356f, 430f, 620f, 150f);
+            _phraseBubble = UiFactory.Rect(_safeRoot, "PhraseBubble", 0f, 0f, 384f, 318f, 640f, 118f);
             UiFactory.OutlinePanel(_phraseBubble, "BubbleBg",
                 DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.96f),
                 DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.25f), 44, 4f);
-            _phraseText = UiFactory.Label(_phraseBubble, "PhraseText", string.Empty, 42, DesignSystem.MidnightNavy);
+            _phraseText = UiFactory.Label(_phraseBubble, "PhraseText", string.Empty, 44, DesignSystem.MidnightNavy);
             _phraseText.rectTransform.offsetMin = new Vector2(36f, 16f);
             _phraseText.rectTransform.offsetMax = new Vector2(-36f, -16f);
             _phraseBubble.gameObject.SetActive(false);

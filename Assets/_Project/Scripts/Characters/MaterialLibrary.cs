@@ -5,16 +5,24 @@ namespace PereNoelDash
 {
     /// <summary>
     /// Cache de matériaux partagés : une combinaison (couleur, surface,
-    /// émission) = un seul Material pour tout le jeu. Évite les fuites et
-    /// maximise le batching SRP.
+    /// émission, texture) = un seul Material pour tout le jeu. Évite les
+    /// fuites et maximise le batching SRP.
     /// URP OBLIGATOIRE : "Universal Render Pipeline/Lit" en priorité absolue.
     /// Le fallback Standard/Unlit n'existe que comme filet documenté si le
     /// package URP est absent du projet — jamais comme pipeline silencieux.
     ///
-    /// Nuances « cartoon premium » (rugosité = 1 - smoothness) :
-    ///  fourrure très mate, tissu mat, peau douce satinée, cuir semi-brillant,
-    ///  métal/or poli, glace quasi miroir. L'émission est bornée pour ne
-    ///  jamais brûler l'image (halo contrôlé, pas de néon agressif par défaut).
+    /// Finis PBR « cartoon premium » (rugosité = 1 - smoothness) :
+    ///  fourrure quasi mate sans reflet d'environnement, tissu mat texturé,
+    ///  peau satinée, cuir semi-brillant diélectrique, laqué premium,
+    ///  or/métal vrais (metallic 1, smoothness 0.75 — ils réfléchissent la
+    ///  cubemap nuit générée par GameBootstrap), glace quasi miroir
+    ///  diélectrique avec micro-facettes, neige scintillante, bois veiné.
+    ///
+    /// Émission : renforcée x1.35 (bornée) pour que guirlandes, étoiles et
+    /// halos accrochent le Bloom HDR sans brûler l'image sous ACES.
+    /// Textures procédurales (bruit tuilable) générées une fois, mises en
+    /// cache : micro-grain sur les surfaces génériques, neige, bois, glace,
+    /// tissu. Contraste volontairement faible : la couleur reste reine.
     /// </summary>
     public static class MaterialLibrary
     {
@@ -23,8 +31,21 @@ namespace PereNoelDash
         private static bool _shaderSearched;
         private static Material _particleMaterial;
 
-        /// <summary>Borne haute d'émission : au-delà, le bloom écrase les détails.</summary>
-        public const float MaxEmission = 2.5f;
+        /// <summary>Borne haute d'émission effective : au-delà, le bloom
+        /// écrase les détails même sous ACES.</summary>
+        public const float MaxEmission = 3.2f;
+
+        /// <summary>Renfort d'émission appliqué aux valeurs demandées par
+        /// les factories (calibrées avant le Bloom HDR).</summary>
+        private const float EmissionBoost = 1.35f;
+
+        // Variantes de texture procédurale (font partie de la clé de cache).
+        private const int TexNone = 0;
+        private const int TexMicroGrain = 1;
+        private const int TexSnow = 2;
+        private const int TexWood = 3;
+        private const int TexIce = 4;
+        private const int TexFabric = 5;
 
         private static Shader LitShader
         {
@@ -41,89 +62,111 @@ namespace PereNoelDash
             }
         }
 
-        /// <summary>Matériau opaque partagé, fini tissu mat. emission &gt; 0 = halo contrôlé.</summary>
+        /// <summary>Matériau opaque partagé, fini satiné micro-grainé.
+        /// emission &gt; 0 = halo contrôlé (renforcé pour le Bloom).</summary>
         public static Material Get(Color color, float emission = 0f)
         {
-            return GetInternal(color, emission, 0f, 0.28f, false);
+            return GetInternal(color, emission, 0f, 0.32f, false, 0.85f, TexMicroGrain);
         }
 
-        /// <summary>Fourrure / peluche : quasi aucune spéculaire, blanc qui reste doux.</summary>
+        /// <summary>Fourrure / peluche : quasi aucune spéculaire, reflets
+        /// d'environnement coupés pour rester douce et mate.</summary>
         public static Material GetFur(Color color, float emission = 0f)
         {
-            return GetInternal(color, emission, 0f, 0.07f, false);
+            return GetInternal(color, emission, 0f, 0.06f, false, 0.30f, TexNone);
         }
 
-        /// <summary>Tissu (manteau, écharpe, hotte) : mat avec un léger reflet de bord.</summary>
+        /// <summary>Tissu (manteau, écharpe, hotte) : mat, micro-texture
+        /// tissée, léger reflet de bord.</summary>
         public static Material GetFabric(Color color, float emission = 0f)
         {
-            return GetInternal(color, emission, 0f, 0.20f, false);
+            return GetInternal(color, emission, 0f, 0.18f, false, 0.50f, TexFabric);
         }
 
         /// <summary>Peau cartoon : satinée, jamais plastique brillant.</summary>
         public static Material GetSkin(Color color, float emission = 0f)
         {
-            return GetInternal(color, emission, 0f, 0.38f, false);
+            return GetInternal(color, emission, 0f, 0.42f, false, 0.70f, TexNone);
         }
 
-        /// <summary>Cuir (ceinture, bottes, bretelles) : semi-brillant, reflets doux.</summary>
+        /// <summary>Cuir (ceinture, bottes, bretelles) : semi-brillant
+        /// diélectrique, reflets doux.</summary>
         public static Material GetLeather(Color color, float emission = 0f)
         {
-            return GetInternal(color, emission, 0.05f, 0.46f, false);
+            return GetInternal(color, emission, 0f, 0.50f, false, 0.85f, TexMicroGrain);
         }
 
         /// <summary>Surface laquée / plastique premium (jouets, cadeaux, yeux).</summary>
         public static Material GetGlossy(Color color, float emission = 0f)
         {
-            return GetInternal(color, emission, 0f, 0.68f, false);
+            return GetInternal(color, emission, 0f, 0.72f, false, 1f, TexNone);
         }
 
-        /// <summary>Variante métal/or poli : boucle de ceinture, étoile, grelots.</summary>
+        /// <summary>Métal vrai : metallic 1, poli mais pas miroir parfait
+        /// (les reflets de la cubemap nuit donnent le volume).</summary>
         public static Material GetMetallic(Color color, float emission = 0f)
         {
-            return GetInternal(color, emission, 0.90f, 0.62f, false);
+            return GetInternal(color, emission, 1f, 0.78f, false, 1f, TexNone);
         }
 
-        /// <summary>Or chaud : métal poli + pointe d'émission pour rester lisible de dos.</summary>
-        public static Material GetGold(Color color, float emission = 0.18f)
+        /// <summary>Or chaud : métal poli + pointe d'émission pour rester
+        /// lisible de dos (la cubemap fait le reste).</summary>
+        public static Material GetGold(Color color, float emission = 0.12f)
         {
-            return GetInternal(color, emission, 0.92f, 0.66f, false);
+            return GetInternal(color, emission, 1f, 0.75f, false, 1f, TexNone);
         }
 
-        /// <summary>Glace opaque : très lisse, reflet froid, émission faible optionnelle.</summary>
-        public static Material GetIce(Color color, float emission = 0.10f)
+        /// <summary>Glace opaque : diélectrique quasi miroir, micro-facettes
+        /// procédurales, reflets d'environnement pleins.</summary>
+        public static Material GetIce(Color color, float emission = 0.08f)
         {
-            return GetInternal(color, emission, 0.10f, 0.88f, false);
+            return GetInternal(color, emission, 0f, 0.92f, false, 1f, TexIce);
+        }
+
+        /// <summary>Neige : blanc bleuté à passer en couleur, rugosité
+        /// variée + scintillement (facettes aléatoires qui accrochent la
+        /// lumière). Idéal sol, congères, toits de chalets.</summary>
+        public static Material GetSnow(Color color, float emission = 0f)
+        {
+            return GetInternal(color, emission, 0f, 0.38f, false, 0.65f, TexSnow);
+        }
+
+        /// <summary>Bois rugueux veiné (chalets, traîneaux, panneaux).</summary>
+        public static Material GetWood(Color color, float emission = 0f)
+        {
+            return GetInternal(color, emission, 0f, 0.30f, false, 0.55f, TexWood);
         }
 
         /// <summary>
         /// Surface libre pour les cas particuliers. smoothness/metallic bornés
-        /// [0..1], émission bornée [0..MaxEmission], le tout quantifié pour le cache.
+        /// [0..1], émission bornée, le tout quantifié pour le cache.
         /// </summary>
         public static Material GetSurface(Color color, float smoothness, float metallic = 0f,
             float emission = 0f, bool transparent = false)
         {
-            return GetInternal(color, emission, metallic, smoothness, transparent);
+            return GetInternal(color, emission, metallic, smoothness, transparent, 1f, TexNone);
         }
 
         /// <summary>Matériau transparent partagé (ombre au sol, halo, glace, cascade).</summary>
         public static Material GetTransparent(Color color, float emission = 0f)
         {
-            return GetInternal(color, emission, 0f, 0.42f, true);
+            return GetInternal(color, emission, 0f, 0.42f, true, 0.85f, TexNone);
         }
 
         /// <summary>Glace transparente : alpha conservé, reflet quasi miroir.</summary>
-        public static Material GetIceTransparent(Color color, float emission = 0.12f)
+        public static Material GetIceTransparent(Color color, float emission = 0.10f)
         {
-            return GetInternal(color, emission, 0.10f, 0.92f, true);
+            return GetInternal(color, emission, 0f, 0.95f, true, 1f, TexIce);
         }
 
         /// <summary>Matériau particules unique (blanc, teinté par startColor du système).</summary>
         public static Material GetParticle()
         {
             if (_particleMaterial != null) return _particleMaterial;
-            Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            // Sprites/Default : transparent + vertex color + texture, fiable partout.
+            Shader shader = Shader.Find("Sprites/Default");
+            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
             if (shader == null) shader = Shader.Find("Particles/Standard Unlit");
-            if (shader == null) shader = Shader.Find("Sprites/Default");
             if (shader == null) shader = LitShader;
             _particleMaterial = new Material(shader) { name = "PND_Particles" };
             _particleMaterial.hideFlags = HideFlags.DontSave;
@@ -133,25 +176,70 @@ namespace PereNoelDash
                 _particleMaterial.SetColor("_Color", Color.white);
             if (_particleMaterial.HasProperty("_TintColor"))
                 _particleMaterial.SetColor("_TintColor", Color.white);
+            // Texture radiale douce : sans elle, les flocons sont des carrés.
+            Texture2D soft = SoftCircleTexture();
+            if (_particleMaterial.HasProperty("_BaseMap")) _particleMaterial.SetTexture("_BaseMap", soft);
+            if (_particleMaterial.HasProperty("_MainTex")) _particleMaterial.SetTexture("_MainTex", soft);
+            // URP Particles/Unlit : forcer le mode transparent, sinon
+            // l'alpha de la texture est ignoré (flocons carrés opaques).
+            if (_particleMaterial.HasProperty("_Surface")) _particleMaterial.SetFloat("_Surface", 1f);
+            if (_particleMaterial.HasProperty("_Blend")) _particleMaterial.SetFloat("_Blend", 0f);
+            if (_particleMaterial.HasProperty("_SrcBlend")) _particleMaterial.SetFloat("_SrcBlend", 5f);
+            if (_particleMaterial.HasProperty("_DstBlend")) _particleMaterial.SetFloat("_DstBlend", 10f);
+            if (_particleMaterial.HasProperty("_ZWrite")) _particleMaterial.SetFloat("_ZWrite", 0f);
+            if (_particleMaterial.HasProperty("_AlphaClip")) _particleMaterial.SetFloat("_AlphaClip", 0f);
+            _particleMaterial.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            _particleMaterial.renderQueue = 3000;
             return _particleMaterial;
         }
 
+        private static Texture2D _softCircle;
+        private static Texture2D SoftCircleTexture()
+        {
+            if (_softCircle != null) return _softCircle;
+            const int size = 64;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontSave,
+            };
+            var pixels = new Color32[size * size];
+            float center = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x + 0.5f - center, dy = y + 0.5f - center;
+                float d = Mathf.Sqrt(dx * dx + dy * dy) / center;
+                float a = Mathf.Clamp01(1f - d);
+                a = a * a * (3f - 2f * a);
+                pixels[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply();
+            _softCircle = tex;
+            return tex;
+        }
+
         private static Material GetInternal(Color color, float emission, float metallic,
-            float smoothness, bool transparent)
+            float smoothness, bool transparent, float envReflections, int texVariant)
         {
             if (!transparent) color.a = 1f;
-            emission = Mathf.Clamp(emission, 0f, MaxEmission);
+            float effectiveEmission = emission <= 0f
+                ? 0f
+                : Mathf.Clamp(emission * EmissionBoost, 0f, MaxEmission);
             metallic = Mathf.Clamp01(metallic);
             smoothness = Mathf.Clamp01(smoothness);
 
             Color32 c = color;
             // Quantification fine (pas de 0,05) : deux finis proches partagent
             // le même matériau, deux finis distincts ne collisionnent jamais.
-            int eBucket = Mathf.RoundToInt(emission * 20f);
+            int eBucket = Mathf.RoundToInt(effectiveEmission * 20f);
             int mBucket = Mathf.RoundToInt(metallic * 20f);
             int sBucket = Mathf.RoundToInt(smoothness * 20f);
             string key = c.r + "," + c.g + "," + c.b + "," + c.a
                        + "|" + eBucket + "|" + mBucket + "|" + sBucket
+                       + "|X" + texVariant
                        + (transparent ? "|T" : "|O");
 
             Material mat;
@@ -161,7 +249,8 @@ namespace PereNoelDash
             {
                 name = "PND_" + c.r + "_" + c.g + "_" + c.b
                      + "_S" + sBucket + "_M" + mBucket
-                     + (transparent ? "_T" : "") + (emission > 0f ? "_E" + eBucket : ""),
+                     + (texVariant != TexNone ? "_X" + texVariant : "")
+                     + (transparent ? "_T" : "") + (effectiveEmission > 0f ? "_E" + eBucket : ""),
                 hideFlags = HideFlags.DontSave
             };
 
@@ -170,17 +259,19 @@ namespace PereNoelDash
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
             if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", smoothness);
-            // Reflets d'environnement pleins : l'or et la glace en dépendent.
-            if (mat.HasProperty("_EnvironmentReflections")) mat.SetFloat("_EnvironmentReflections", 1f);
+            if (mat.HasProperty("_EnvironmentReflections"))
+                mat.SetFloat("_EnvironmentReflections", envReflections);
             if (mat.HasProperty("_SpecularHighlights")) mat.SetFloat("_SpecularHighlights", 1f);
             if (mat.HasProperty("_OcclusionStrength")) mat.SetFloat("_OcclusionStrength", 1f);
 
-            if (emission > 0f && mat.HasProperty("_EmissionColor"))
+            ApplyProceduralTexture(mat, texVariant);
+
+            if (effectiveEmission > 0f && mat.HasProperty("_EmissionColor"))
             {
                 mat.EnableKeyword("_EMISSION");
                 Color e = color;
                 e.a = 1f;
-                mat.SetColor("_EmissionColor", e * emission);
+                mat.SetColor("_EmissionColor", e * effectiveEmission);
                 mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             }
 
@@ -201,6 +292,240 @@ namespace PereNoelDash
 
             Cache[key] = mat;
             return mat;
+        }
+
+        // ================================================================
+        // Textures procédurales tuilables (générées une fois, cachées).
+        // BaseMap = variation d'albédo faible contraste ; BumpMap =
+        // normales tangentes dérivées du même champ de hauteur.
+        // ================================================================
+        private static Texture2D[] _baseMaps;
+        private static Texture2D[] _normalMaps;
+        private static readonly Vector2[] TexScales =
+        {
+            Vector2.one,          // None (inutilisé)
+            new Vector2(3f, 3f),  // MicroGrain
+            new Vector2(5f, 5f),  // Snow
+            new Vector2(2f, 2f),  // Wood
+            new Vector2(4f, 4f),  // Ice
+            new Vector2(7f, 7f),  // Fabric
+        };
+        private static readonly float[] BumpScales = { 0f, 0f, 0.35f, 0.5f, 0.18f, 0.22f };
+
+        private static void ApplyProceduralTexture(Material mat, int variant)
+        {
+            if (variant == TexNone) return;
+            EnsureTextures(variant);
+
+            Texture2D baseMap = _baseMaps[variant];
+            if (baseMap != null)
+            {
+                if (mat.HasProperty("_BaseMap"))
+                {
+                    mat.SetTexture("_BaseMap", baseMap);
+                    mat.SetTextureScale("_BaseMap", TexScales[variant]);
+                }
+                if (mat.HasProperty("_MainTex"))
+                {
+                    mat.SetTexture("_MainTex", baseMap);
+                    mat.SetTextureScale("_MainTex", TexScales[variant]);
+                }
+            }
+            Texture2D normalMap = _normalMaps[variant];
+            if (normalMap != null && mat.HasProperty("_BumpMap"))
+            {
+                mat.SetTexture("_BumpMap", normalMap);
+                mat.SetTextureScale("_BumpMap", TexScales[variant]);
+                if (mat.HasProperty("_BumpScale"))
+                    mat.SetFloat("_BumpScale", BumpScales[variant]);
+                mat.EnableKeyword("_NORMALMAP");
+            }
+        }
+
+        private static void EnsureTextures(int variant)
+        {
+            if (_baseMaps == null)
+            {
+                _baseMaps = new Texture2D[6];
+                _normalMaps = new Texture2D[6];
+            }
+            if (_baseMaps[variant] != null) return;
+
+            const int size = 256;
+            float[] height;
+            float albedoMin, albedoMax;
+            bool sparkle = false;
+            switch (variant)
+            {
+                case TexSnow:
+                    height = Fbm(size, 4, 4, 12345);
+                    albedoMin = 0.90f; albedoMax = 1.0f; sparkle = true;
+                    break;
+                case TexWood:
+                    height = WoodField(size);
+                    albedoMin = 0.78f; albedoMax = 1.0f;
+                    break;
+                case TexIce:
+                    height = RidgeField(size);
+                    albedoMin = 0.93f; albedoMax = 1.0f;
+                    break;
+                case TexFabric:
+                    height = Fbm(size, 24, 24, 777);
+                    albedoMin = 0.94f; albedoMax = 1.0f;
+                    break;
+                default: // MicroGrain : albédo seul, aucun bump
+                    height = Fbm(size, 16, 16, 4242);
+                    albedoMin = 0.965f; albedoMax = 1.0f;
+                    break;
+            }
+
+            _baseMaps[variant] = MakeAlbedoTexture(height, size, albedoMin, albedoMax,
+                "PND_ProcBase" + variant);
+            if (BumpScales[variant] > 0f)
+                _normalMaps[variant] = MakeNormalTexture(height, size, sparkle,
+                    "PND_ProcNormal" + variant);
+        }
+
+        private static Texture2D MakeAlbedoTexture(float[] height, int size,
+            float min, float max, string name)
+        {
+            var pixels = new Color32[size * size];
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                byte g = (byte)(Mathf.Lerp(min, max, Mathf.Clamp01(height[i])) * 255f);
+                pixels[i] = new Color32(g, g, g, 255);
+            }
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                name = name,
+                hideFlags = HideFlags.DontSave,
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 4
+            };
+            tex.SetPixels32(pixels);
+            tex.Apply(true, true);
+            return tex;
+        }
+
+        private static Texture2D MakeNormalTexture(float[] height, int size,
+            bool sparkle, string name)
+        {
+            var pixels = new Color32[size * size];
+            var rng = new System.Random(987654);
+            const float strength = 1.6f;
+            for (int y = 0; y < size; y++)
+            {
+                int yUp = ((y + 1) % size) * size;
+                int yDown = ((y - 1 + size) % size) * size;
+                int row = y * size;
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = height[row + (x + 1) % size]
+                             - height[row + (x - 1 + size) % size];
+                    float dy = height[yUp + x] - height[yDown + x];
+                    var n = new Vector3(-dx * strength, -dy * strength, 1f);
+                    // Scintillement neige : facettes rares et franches qui
+                    // accrochent un éclat spéculaire sous la lune dorée.
+                    if (sparkle && rng.NextDouble() > 0.9965)
+                    {
+                        n.x += (float)(rng.NextDouble() * 2.0 - 1.0) * 0.85f;
+                        n.y += (float)(rng.NextDouble() * 2.0 - 1.0) * 0.85f;
+                    }
+                    n.Normalize();
+                    pixels[row + x] = new Color32(
+                        (byte)((n.x * 0.5f + 0.5f) * 255f),
+                        (byte)((n.y * 0.5f + 0.5f) * 255f),
+                        (byte)((n.z * 0.5f + 0.5f) * 255f), 255);
+                }
+            }
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                name = name,
+                hideFlags = HideFlags.DontSave,
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 4
+            };
+            tex.SetPixels32(pixels);
+            tex.Apply(true, true);
+            return tex;
+        }
+
+        /// <summary>Bruit de valeur tuilable (réseau périodique), fbm 4 octaves.</summary>
+        private static float[] Fbm(int size, int periodX, int periodY, int seed)
+        {
+            var field = new float[size * size];
+            float amplitude = 0.5f, total = 0f;
+            int px = periodX, py = periodY;
+            for (int octave = 0; octave < 4; octave++)
+            {
+                var rng = new System.Random(seed + octave * 131);
+                var lattice = new float[px * py];
+                for (int i = 0; i < lattice.Length; i++)
+                    lattice[i] = (float)rng.NextDouble();
+                for (int y = 0; y < size; y++)
+                {
+                    float gy = y / (float)size * py;
+                    int y0 = Mathf.FloorToInt(gy);
+                    float fy = Smooth(gy - y0);
+                    int row0 = ((y0 % py) + py) % py * px;
+                    int row1 = (((y0 + 1) % py) + py) % py * px;
+                    for (int x = 0; x < size; x++)
+                    {
+                        float gx = x / (float)size * px;
+                        int x0 = Mathf.FloorToInt(gx);
+                        float fx = Smooth(gx - x0);
+                        int cx0 = ((x0 % px) + px) % px;
+                        int cx1 = (cx0 + 1) % px;
+                        float top = Mathf.Lerp(lattice[row0 + cx0], lattice[row0 + cx1], fx);
+                        float bottom = Mathf.Lerp(lattice[row1 + cx0], lattice[row1 + cx1], fx);
+                        field[y * size + x] += Mathf.Lerp(top, bottom, fy) * amplitude;
+                    }
+                }
+                total += amplitude;
+                amplitude *= 0.5f;
+                px *= 2; py *= 2;
+            }
+            float inv = 1f / total;
+            for (int i = 0; i < field.Length; i++) field[i] *= inv;
+            return field;
+        }
+
+        /// <summary>Veines de bois : bandes sinusoïdales déformées par le
+        /// bruit, tuilables (fréquences entières).</summary>
+        private static float[] WoodField(int size)
+        {
+            float[] warp = Fbm(size, 3, 3, 31337);
+            var field = new float[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                int i = y * size + x;
+                float bands = 0.5f + 0.5f * Mathf.Sin(
+                    (x / (float)size * 7f + warp[i] * 1.6f) * Mathf.PI * 2f);
+                field[i] = Mathf.Clamp01(bands * 0.75f + warp[i] * 0.35f);
+            }
+            return field;
+        }
+
+        /// <summary>Micro-facettes de glace : crêtes de bruit inversé
+        /// (fissures claires sur fond lisse).</summary>
+        private static float[] RidgeField(int size)
+        {
+            float[] noise = Fbm(size, 6, 6, 27182);
+            var field = new float[size * size];
+            for (int i = 0; i < field.Length; i++)
+            {
+                float ridge = 1f - Mathf.Abs(noise[i] * 2f - 1f);
+                field[i] = Mathf.Pow(ridge, 3f) * 0.6f + noise[i] * 0.4f;
+            }
+            return field;
+        }
+
+        private static float Smooth(float t)
+        {
+            return t * t * (3f - 2f * t);
         }
     }
 }

@@ -455,7 +455,9 @@ namespace PereNoelDash
             float posX, float posY, float width, float height, Color color, int radius = 36)
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
-            return PanelOn(rt, color, radius);
+            // Rayon >= moitié de la hauteur => sprite 9-slice invisible : on borne.
+            int safeRadius = Mathf.Min(radius, Mathf.Max(4, (int)(Mathf.Min(width, height) * 0.5f) - 4));
+            return PanelOn(rt, color, safeRadius);
         }
 
         private static Image PanelOn(RectTransform rt, Color color, int radius)

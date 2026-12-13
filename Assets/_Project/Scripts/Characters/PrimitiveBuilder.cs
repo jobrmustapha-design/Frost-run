@@ -43,32 +43,35 @@ namespace PereNoelDash
             return Spawn(PrimitiveType.Cube, parent, name, pos, size, mat, euler, castShadow);
         }
 
+        // Sphère/cylindre/capsule : meshes unitaires lissés maison, bien plus
+        // légers que les primitives Unity (mêmes dimensions de référence :
+        // sphère diamètre 1, cylindre/capsule rayon 0,5 et hauteur totale 2),
+        // donc mêmes échelles, aucun collider à retirer.
         public static GameObject Sphere(Transform parent, string name, Vector3 pos, Vector3 size, Material mat,
             Vector3 euler = default(Vector3), bool castShadow = true)
         {
-            return Spawn(PrimitiveType.Sphere, parent, name, pos, size, mat, euler, castShadow);
+            return SpawnMesh(SphereMesh(), parent, name, pos, size, mat, euler, castShadow);
         }
 
         public static GameObject Sphere(Transform parent, string name, Vector3 pos, float diameter, Material mat,
             bool castShadow = true)
         {
-            return Spawn(PrimitiveType.Sphere, parent, name, pos,
+            return SpawnMesh(SphereMesh(), parent, name, pos,
                 new Vector3(diameter, diameter, diameter), mat, Vector3.zero, castShadow);
         }
 
         public static GameObject Sphere(Transform parent, string name, Vector3 pos, float diameter, Material mat,
             Vector3 euler, bool castShadow = true)
         {
-            return Spawn(PrimitiveType.Sphere, parent, name, pos,
+            return SpawnMesh(SphereMesh(), parent, name, pos,
                 new Vector3(diameter, diameter, diameter), mat, euler, castShadow);
         }
 
-        /// <summary>Cylindre axe Y, rayon + hauteur totaux.</summary>
+        /// <summary>Cylindre axe Y, rayon + hauteur totaux, bouchons fermés.</summary>
         public static GameObject Cylinder(Transform parent, string name, Vector3 pos, float radius, float height,
             Material mat, Vector3 euler = default(Vector3), bool castShadow = true)
         {
-            // Primitive Unity : rayon 0.5, hauteur 2.
-            return Spawn(PrimitiveType.Cylinder, parent, name, pos,
+            return SpawnMesh(CylinderMesh(), parent, name, pos,
                 new Vector3(radius * 2f, height * 0.5f, radius * 2f), mat, euler, castShadow);
         }
 
@@ -83,9 +86,9 @@ namespace PereNoelDash
         public static GameObject Capsule(Transform parent, string name, Vector3 pos, float diameter, float height,
             Material mat, Vector3 euler = default(Vector3), bool castShadow = true)
         {
-            // Primitive Unity : rayon 0.5, hauteur totale 2 (cylindre 1 + 2 hémisphères).
+            // Mesh unitaire maison : rayon 0.5, hauteur totale 2 (cylindre 1 + 2 hémisphères).
             float sy = Mathf.Max(0.05f, (height - diameter) * 0.5f + diameter * 0.5f);
-            return Spawn(PrimitiveType.Capsule, parent, name, pos,
+            return SpawnMesh(CapsuleMesh(), parent, name, pos,
                 new Vector3(diameter, sy, diameter), mat, euler, castShadow);
         }
 
@@ -271,45 +274,142 @@ namespace PereNoelDash
 
         /// <summary>
         /// Boule duveteuse : cœur + lobes satellites (pompon, bordure
-        /// fourrure, nuage, buisson). Retourne le groupe ; lobes déterministes
-        /// (pas d'aléatoire : même silhouette à chaque partie).
+        /// fourrure, nuage, buisson), FUSIONNÉS en un seul mesh/renderer
+        /// (avant : 1 renderer par lobe). Lobes déterministes (spirale de
+        /// Fibonacci : même silhouette à chaque partie), mesh caché.
         /// </summary>
         public static GameObject FluffyBall(Transform parent, string name, Vector3 pos, float diameter,
             Material mat, int lobes = 7, bool castShadow = true)
         {
-            Transform group = Group(parent, name, pos);
-            Sphere(group, "Core", Vector3.zero, diameter * 0.86f, mat, Vector3.zero, castShadow);
-            lobes = Mathf.Clamp(lobes, 3, 14);
-            for (int i = 0; i < lobes; i++)
-            {
-                // Répartition quasi uniforme (spirale de Fibonacci).
-                float t = (i + 0.5f) / lobes;
-                float phi = Mathf.Acos(1f - 2f * t);
-                float theta = i * 2.399963f; // angle d'or
-                Vector3 dir = new Vector3(
-                    Mathf.Sin(phi) * Mathf.Cos(theta), Mathf.Cos(phi), Mathf.Sin(phi) * Mathf.Sin(theta));
-                float lobeSize = diameter * (0.42f + 0.10f * Mathf.Sin(i * 12.9898f));
-                Sphere(group, "Lobe" + i, dir * diameter * 0.30f, lobeSize, mat, Vector3.zero, castShadow);
-            }
-            return group.gameObject;
+            return SpawnMesh(FluffyBallMesh(diameter, lobes), parent, name, pos,
+                Vector3.one, mat, Vector3.zero, castShadow);
         }
 
         /// <summary>
-        /// Couronne de petites sphères (ourlet fourrure festonné, col).
-        /// Anneau dans le plan XZ, aplati en Z par zScale.
+        /// Couronne festonnée fourrure (ourlet, col, manchette, revers de
+        /// botte) : perles légèrement aplaties et alternées, FUSIONNÉES en
+        /// un seul mesh/renderer (avant : 1 renderer par perle, ~75 pour
+        /// Niko). Anneau dans le plan XZ, aplati en Z par zScale, mesh caché.
         /// </summary>
         public static GameObject ScallopRing(Transform parent, string name, Vector3 pos, float ringRadius,
             float beadDiameter, int beads, Material mat, float zScale = 1f, bool castShadow = true)
         {
-            Transform group = Group(parent, name, pos);
-            beads = Mathf.Clamp(beads, 6, 28);
-            for (int i = 0; i < beads; i++)
+            return SpawnMesh(ScallopRingMesh(ringRadius, beadDiameter, beads, zScale),
+                parent, name, pos, Vector3.one, mat, Vector3.zero, castShadow);
+        }
+
+        /// <summary>
+        /// Plusieurs capsules orientées fusionnées en un seul renderer
+        /// (franges d'écharpe, coutures, barreaux) : from[i] -&gt; to[i],
+        /// coordonnées locales du parent, diamètre commun.
+        /// </summary>
+        public static GameObject MergedCapsules(Transform parent, string name,
+            Vector3[] from, Vector3[] to, float diameter, Material mat, bool castShadow = true)
+        {
+            List<Vector3> v = new List<Vector3>();
+            List<Vector2> uv = new List<Vector2>();
+            List<int> t = new List<int>();
+            int count = from != null && to != null ? Mathf.Min(from.Length, to.Length) : 0;
+            for (int i = 0; i < count; i++)
             {
-                float a = i / (float)beads * Mathf.PI * 2f;
-                Vector3 p = new Vector3(Mathf.Cos(a) * ringRadius, 0f, Mathf.Sin(a) * ringRadius * zScale);
-                Sphere(group, "Bead" + i, p, beadDiameter, mat, Vector3.zero, castShadow);
+                Vector3 delta = to[i] - from[i];
+                float length = delta.magnitude;
+                Quaternion rot = length > 0.0001f
+                    ? Quaternion.FromToRotation(Vector3.up, delta / length)
+                    : Quaternion.identity;
+                // Capsule unitaire (rayon 0,5, hauteur 2) mise à l'échelle
+                // comme Capsule() : longueur totale = length + diameter.
+                Vector3 scale = new Vector3(diameter, (length + diameter) * 0.5f, diameter);
+                AppendCapsule(v, uv, t, (from[i] + to[i]) * 0.5f, scale, rot);
             }
-            return group.gameObject;
+            Mesh mesh = MakeMesh("PND_MergedCapsules_" + name, v, t, uv);
+            return SpawnMesh(mesh, parent, name, Vector3.zero, Vector3.one, mat,
+                Vector3.zero, castShadow);
+        }
+
+        /// <summary>
+        /// Disque doux à dégradé radial (ombre de contact au sol, flash de
+        /// collecte, halo) : plan XZ, normale +Y, alpha fondu vers le bord
+        /// via une texture procédurale cachée. Matériau transparent partagé,
+        /// teinte/alpha par MaterialPropertyBlock (déjà posé avec color ;
+        /// l'animateur peut le reposer chaque frame sans allocation).
+        /// Ne projette ni ne reçoit d'ombre, depth-write coupé.
+        /// </summary>
+        public static GameObject SoftDisc(Transform parent, string name, Vector3 pos, float radius,
+            Color color)
+        {
+            GameObject go = SpawnMesh(SoftDiscMesh(), parent, name, pos,
+                new Vector3(radius, 1f, radius), SoftDiscMaterial(), Vector3.zero, false);
+            MeshRenderer renderer = go.GetComponent<MeshRenderer>();
+            if (renderer != null)
+            {
+                renderer.receiveShadows = false;
+                MaterialPropertyBlock block = new MaterialPropertyBlock();
+                block.SetColor("_BaseColor", color);
+                block.SetColor("_Color", color);
+                renderer.SetPropertyBlock(block);
+            }
+            return go;
+        }
+
+        private static Material _softDiscMaterial;
+        private static Texture2D _softDiscTexture;
+
+        /// <summary>Matériau partagé des disques doux (URP Unlit transparent, double face).</summary>
+        public static Material SoftDiscMaterial()
+        {
+            if (_softDiscMaterial != null) return _softDiscMaterial;
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null) shader = Shader.Find("Particles/Standard Unlit");
+            if (shader == null) shader = Shader.Find("Sprites/Default");
+            _softDiscMaterial = new Material(shader)
+            {
+                name = "PND_SoftDisc",
+                hideFlags = HideFlags.DontSave
+            };
+            if (_softDiscTexture == null)
+            {
+                const int size = 64;
+                _softDiscTexture = new Texture2D(size, size, TextureFormat.RGBA32, true)
+                {
+                    name = "PND_SoftDiscGradient",
+                    hideFlags = HideFlags.DontSave,
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear
+                };
+                Color32[] pixels = new Color32[size * size];
+                for (int y = 0; y < size; y++)
+                {
+                    for (int x = 0; x < size; x++)
+                    {
+                        float dx = (x + 0.5f) / size * 2f - 1f;
+                        float dy = (y + 0.5f) / size * 2f - 1f;
+                        float r = Mathf.Sqrt(dx * dx + dy * dy);
+                        // Cœur dense, bord fondu : ombre douce, pas un cercle dur.
+                        float alpha = Mathf.Pow(Mathf.Clamp01((1f - r) / 0.72f), 1.6f);
+                        pixels[y * size + x] = new Color32(255, 255, 255,
+                            (byte)Mathf.RoundToInt(alpha * 255f));
+                    }
+                }
+                _softDiscTexture.SetPixels32(pixels);
+                _softDiscTexture.Apply(true, true);
+            }
+            Material mat = _softDiscMaterial;
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", _softDiscTexture);
+            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", _softDiscTexture);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f); // URP transparent
+            if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);     // alpha classique
+            if (mat.HasProperty("_SrcBlend"))
+                mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            if (mat.HasProperty("_DstBlend"))
+                mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
+            if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 0f);       // double face
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.renderQueue = (int)RenderQueue.Transparent + 5;
+            return mat;
         }
 
         // ---------- texte world-space ----------
@@ -437,10 +537,250 @@ namespace PereNoelDash
 
         // ---------- génération des meshes unitaires (cachés) ----------
         private static Mesh _cone, _pyramid, _wedge, _star, _teardrop;
+        private static Mesh _sphere, _cylinder, _capsule, _softDisc;
         private static readonly Dictionary<int, Mesh> TorusCache = new Dictionary<int, Mesh>();
         private static readonly Dictionary<string, Mesh> LatheCache = new Dictionary<string, Mesh>();
         private static readonly Dictionary<int, Mesh> BlobCache = new Dictionary<int, Mesh>();
         private static readonly Dictionary<long, Mesh> RoundedBoxCache = new Dictionary<long, Mesh>();
+        private static readonly Dictionary<long, Mesh> MergedCache = new Dictionary<long, Mesh>();
+
+        // ---------- meshes unitaires légers (remplacent les primitives Unity) ----------
+        private static Mesh SphereMesh()
+        {
+            if (_sphere != null) return _sphere;
+            // Diamètre 1, 18 segments : silhouette lisse, ~340 tris.
+            const int rings = 12;
+            Vector2[] profile = new Vector2[rings + 1];
+            for (int i = 0; i <= rings; i++)
+            {
+                float phi = i / (float)rings * Mathf.PI;
+                profile[i] = new Vector2(Mathf.Sin(phi) * 0.5f, -Mathf.Cos(phi) * 0.5f);
+            }
+            profile[0].x = 0f;
+            profile[rings].x = 0f;
+            _sphere = BuildLathe(profile, 18, "PND_Sphere");
+            return _sphere;
+        }
+
+        private static Mesh CylinderMesh()
+        {
+            if (_cylinder != null) return _cylinder;
+            // Rayon 0,5, hauteur totale 2, bouchons en pôles.
+            Vector2[] profile =
+            {
+                new Vector2(0f, -1f), new Vector2(0.5f, -1f),
+                new Vector2(0.5f, 1f), new Vector2(0f, 1f)
+            };
+            _cylinder = BuildLathe(profile, 20, "PND_Cylinder");
+            return _cylinder;
+        }
+
+        private static Mesh CapsuleMesh()
+        {
+            if (_capsule != null) return _capsule;
+            List<Vector3> v = new List<Vector3>();
+            List<Vector2> uv = new List<Vector2>();
+            List<int> t = new List<int>();
+            AppendCapsule(v, uv, t, Vector3.zero, Vector3.one, Quaternion.identity);
+            _capsule = MakeMesh("PND_Capsule", v, t, uv);
+            return _capsule;
+        }
+
+        /// <summary>
+        /// Capsule unitaire (rayon 0,5, hauteur 2) transformée, ajoutée aux
+        /// listes : hémisphères échantillonnés + fût, anneaux soudés.
+        /// </summary>
+        private static void AppendCapsule(List<Vector3> v, List<Vector2> uv, List<int> t,
+            Vector3 center, Vector3 scale, Quaternion rot)
+        {
+            const int segments = 14;
+            const int capSteps = 4;
+            // Profil bas -> haut : pôle, calotte basse, fût, calotte haute, pôle.
+            List<Vector2> profile = new List<Vector2>();
+            profile.Add(new Vector2(0f, -1f));
+            for (int i = 1; i < capSteps; i++)
+            {
+                float a = -Mathf.PI * 0.5f + i / (float)capSteps * Mathf.PI * 0.5f;
+                profile.Add(new Vector2(Mathf.Cos(a) * 0.5f, -0.5f + Mathf.Sin(a) * 0.5f));
+            }
+            profile.Add(new Vector2(0.5f, -0.5f));
+            profile.Add(new Vector2(0.5f, 0.5f));
+            for (int i = 1; i < capSteps; i++)
+            {
+                float a = i / (float)capSteps * Mathf.PI * 0.5f;
+                profile.Add(new Vector2(Mathf.Cos(a) * 0.5f, 0.5f + Mathf.Sin(a) * 0.5f));
+            }
+            profile.Add(new Vector2(0f, 1f));
+            AppendLathe(v, uv, t, profile, segments, center, scale, rot);
+        }
+
+        /// <summary>Sphère basse résolution transformée (perles/lobes fusionnés).</summary>
+        private static void AppendSphere(List<Vector3> v, List<Vector2> uv, List<int> t,
+            Vector3 center, Vector3 radii)
+        {
+            const int rings = 7;
+            List<Vector2> profile = new List<Vector2>();
+            for (int i = 0; i <= rings; i++)
+            {
+                float phi = i / (float)rings * Mathf.PI;
+                profile.Add(new Vector2(Mathf.Sin(phi), -Mathf.Cos(phi)));
+            }
+            profile[0] = new Vector2(0f, -1f);
+            profile[rings] = new Vector2(0f, 1f);
+            AppendLathe(v, uv, t, profile, 10, center, radii, Quaternion.identity);
+        }
+
+        /// <summary>
+        /// Lathe transformé ajouté aux listes (fusion de pièces) : même
+        /// topologie soudée que BuildLathe, pôles en éventail.
+        /// </summary>
+        private static void AppendLathe(List<Vector3> v, List<Vector2> uv, List<int> t,
+            List<Vector2> profile, int segments, Vector3 center, Vector3 scale, Quaternion rot)
+        {
+            int[] ringStart = new int[profile.Count];
+            for (int i = 0; i < profile.Count; i++)
+            {
+                float radius = Mathf.Max(0f, profile[i].x);
+                float y = profile[i].y;
+                float vCoord = profile.Count > 1 ? i / (float)(profile.Count - 1) : 0f;
+                if (radius < 0.0005f)
+                {
+                    ringStart[i] = -v.Count - 1;
+                    v.Add(center + rot * new Vector3(0f, y * scale.y, 0f));
+                    uv.Add(new Vector2(0.5f, vCoord));
+                }
+                else
+                {
+                    ringStart[i] = v.Count;
+                    for (int j = 0; j < segments; j++)
+                    {
+                        float a = j / (float)segments * Mathf.PI * 2f;
+                        v.Add(center + rot * new Vector3(
+                            Mathf.Cos(a) * radius * scale.x, y * scale.y,
+                            Mathf.Sin(a) * radius * scale.z));
+                        uv.Add(new Vector2(j / (float)segments, vCoord));
+                    }
+                }
+            }
+            for (int i = 0; i < profile.Count - 1; i++)
+            {
+                int aStart = ringStart[i];
+                int bStart = ringStart[i + 1];
+                bool aPole = aStart < 0;
+                bool bPole = bStart < 0;
+                if (aPole && bPole) continue;
+                if (aPole)
+                {
+                    int pole = -aStart - 1;
+                    for (int j = 0; j < segments; j++)
+                    {
+                        t.Add(pole); t.Add(bStart + j); t.Add(bStart + (j + 1) % segments);
+                    }
+                }
+                else if (bPole)
+                {
+                    int pole = -bStart - 1;
+                    for (int j = 0; j < segments; j++)
+                    {
+                        t.Add(aStart + j); t.Add(pole); t.Add(aStart + (j + 1) % segments);
+                    }
+                }
+                else
+                {
+                    for (int j = 0; j < segments; j++)
+                    {
+                        int j1 = (j + 1) % segments;
+                        int a0 = aStart + j, a1 = aStart + j1;
+                        int b0 = bStart + j, b1 = bStart + j1;
+                        t.Add(a0); t.Add(b0); t.Add(a1);
+                        t.Add(a1); t.Add(b0); t.Add(b1);
+                    }
+                }
+            }
+        }
+
+        private static Mesh ScallopRingMesh(float ringRadius, float beadDiameter, int beads, float zScale)
+        {
+            beads = Mathf.Clamp(beads, 6, 28);
+            long key = ((long)Mathf.Clamp(Mathf.RoundToInt(ringRadius * 200f), 0, 4000) << 42)
+                     | ((long)Mathf.Clamp(Mathf.RoundToInt(beadDiameter * 200f), 0, 4000) << 28)
+                     | ((long)beads << 14)
+                     | (long)Mathf.Clamp(Mathf.RoundToInt(zScale * 200f), 0, 4000);
+            Mesh cached;
+            if (MergedCache.TryGetValue(key, out cached) && cached != null) return cached;
+            List<Vector3> v = new List<Vector3>();
+            List<Vector2> uv = new List<Vector2>();
+            List<int> t = new List<int>();
+            for (int i = 0; i < beads; i++)
+            {
+                float a = i / (float)beads * Mathf.PI * 2f;
+                // Alternance organique : perles inégales, léger décalage vertical.
+                float size = beadDiameter * (i % 2 == 0 ? 1f : 0.90f);
+                Vector3 p = new Vector3(Mathf.Cos(a) * ringRadius,
+                    (i % 2 == 0 ? 0.010f : -0.010f), Mathf.Sin(a) * ringRadius * zScale);
+                AppendSphere(v, uv, t, p,
+                    new Vector3(size * 0.5f, size * 0.42f, size * 0.5f));
+            }
+            Mesh mesh = MakeMesh("PND_ScallopRing", v, t, uv);
+            MergedCache[key] = mesh;
+            return mesh;
+        }
+
+        private static Mesh FluffyBallMesh(float diameter, int lobes)
+        {
+            lobes = Mathf.Clamp(lobes, 3, 16);
+            long key = ((long)1 << 56)
+                     | ((long)Mathf.Clamp(Mathf.RoundToInt(diameter * 200f), 0, 4000) << 14)
+                     | (long)lobes;
+            Mesh cached;
+            if (MergedCache.TryGetValue(key, out cached) && cached != null) return cached;
+            List<Vector3> v = new List<Vector3>();
+            List<Vector2> uv = new List<Vector2>();
+            List<int> t = new List<int>();
+            float core = diameter * 0.43f;
+            AppendSphere(v, uv, t, Vector3.zero, new Vector3(core, core, core));
+            for (int i = 0; i < lobes; i++)
+            {
+                float tt = (i + 0.5f) / lobes;
+                float phi = Mathf.Acos(1f - 2f * tt);
+                float theta = i * 2.399963f; // angle d'or
+                Vector3 dir = new Vector3(
+                    Mathf.Sin(phi) * Mathf.Cos(theta), Mathf.Cos(phi),
+                    Mathf.Sin(phi) * Mathf.Sin(theta));
+                float lobe = diameter * (0.21f + 0.05f * Mathf.Sin(i * 12.9898f));
+                AppendSphere(v, uv, t, dir * diameter * 0.30f,
+                    new Vector3(lobe, lobe, lobe));
+            }
+            Mesh mesh = MakeMesh("PND_FluffyBall", v, t, uv);
+            MergedCache[key] = mesh;
+            return mesh;
+        }
+
+        private static Mesh SoftDiscMesh()
+        {
+            if (_softDisc != null) return _softDisc;
+            // Disque unitaire XZ (rayon 1), UV planaires pour le dégradé.
+            const int segments = 28;
+            List<Vector3> v = new List<Vector3>();
+            List<Vector2> uv = new List<Vector2>();
+            List<int> t = new List<int>();
+            v.Add(Vector3.zero);
+            uv.Add(new Vector2(0.5f, 0.5f));
+            for (int i = 0; i < segments; i++)
+            {
+                float a = i / (float)segments * Mathf.PI * 2f;
+                float x = Mathf.Cos(a), z = Mathf.Sin(a);
+                v.Add(new Vector3(x, 0f, z));
+                uv.Add(new Vector2(x * 0.5f + 0.5f, z * 0.5f + 0.5f));
+            }
+            for (int i = 0; i < segments; i++)
+            {
+                // Normale +Y (visible du dessus ; matériau double face de toute façon).
+                t.Add(0); t.Add(1 + (i + 1) % segments); t.Add(1 + i);
+            }
+            _softDisc = MakeMesh("PND_SoftDisc", v, t, uv);
+            return _softDisc;
+        }
 
         private static Mesh MakeMesh(string name, List<Vector3> verts, List<int> tris)
         {
@@ -556,7 +896,7 @@ namespace PereNoelDash
             Mesh cached;
             if (BlobCache.TryGetValue(key, out cached) && cached != null) return cached;
             // Profil sphérique unitaire (rayon 0,5), resserré/gonflé par pôle.
-            const int rings = 14;
+            const int rings = 12;
             Vector2[] profile = new Vector2[rings + 1];
             for (int i = 0; i <= rings; i++)
             {
@@ -569,7 +909,7 @@ namespace PereNoelDash
             }
             profile[0].x = 0f;
             profile[rings].x = 0f;
-            Mesh mesh = BuildLathe(profile, 22, "PND_Blob_" + key);
+            Mesh mesh = BuildLathe(profile, 20, "PND_Blob_" + key);
             BlobCache[key] = mesh;
             return mesh;
         }
@@ -586,7 +926,7 @@ namespace PereNoelDash
                 new Vector2(0.22f,  0.34f), new Vector2(0.10f,  0.45f),
                 new Vector2(0.00f,  0.50f)
             };
-            _teardrop = BuildLathe(profile, 20, "PND_Teardrop");
+            _teardrop = BuildLathe(profile, 18, "PND_Teardrop");
             return _teardrop;
         }
 
@@ -603,7 +943,7 @@ namespace PereNoelDash
 
             // Cube subdivisé projeté sur la boîte arrondie, sommets soudés
             // par position quantifiée => normales lisses sur les coins.
-            const int div = 5; // subdivisions par arête (mobile : ~600 tris)
+            const int div = 4; // subdivisions par arête (mobile : ~380 tris)
             Vector3 half = size * 0.5f;
             Vector3 inner = half - new Vector3(radius, radius, radius);
             List<Vector3> v = new List<Vector3>();
@@ -713,8 +1053,8 @@ namespace PereNoelDash
         {
             float length = 0f;
             for (int i = 1; i < points.Length; i++) length += Vector3.Distance(points[i - 1], points[i]);
-            // ~14 échantillons par unité, borné pour le mobile.
-            int total = Mathf.Clamp(Mathf.RoundToInt(length * 14f), 6, 48);
+            // ~11 échantillons par unité, borné pour le mobile.
+            int total = Mathf.Clamp(Mathf.RoundToInt(length * 11f), 6, 40);
             return Mathf.Max(2, total / Mathf.Max(1, points.Length - 1));
         }
 
@@ -754,7 +1094,7 @@ namespace PereNoelDash
         private static Mesh BuildTube(Vector3[] points, float radiusStart, float radiusEnd,
             int radialSegments, float flatten, string meshName)
         {
-            radialSegments = Mathf.Clamp(radialSegments, 6, 16);
+            radialSegments = Mathf.Clamp(radialSegments, 6, 14);
             if (points == null || points.Length < 2)
                 return MakeMesh(meshName, new List<Vector3>(), new List<int>());
             List<Vector3> samples = SampleCurve(points, SamplesFor(points));
@@ -857,7 +1197,7 @@ namespace PereNoelDash
             {
                 new Vector2(0f, -0.5f), new Vector2(0.5f, -0.5f), new Vector2(0f, 0.5f)
             };
-            _cone = BuildLathe(profile, 24, "PND_Cone");
+            _cone = BuildLathe(profile, 20, "PND_Cone");
             return _cone;
         }
 
@@ -973,7 +1313,7 @@ namespace PereNoelDash
             int key = Mathf.RoundToInt(radius * 100f) * 1000 + Mathf.RoundToInt(tube * 100f);
             Mesh cached;
             if (TorusCache.TryGetValue(key, out cached) && cached != null) return cached;
-            const int ringSeg = 28, tubeSeg = 12;
+            const int ringSeg = 24, tubeSeg = 10;
             List<Vector3> v = new List<Vector3>();
             List<Vector2> uv = new List<Vector2>();
             List<int> t = new List<int>();
