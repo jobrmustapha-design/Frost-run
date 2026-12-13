@@ -44,6 +44,18 @@ namespace PereNoelDash.Editor
                 "OK");
         }
 
+        /// <summary>Point d'entrée batchmode/CI (sans dialogue) :
+        /// Unity -batchmode -quit -projectPath . -executeMethod PereNoelDash.Editor.ProjectSetup.SetupProjectBatch
+        /// Code de sortie non nul si le setup échoue.</summary>
+        public static void SetupProjectBatch()
+        {
+            bool ok = EnsureProject(overwriteScenes: false, out string report);
+            Debug.Log("[SetupBatch] " + report);
+            if (!ok)
+                throw new InvalidOperationException(
+                    "Setup batch échoué : GameBootstrap introuvable.\n" + report);
+        }
+
         [MenuItem("Frost Run/Recreate Scenes (overwrite)")]
         public static void RecreateScenesMenu()
         {
@@ -188,21 +200,27 @@ namespace PereNoelDash.Editor
             PlayerSettings.allowedAutorotateToLandscapeLeft = false;
             PlayerSettings.allowedAutorotateToLandscapeRight = false;
             PlayerSettings.colorSpace = ColorSpace.Linear;
-            PlayerSettings.runInBackground = false;
+            // Le code utilise l'ancien Input (swipe/clavier) + uGUI :
+            // activeInputHandler = 2 (Both), sinon exception runtime Unity 6.
+            var playerSettings = new SerializedObject(
+                AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset")[0]);
+            var inputProp = playerSettings.FindProperty("activeInputHandler");
+            if (inputProp != null) { inputProp.intValue = 2; playerSettings.ApplyModifiedPropertiesWithoutUndo(); }
+            PlayerSettings.runInBackground = true; // playtest/captures sans focus (mobile : cycle de vie géré par l'OS)
 
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, BundleId);
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.iOS, BundleId);
             PlayerSettings.Android.bundleVersionCode = 1;
-            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel35;
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
-            PlayerSettings.SetApiCompatibilityLevel(BuildTargetGroup.Android, ApiCompatibilityLevel.NET_Standard_2_1);
+            PlayerSettings.SetApiCompatibilityLevel(BuildTargetGroup.Android, ApiCompatibilityLevel.NET_Standard);
 
             PlayerSettings.iOS.targetOSVersionString = "15.0";
             PlayerSettings.iOS.buildNumber = "1";
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.iOS, ScriptingImplementation.IL2CPP);
-            PlayerSettings.SetApiCompatibilityLevel(BuildTargetGroup.iOS, ApiCompatibilityLevel.NET_Standard_2_1);
+            PlayerSettings.SetApiCompatibilityLevel(BuildTargetGroup.iOS, ApiCompatibilityLevel.NET_Standard);
 
             var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(IconPath);
             if (icon != null)

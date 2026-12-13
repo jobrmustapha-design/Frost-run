@@ -57,6 +57,7 @@ namespace PereNoelDash
             _camera.fieldOfView = 60f;
             _camera.nearClipPlane = 0.1f;
             _camera.farClipPlane = 140f;
+            _camera.clearFlags = CameraClearFlags.SolidColor; // sinon skybox par défaut écrase la couleur de nuit
             _camera.backgroundColor = DesignSystem.MidnightNavy;
             camGo.transform.position = CameraOffset;
             camGo.transform.LookAt(CameraLookOffset);
@@ -108,10 +109,13 @@ namespace PereNoelDash
             float targetX = _game.Player.transform.position.x * 0.55f;
             _cameraX = Mathf.Lerp(_cameraX, targetX,
                 1f - Mathf.Exp(-CameraFollowDamping * Time.deltaTime));
-            var pos = CameraOffset;
+            bool menu = _game.State == GameState.Home || _game.State == GameState.CharacterSelect
+                        || _game.State == GameState.Shop || _game.State == GameState.GameOver
+                        || _game.State == GameState.Boot;
+            var pos = menu ? new Vector3(0f, 2.6f, -6.2f) : CameraOffset;
             pos.x += _cameraX;
             _camera.transform.position = pos;
-            var look = CameraLookOffset;
+            var look = menu ? new Vector3(0f, 1.15f, 0f) : CameraLookOffset;
             look.x += _cameraX * 0.8f;
             _camera.transform.LookAt(look);
         }

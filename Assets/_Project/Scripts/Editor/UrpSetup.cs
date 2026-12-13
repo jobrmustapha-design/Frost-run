@@ -74,6 +74,8 @@ namespace PereNoelDash.Editor
             }
             QualitySettings.SetQualityLevel(previousLevel, false);
 
+            EnsureAlwaysIncludedShaders();
+
             // --- Volume global (post-traitement) ---
             VolumeProfile profile = EnsureVolumeProfile();
 
@@ -85,32 +87,94 @@ namespace PereNoelDash.Editor
             return profile;
         }
 
+        /// <summary>Les matériaux sont créés par code (Shader.Find) : sans
+        /// Always Included Shaders, le shader URP Lit est strippé du build
+        /// et Shader.Find retourne null (crash runtime constaté).</summary>
+        private static void EnsureAlwaysIncludedShaders()
+        {
+            var graphics = AssetDatabase.LoadAllAssetsAtPath(
+                "ProjectSettings/GraphicsSettings.asset")[0];
+            var so = new SerializedObject(graphics);
+            var list = so.FindProperty("m_AlwaysIncludedShaders");
+            if (list == null) return;
+            string[] names =
+            {
+                "Universal Render Pipeline/Lit",
+                "Universal Render Pipeline/Unlit",
+                "Universal Render Pipeline/Particles/Unlit",
+                "Sprites/Default",
+                "UI/Default",
+                "Unlit/Color",
+                "Standard",
+            };
+            foreach (string name in names)
+            {
+                var shader = Shader.Find(name);
+                if (shader == null) continue;
+                bool present = false;
+                for (int i = 0; i < list.arraySize; i++)
+                    if (list.GetArrayElementAtIndex(i).objectReferenceValue == shader)
+                        present = true;
+                if (present) continue;
+                list.InsertArrayElementAtIndex(list.arraySize);
+                list.GetArrayElementAtIndex(list.arraySize - 1).objectReferenceValue = shader;
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         private static void ConfigurePipeline(UniversalRenderPipelineAsset pipeline)
         {
-            pipeline.supportsHDR = false;                    // LDR : perf mobile, bloom LDR
-            pipeline.msaaSampleCount = MsaaQuality._2x;
-            pipeline.renderScale = 1f;
-            pipeline.supportsCameraDepthTexture = false;
-            pipeline.supportsCameraOpaqueTexture = false;
-            pipeline.supportsDynamicBatching = false;        // SRP Batcher à la place
-            pipeline.useSRPBatcher = true;
-            pipeline.mainLightRenderingMode = LightRenderingMode.PerPixel;
-            pipeline.mainLightShadowsSupported = true;
-            pipeline.mainLightShadowmapResolution = UnityEngine.Rendering.Universal.ShadowResolution._2048;
-            pipeline.additionalLightsRenderingMode = LightRenderingMode.PerPixel;
-            pipeline.additionalLightsPerObjectLimit = 4;
-            pipeline.additionalLightShadowsSupported = false;
-            pipeline.additionalLightsShadowmapResolution = UnityEngine.Rendering.Universal.ShadowResolution._512;
-            pipeline.shadowDistance = 60f;
-            pipeline.shadowCascadeCount = 2;
-            pipeline.shadowCascade2Split = 0.25f;
-            pipeline.shadowDepthBias = 1f;
-            pipeline.shadowNormalBias = 1f;
-            pipeline.shadowCascadeBorder = 0.2f;
-            pipeline.colorGradingMode = ColorGradingMode.LowDynamicRange;
-            pipeline.supportsSoftShadows = true;
-            pipeline.supportsLightLayers = false;
-            pipeline.supportsLightCookies = false;
+            // Unity 6 / URP 17 : la plupart des réglages sont des champs
+            // sérialisés sans setter public -> SerializedObject, null-safe.
+            var so = new SerializedObject(pipeline);
+            SetBool(so, "m_SupportsHDR", false);                 // LDR : perf mobile
+            SetInt(so, "m_MSAA", (int)MsaaQuality._2x);
+            SetFloat(so, "m_RenderScale", 1f);
+            SetBool(so, "m_SupportsCameraDepthTexture", false);
+            SetBool(so, "m_SupportsCameraOpaqueTexture", false);
+            SetBool(so, "m_SupportsDynamicBatching", false);     // SRP Batcher
+            SetBool(so, "m_UseSRPBatcher", true);
+            SetInt(so, "m_MainLightRenderingMode", (int)LightRenderingMode.PerPixel);
+            SetBool(so, "m_MainLightShadowsSupported", true);
+            SetInt(so, "m_MainLightShadowmapResolution",
+                (int)UnityEngine.Rendering.Universal.ShadowResolution._2048);
+            SetInt(so, "m_AdditionalLightsRenderingMode", (int)LightRenderingMode.PerPixel);
+            SetInt(so, "m_AdditionalLightsPerObjectLimit", 4);
+            SetBool(so, "m_AdditionalLightShadowsSupported", false);
+            SetInt(so, "m_AdditionalLightsShadowmapResolution",
+                (int)UnityEngine.Rendering.Universal.ShadowResolution._512);
+            SetFloat(so, "m_ShadowDistance", 60f);
+            SetInt(so, "m_ShadowCascadeCount", 2);
+            SetFloat(so, "m_Cascade2Split", 0.25f);
+            SetFloat(so, "m_ShadowDepthBias", 1f);
+            SetFloat(so, "m_ShadowNormalBias", 1f);
+            SetFloat(so, "m_CascadeBorder", 0.2f);
+            SetInt(so, "m_ColorGradingMode", (int)ColorGradingMode.LowDynamicRange);
+            SetBool(so, "m_SoftShadowsSupported", true);
+            SetBool(so, "m_UseRenderingLayers", false);
+            SetBool(so, "m_SupportsLightCookies", false);
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetBool(SerializedObject so, string name, bool value)
+        {
+            var prop = so.FindProperty(name);
+            if (prop != null) prop.boolValue = value;
+            else Debug.LogWarning("[URP] Propriété absente (ignorée) : " + name);
+        }
+
+        private static void SetInt(SerializedObject so, string name, int value)
+        {
+            var prop = so.FindProperty(name);
+            if (prop != null) prop.intValue = value;
+            else Debug.LogWarning("[URP] Propriété absente (ignorée) : " + name);
+        }
+
+        private static void SetFloat(SerializedObject so, string name, float value)
+        {
+            var prop = so.FindProperty(name);
+            if (prop != null) prop.floatValue = value;
+            else Debug.LogWarning("[URP] Propriété absente (ignorée) : " + name);
         }
 
         private static VolumeProfile EnsureVolumeProfile()

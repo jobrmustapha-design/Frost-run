@@ -38,10 +38,11 @@ namespace PereNoelDash
         {
             _outDir = Path.Combine(Application.persistentDataPath, "playtest");
             Directory.CreateDirectory(_outDir);
+            Application.runInBackground = true;
             Debug.Log("[Playtest] Sortie : " + _outDir);
 
             // Laisser le bootstrap construire le jeu et l'accueil s'afficher.
-            yield return new WaitForSeconds(2f);
+            yield return new WaitForSecondsRealtime(2f);
             Capture("home");
             yield return CaptureBurst(1.5f);
 
@@ -52,25 +53,43 @@ namespace PereNoelDash
             // Compte à rebours 3-2-1-GO puis course.
             yield return CaptureBurst(4f);
 
+            int startFrame = Time.frameCount;
+            float startTime = Time.realtimeSinceStartup;
             var player = game.Player;
             if (player != null)
             {
-                player.MoveLeft();  yield return CaptureBurst(1.2f);
-                player.Jump();      yield return CaptureBurst(1.2f);
-                player.MoveRight(); yield return CaptureBurst(1.2f);
-                player.Slide();     yield return CaptureBurst(1.2f);
-                player.MoveRight(); yield return CaptureBurst(1.2f);
-                player.Jump();      yield return CaptureBurst(1.5f);
-                player.TryActivateAbility();
-                yield return CaptureBurst(2f);
-                player.MoveLeft();  yield return CaptureBurst(1.5f);
-                player.Slide();     yield return CaptureBurst(2f);
+                yield return Act(game, () => player.MoveLeft(), 1.2f);
+                yield return Act(game, () => player.Jump(), 1.2f);
+                yield return Act(game, () => player.MoveRight(), 1.2f);
+                yield return Act(game, () => player.Slide(), 1.2f);
+                yield return Act(game, () => player.MoveRight(), 1.2f);
+                yield return Act(game, () => player.Jump(), 1.5f);
+                yield return Act(game, () => player.TryActivateAbility(), 2f);
+                yield return Act(game, () => player.MoveLeft(), 1.5f);
+                yield return Act(game, () => player.Slide(), 2f);
+                yield return Act(game, () => player.Jump(), 2f);
             }
+            float fps = (Time.frameCount - startFrame) /
+                        Mathf.Max(0.01f, Time.realtimeSinceStartup - startTime);
+            Debug.Log("[Playtest] FPS moyen (rendu logiciel éventuel) : " + fps.ToString("F1"));
 
             Capture("gameplay-end");
             Debug.Log("[Playtest] Terminé, score=" + game.Score + " distance=" + game.Distance);
-            yield return new WaitForSeconds(0.5f);
+            yield return new WaitForSecondsRealtime(0.5f);
             Quit();
+        }
+
+        // Après un crash, relance une course pour continuer à capturer du gameplay.
+        private IEnumerator Act(GameManager game, System.Action action, float seconds)
+        {
+            if (game.State == GameState.GameOver)
+            {
+                Capture("gameover");
+                game.StartRun(HeroId.Niko);
+                yield return CaptureBurst(4f);
+            }
+            action();
+            yield return CaptureBurst(seconds);
         }
 
         private IEnumerator CaptureBurst(float seconds)
@@ -79,7 +98,7 @@ namespace PereNoelDash
             while (elapsed < seconds)
             {
                 Capture("frame");
-                yield return new WaitForSeconds(0.1f); // ~10 images/seconde
+                yield return new WaitForSecondsRealtime(0.1f); // ~10 images/seconde
                 elapsed += 0.1f;
             }
         }

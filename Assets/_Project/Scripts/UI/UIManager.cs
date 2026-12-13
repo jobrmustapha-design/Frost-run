@@ -690,7 +690,7 @@ namespace PereNoelDash
             UiFactory.AddShadow(tagline, 0f, -4f, 0.5f);
 
             // Chip héros / circuit sélectionnés (centre bas, sous le héros 3D)
-            RectTransform chip = UiFactory.Rect(screen, "HeroChip", 0.5f, 0f, 0f, 792f, 820f, 128f);
+            RectTransform chip = UiFactory.Rect(screen, "HeroChip", 0.5f, 0f, 0f, 712f, 820f, 128f);
             UiFactory.Panel(chip, "ChipBg", DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.88f), 64);
             _homeHeroAvatarHost = UiFactory.Rect(chip, "AvatarHost", 0f, 0.5f, 78f, 0f, 118f, 118f);
             _homeHeroName = UiFactory.LabelAt(chip, "HeroName", string.Empty, 54, DesignSystem.SoftWhite,
@@ -702,8 +702,8 @@ namespace PereNoelDash
             UiFactory.TapArea(chip, () => { PlaySfx("ui_click"); ShowScreen(GameState.CharacterSelect); });
 
             // Missions du jour (carte compacte)
-            RectTransform missionsCard = UiFactory.Rect(screen, "DailyMissions", 0.5f, 0f, 0f, 545f, 940f, 330f);
-            UiFactory.Panel(missionsCard, "CardBg", DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.78f), 44);
+            RectTransform missionsCard = UiFactory.Rect(screen, "DailyMissions", 0.5f, 0f, 0f, 492f, 940f, 300f);
+            UiFactory.Panel(missionsCard, "CardBg", DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.92f), 44);
             Text missionsTitle = UiFactory.LabelAt(missionsCard, "Title", "★  " + Localization.T("daily_missions"),
                 46, DesignSystem.PremiumGold, 0f, 1f, 44f, -48f, 700f, 64f, TextAnchor.MiddleLeft);
             UiFactory.AddShadow(missionsTitle, 0f, -3f, 0.45f);
@@ -1363,7 +1363,7 @@ namespace PereNoelDash
                 PlaySfx("ui_click");
                 if (value)
                 {
-                    try { Handheld.Vibrate(); } catch { /* plateforme sans vibration */ }
+                    Haptics.Vibrate();
                 }
             });
 

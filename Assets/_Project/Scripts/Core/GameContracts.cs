@@ -97,7 +97,7 @@ namespace PereNoelDash
         {
             new TrackDefinition { Id = TrackId.IceKingdom, DisplayNameFr = "Royaume de glace", DisplayNameEn = "Ice Kingdom",
                 MechanicFr = "Plaques de glace annoncées : la voie glisse légèrement.", MechanicEn = "Announced ice patches make lane changes slide.",
-                SkyColor = DesignSystem.Hex(0x0B1E4B), FogColor = DesignSystem.Hex(0x274B7A), GroundColor = DesignSystem.Hex(0xDCEFFF),
+                SkyColor = DesignSystem.Hex(0x0B1E4B), FogColor = DesignSystem.Hex(0x274B7A), GroundColor = DesignSystem.Hex(0xB9D4F2),
                 LaneColor = DesignSystem.Hex(0x9FD8FF), AccentColor = DesignSystem.CoralRed, SunColor = DesignSystem.Hex(0xFFE3B3), BaseSpeed = 11f, MaxSpeed = 25f },
             new TrackDefinition { Id = TrackId.NeonCity, DisplayNameFr = "Métropole néon", DisplayNameEn = "Neon City",
                 MechanicFr = "Zones d'accélération lumineuses : boost et bonus.", MechanicEn = "Glowing speed zones grant boost and bonus points.",

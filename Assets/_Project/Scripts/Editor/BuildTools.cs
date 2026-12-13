@@ -53,6 +53,14 @@ namespace PereNoelDash.Editor
             Build(BuildTarget.iOS, output, BuildOptions.None);
         }
 
+        /// <summary>Build Linux standalone pour le playtest automatisé headless
+        /// (captures/vidéo sous Xvfb, argument -playtest). Pas une cible store.</summary>
+        public static void BuildLinuxPlaytest()
+        {
+            string output = OutputPath("build/LinuxPlaytest/FrostRun");
+            Build(BuildTarget.StandaloneLinux64, output, BuildOptions.None);
+        }
+
         private static string OutputPath(string fallback)
         {
             string env = Environment.GetEnvironmentVariable("BUILD_PATH");

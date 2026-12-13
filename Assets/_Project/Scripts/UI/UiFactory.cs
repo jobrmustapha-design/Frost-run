@@ -392,7 +392,7 @@ namespace PereNoelDash
             var pixels = new Color32[4 * h];
             for (int y = 0; y < h; y++)
             {
-                byte a = (byte)(Mathf.Pow(y / (float)(h - 1), 1.4f) * 255f);
+                byte a = (byte)(Mathf.Pow(1f - y / (float)(h - 1), 1.4f) * 255f); // opaque en bas, transparent en haut
                 for (int x = 0; x < 4; x++) pixels[y * 4 + x] = new Color32(255, 255, 255, a);
             }
             tex.SetPixels32(pixels);
@@ -525,6 +525,7 @@ namespace PereNoelDash
             TextAnchor alignment = TextAnchor.MiddleCenter, bool bold = true)
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
+            rt.pivot = new Vector2(anchorX, anchorY); // les appelants positionnent depuis le bord ancré
             return LabelOn(rt, text, fontSize, color, alignment, bold);
         }
 
