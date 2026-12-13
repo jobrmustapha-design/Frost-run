@@ -109,6 +109,30 @@ namespace PereNoelDash
         }
     }
 
+    /// <summary>Événements aléatoires de course affichés en bannière HUD.</summary>
+    public enum UiHudEventKind
+    {
+        Storm,       // tempête de neige
+        GiftRain,    // pluie de cadeaux
+        GoldenTrain, // train doré
+        Custom,      // titre/sous-titre fournis par l'appelant
+    }
+
+    /// <summary>
+    /// Événement HUD à annoncer (bannière sous la barre de bonus).
+    /// Title/Subtitle null = textes localisés par défaut du Kind.
+    /// DurationSeconds &lt;= 0 = bannière persistante jusqu'à HideHudEvent().
+    /// </summary>
+    public class UiHudEventState
+    {
+        public UiHudEventKind Kind;
+        public string Title;
+        public string Subtitle;
+        public float DurationSeconds = 3.5f;
+        public string Glyph;   // null = glyphe par défaut du Kind
+        public Color? Color;   // null = couleur par défaut du Kind
+    }
+
     /// <summary>
     /// TODO-INTEGRATION (agent gameplay) : PowerUpManager doit exposer
     ///   bool TryGetActivePowerUp(out UiPowerUpState state)
@@ -158,6 +182,35 @@ namespace PereNoelDash
         public static ICharacterRosterProvider Characters;
         public static IPowerUpHudProvider PowerUps;
         public static IChaserHudProvider Chaser;
+
+        // ------------------------------------------------------------------
+        // Événements aléatoires HUD (tempête / pluie de cadeaux / train doré)
+        // Branchement gameplay, au choix :
+        //   uiManager.ShowHudEvent(UiHudEventKind.Storm);
+        //   UiIntegration.NotifyHudEvent(new UiHudEventState { Kind = ... });
+        // La 2e forme ne demande aucune référence à UIManager : l'événement
+        // est mis en attente et affiché dès que le HUD de course est actif.
+        // ------------------------------------------------------------------
+        public static UiHudEventState PendingHudEvent;
+        public static bool HudEventClearRequested;
+
+        public static void NotifyHudEvent(UiHudEventState state)
+        {
+            if (state == null) return;
+            PendingHudEvent = state;
+            HudEventClearRequested = false;
+        }
+
+        public static void NotifyHudEvent(UiHudEventKind kind, float durationSeconds = 3.5f)
+        {
+            NotifyHudEvent(new UiHudEventState { Kind = kind, DurationSeconds = durationSeconds });
+        }
+
+        public static void ClearHudEvent()
+        {
+            PendingHudEvent = null;
+            HudEventClearRequested = true;
+        }
 
         public const string SantaId = "santa";
 

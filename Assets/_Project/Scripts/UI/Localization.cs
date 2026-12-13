@@ -151,7 +151,7 @@ namespace PereNoelDash
             { "language", "Langue" },
             { "test_sounds", "Tester les sons" },
             { "replay_tutorial", "Rejouer le tutoriel" },
-            { "version", "Frost Run — Endless Adventure · v1.0" },
+            { "version", "Frost Run — Endless Adventure · v1.2.0" },
             { "on", "OUI" },
             { "off", "NON" },
 
@@ -236,6 +236,14 @@ namespace PereNoelDash
             { "acc_helmet", "Casque néon" },
             { "acc_crown", "Couronne de glace" },
             { "toast_accessory", "Accessoire équipé !" },
+            { "event_storm_title", "TEMPÊTE DE NEIGE !" },
+            { "event_storm_sub", "Le vent te pousse — tiens ta trajectoire !" },
+            { "event_gift_rain_title", "PLUIE DE CADEAUX !" },
+            { "event_gift_rain_sub", "Ramasse un maximum de cadeaux !" },
+            { "event_golden_train_title", "TRAIN DORÉ !" },
+            { "event_golden_train_sub", "Suis la voie dorée pour un bonus géant !" },
+            { "event_custom_title", "ÉVÉNEMENT SPÉCIAL !" },
+            { "run_rating", "Note de la tournée" },
         };
 
         // ---------------------------------------------------------------------
@@ -333,7 +341,7 @@ namespace PereNoelDash
             { "language", "Language" },
             { "test_sounds", "Test sounds" },
             { "replay_tutorial", "Replay tutorial" },
-            { "version", "Frost Run — Endless Adventure · v1.0" },
+            { "version", "Frost Run — Endless Adventure · v1.2.0" },
             { "on", "ON" },
             { "off", "OFF" },
 
@@ -416,6 +424,14 @@ namespace PereNoelDash
             { "acc_helmet", "Neon Helmet" },
             { "acc_crown", "Ice Crown" },
             { "toast_accessory", "Accessory equipped!" },
+            { "event_storm_title", "SNOWSTORM!" },
+            { "event_storm_sub", "The wind is pushing you — hold your line!" },
+            { "event_gift_rain_title", "GIFT RAIN!" },
+            { "event_gift_rain_sub", "Grab as many gifts as you can!" },
+            { "event_golden_train_title", "GOLDEN TRAIN!" },
+            { "event_golden_train_sub", "Follow the golden track for a huge bonus!" },
+            { "event_custom_title", "SPECIAL EVENT!" },
+            { "run_rating", "Gift-run rating" },
         };
     }
 }

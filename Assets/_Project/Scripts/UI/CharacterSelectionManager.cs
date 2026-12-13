@@ -60,7 +60,7 @@ namespace PereNoelDash
         public void Build(RectTransform screen)
         {
             UiFactory.TopGradient(screen, 620f, 0.80f);
-            UiFactory.BottomGradient(screen, 1250f, 0.94f);
+            UiFactory.BottomGradient(screen, 1080f, 0.94f);
             UiFactory.Snowfall(screen, "SelectionSnow", 30);
 
             // Panneaux diagonaux colorés (un par héros, référence Mustapha).
@@ -69,81 +69,104 @@ namespace PereNoelDash
                 float posX = -430f + i * 215f;
                 Image panel = UiFactory.DiagonalPanel(screen, "DiagonalPanel" + i,
                     DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.25f),
-                    0.5f, 0.5f, posX, 300f, 235f, 1050f, -12f);
+                    0.5f, 0.5f, posX, 260f, 235f, 980f, -12f);
                 _diagonalPanels.Add(panel);
             }
 
             // Nom / archétype / circuit / phrase signature.
-            _nameLabel = UiFactory.LabelAt(screen, "HeroName", string.Empty, 104,
-                DesignSystem.SoftWhite, 0.5f, 1f, 0f, -205f, 940f, 130f);
+            _nameLabel = UiFactory.LabelAt(screen, "HeroName", string.Empty, 96,
+                DesignSystem.SoftWhite, 0.5f, 1f, 0f, -262f, 940f, 110f);
+            UiFactory.FitText(_nameLabel, 56);
             UiFactory.AddOutline(_nameLabel, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.9f), 3.5f);
             UiFactory.AddShadow(_nameLabel, 0f, -7f, 0.55f);
-            _archetypeLabel = UiFactory.LabelAt(screen, "HeroArchetype", string.Empty, 44,
-                DesignSystem.ElectricCyan, 0.5f, 1f, 0f, -322f, 940f, 64f);
+            _archetypeLabel = UiFactory.LabelAt(screen, "HeroArchetype", string.Empty, 42,
+                DesignSystem.ElectricCyan, 0.5f, 1f, 0f, -378f, 940f, 56f);
+            UiFactory.FitText(_archetypeLabel, 28);
             UiFactory.AddShadow(_archetypeLabel, 0f, -4f, 0.5f);
 
-            RectTransform quote = UiFactory.Rect(screen, "SignatureQuote", 0.5f, 1f, 0f, -425f, 880f, 82f);
+            // Bulle phrase signature : zone réservée SOUS l'archétype et
+            // AU-DESSUS du héros 3D — elle ne recouvre ni les jauges
+            // (bas d'écran) ni le nom (défaut 1.1.0 corrigé).
+            RectTransform quote = UiFactory.Rect(screen, "SignatureQuote", 0.5f, 1f, 0f, -502f, 880f, 84f);
             UiFactory.OutlinePanel(quote, "QuoteBg",
                 DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.72f),
                 DesignSystem.WithAlpha(DesignSystem.PremiumGold, 0.65f), 41, 4f);
             _signatureLabel = UiFactory.Label(quote, "QuoteText", string.Empty, 40, DesignSystem.PremiumGold);
             _signatureLabel.fontStyle = FontStyle.BoldAndItalic;
+            _signatureLabel.rectTransform.offsetMin = new Vector2(36f, 8f);
+            _signatureLabel.rectTransform.offsetMax = new Vector2(-36f, -8f);
+            UiFactory.FitText(_signatureLabel, 26);
+            UiEntrance quoteEntrance = quote.gameObject.AddComponent<UiEntrance>();
+            quoteEntrance.Delay = 0.06f;
+            quoteEntrance.FromScale = 0.9f;
+            quoteEntrance.Rise = -24f;
+            quoteEntrance.Duration = 0.32f;
             UiFactory.AddShadow(_signatureLabel, 0f, -3f, 0.45f);
 
             // Zone de présentation 3D : transparente, rotation tactile.
             // Le héros 3D du jeu est visible derrière (caméra menu du bootstrap).
-            RectTransform dragZone = UiFactory.Rect(screen, "HeroDragZone", 0.5f, 0.5f, 0f, 185f, 980f, 760f);
+            RectTransform dragZone = UiFactory.Rect(screen, "HeroDragZone", 0.5f, 0.5f, 0f, 100f, 980f, 592f);
             var dragImage = dragZone.gameObject.AddComponent<Image>();
             dragImage.color = new Color(1f, 1f, 1f, 0f);
             dragImage.raycastTarget = true;
             DragRotate = dragZone.gameObject.AddComponent<UiDragRotate>();
+            // Pas d'auto-rotation UI : HeroAnimator oscille déjà de face,
+            // les deux rotations cumulées mettaient le héros de dos.
+            DragRotate.AutoRotateDegreesPerSecond = 0f;
             DragRotate.Target = () => ModelTransform != null ? ModelTransform() : null;
 
             // Avatar de repli (Santa tant que son modèle 3D n'est pas branché).
-            _fallbackAvatarHost = UiFactory.Rect(screen, "FallbackAvatarHost", 0.5f, 0.5f, 0f, 185f, 560f, 560f);
+            _fallbackAvatarHost = UiFactory.Rect(screen, "FallbackAvatarHost", 0.5f, 0.5f, 0f, 100f, 520f, 520f);
             _fallbackAvatarHost.gameObject.SetActive(false);
 
             // Flèches précédent / suivant.
             UiFactory.IconButtonAt(screen, "PrevHero", "‹",
                 DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.92f), DesignSystem.SoftWhite,
-                0f, 0.5f, 78f, 185f, 112f, 72, () => Step(-1));
+                0f, 0.5f, 78f, 100f, 112f, 72, () => Step(-1));
             UiFactory.IconButtonAt(screen, "NextHero", "›",
                 DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.92f), DesignSystem.SoftWhite,
-                1f, 0.5f, -78f, 185f, 112f, 72, () => Step(1));
+                1f, 0.5f, -78f, 100f, 112f, 72, () => Step(1));
 
             Text hint = UiFactory.LabelAt(screen, "DragHint", Localization.T("drag_to_rotate"),
                 34, DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.75f),
-                0.5f, 0f, 0f, 728f, 800f, 50f);
+                0.5f, 0f, 0f, 710f, 800f, 46f);
             UiFactory.AddShadow(hint, 0f, -3f, 0.45f);
 
             // Vignettes des 5 héros.
-            _thumbsHost = UiFactory.Rect(screen, "HeroThumbs", 0.5f, 0f, 0f, 612f, 1000f, 212f);
+            _thumbsHost = UiFactory.Rect(screen, "HeroThumbs", 0.5f, 0f, 0f, 598f, 1000f, 208f);
 
             // Panneau d'informations : pouvoir + jauges.
             RectTransform info = UiFactory.FrozenGlassPanel(screen, "HeroInfoPanel",
-                0.5f, 0f, 0f, 342f, 980f, 356f, 48);
-            _powerLabel = UiFactory.LabelAt(info, "PowerName", string.Empty, 46,
-                DesignSystem.PremiumGold, 0f, 1f, 44f, -34f, 880f, 62f, TextAnchor.MiddleLeft);
+                0.5f, 0f, 0f, 332f, 980f, 308f, 48);
+            UiEntrance infoEntrance = info.gameObject.AddComponent<UiEntrance>();
+            infoEntrance.Delay = 0.1f;
+            infoEntrance.FromScale = 0.96f;
+            infoEntrance.Rise = 34f;
+            infoEntrance.Duration = 0.34f;
+            _powerLabel = UiFactory.LabelAt(info, "PowerName", string.Empty, 44,
+                DesignSystem.PremiumGold, 0f, 1f, 44f, -26f, 892f, 52f, TextAnchor.MiddleLeft);
+            UiFactory.FitText(_powerLabel, 28);
             UiFactory.AddShadow(_powerLabel, 0f, -3f, 0.45f);
-            _powerDescLabel = UiFactory.LabelAt(info, "PowerDesc", string.Empty, 30,
+            _powerDescLabel = UiFactory.LabelAt(info, "PowerDesc", string.Empty, 29,
                 DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.9f),
-                0f, 1f, 44f, -96f, 892f, 66f, TextAnchor.UpperLeft, bold: false);
+                0f, 1f, 44f, -80f, 892f, 50f, TextAnchor.UpperLeft, bold: false);
+            UiFactory.FitText(_powerDescLabel, 22);
             _speedGauge = UiFactory.StatGaugeRow(info, "SpeedGauge", Localization.T("stat_speed"),
-                0.5f, 1f, 0f, -198f, 892f, DesignSystem.ElectricCyan);
+                0.5f, 1f, 0f, -172f, 892f, DesignSystem.ElectricCyan);
             _jumpGauge = UiFactory.StatGaugeRow(info, "JumpGauge", Localization.T("stat_jump"),
-                0.5f, 1f, 0f, -252f, 892f, DesignSystem.SuccessGreen);
+                0.5f, 1f, 0f, -220f, 892f, DesignSystem.SuccessGreen);
             _powerGauge = UiFactory.StatGaugeRow(info, "PowerGauge", Localization.T("stat_power"),
-                0.5f, 1f, 0f, -306f, 892f, DesignSystem.PremiumGold);
+                0.5f, 1f, 0f, -268f, 892f, DesignSystem.PremiumGold);
 
             // Actions : débloquer/sélectionner + jouer.
             _actionButton = UiFactory.ButtonAt(screen, "HeroActionButton", Localization.T("select_hero"),
                 DesignSystem.ElectricCyan, DesignSystem.MidnightNavy,
-                0.5f, 0f, -248f, 92f, 470f, 142f, 50,
+                0.5f, 0f, -248f, 88f, 470f, 140f, 50,
                 () => { if (OnActionPressed != null) OnActionPressed(); }, radius: 71);
             _actionButton.gameObject.AddComponent<UiShake>();
             _playButton = UiFactory.ButtonAt(screen, "HeroPlayButton", Localization.T("play"),
                 DesignSystem.CoralRed, DesignSystem.SoftWhite,
-                0.5f, 0f, 248f, 92f, 470f, 142f, 50,
+                0.5f, 0f, 248f, 88f, 470f, 140f, 50,
                 () => { if (OnPlayPressed != null) OnPlayPressed(); }, radius: 71);
             _playButton.gameObject.AddComponent<UiShake>();
         }
@@ -190,7 +213,7 @@ namespace PereNoelDash
                 if (_diagonalPanels[i] == null) continue;
                 Color baseColor = characters[i].PrimaryColor;
                 _diagonalPanels[i].color = DesignSystem.WithAlpha(baseColor,
-                    i == FocusIndex ? 0.62f : 0.20f);
+                    i == FocusIndex ? 0.36f : 0.14f);
             }
 
             if (_nameLabel != null) _nameLabel.text = hero.DisplayName.ToUpperInvariant();
@@ -205,7 +228,9 @@ namespace PereNoelDash
             // Avatar de repli uniquement sans modèle 3D (Santa non branché).
             if (_fallbackAvatarHost != null)
             {
-                bool showFallback = !hero.HasHeroId;
+                // Santa a un modèle 3D dès que l'adaptateur personnages est
+                // branché (1.2.0) : l'avatar de repli ne doit plus le masquer.
+                bool showFallback = !hero.HasHeroId && UiIntegration.Characters == null;
                 _fallbackAvatarHost.gameObject.SetActive(showFallback);
                 if (showFallback)
                 {
@@ -213,7 +238,7 @@ namespace PereNoelDash
                         UnityEngine.Object.Destroy(_fallbackAvatarHost.GetChild(i).gameObject);
                     RectTransform avatar = UiFactory.HeroAvatarColors(_fallbackAvatarHost, "SantaAvatar",
                         hero.PrimaryColor, hero.SecondaryColor, hero.AccentColor,
-                        0.5f, 0.5f, 0f, 0f, 540f, santaBeard: true);
+                        0.5f, 0.5f, 0f, 0f, 500f, santaBeard: true);
                     avatar.gameObject.AddComponent<UiFloaty>().Amplitude = 12f;
                 }
             }
@@ -300,9 +325,9 @@ namespace PereNoelDash
             {
                 UiCharacterInfo hero = characters[i];
                 bool focused = i == FocusIndex;
-                float posX = (i - (characters.Count - 1) * 0.5f) * 196f;
+                float posX = (i - (characters.Count - 1) * 0.5f) * 192f;
                 RectTransform card = UiFactory.Rect(_thumbsHost, "Thumb_" + hero.Id,
-                    0.5f, 0.5f, posX, 0f, 180f, 208f);
+                    0.5f, 0.5f, posX, 0f, 176f, 208f);
                 UiFactory.OutlinePanel(card, "ThumbBg",
                     DesignSystem.WithAlpha(DesignSystem.DeepBlue, focused ? 0.96f : 0.82f),
                     focused ? DesignSystem.PremiumGold
@@ -310,10 +335,11 @@ namespace PereNoelDash
                     36, focused ? 7f : 4f);
                 UiFactory.HeroAvatarColors(card, "ThumbAvatar",
                     hero.PrimaryColor, hero.SecondaryColor, hero.AccentColor,
-                    0.5f, 1f, 0f, -66f, 118f, santaBeard: hero.Id == UiIntegration.SantaId);
+                    0.5f, 1f, 0f, -62f, 112f, santaBeard: hero.Id == UiIntegration.SantaId);
                 Text name = UiFactory.LabelAt(card, "ThumbName", hero.DisplayName, 36,
                     focused ? DesignSystem.SoftWhite : DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.8f),
-                    0.5f, 0f, 0f, 52f, 176f, 48f);
+                    0.5f, 0f, 0f, 48f, 168f, 44f);
+                UiFactory.FitText(name, 24);
                 UiFactory.AddShadow(name, 0f, -3f, 0.45f);
 
                 string badgeText;
@@ -334,7 +360,7 @@ namespace PereNoelDash
                     badgeColor = DesignSystem.ElectricCyan;
                 }
                 UiFactory.Badge(card, "ThumbBadge", badgeText, badgeColor,
-                    DesignSystem.MidnightNavy, 0.5f, 0f, 0f, 24f, 132f, 42f, 30);
+                    DesignSystem.MidnightNavy, 0.5f, 0f, 0f, 26f, 132f, 42f, 30);
 
                 int captured = i;
                 UiFactory.TapArea(card, () =>
@@ -342,6 +368,12 @@ namespace PereNoelDash
                     Sfx("ui_click");
                     Focus(captured, notify: true);
                 });
+                // Pop de la vignette focalisée (après TapArea pour que
+                // UiButtonFx ait capturé l'échelle de conception = 1).
+                if (focused)
+                {
+                    card.gameObject.AddComponent<UiEntrance>().Configure(0f, 0.88f, 0f, 0.28f);
+                }
             }
         }
     }

@@ -362,6 +362,10 @@ namespace PereNoelDash
     {
         public Text Label;
         public Func<int, string> Formatter;
+        /// <summary>Durée du défilement (secondes, temps non mis à l'échelle).</summary>
+        public float Duration = 0.85f;
+        /// <summary>Retard avant démarrage : cascade score -> stats game over.</summary>
+        public float Delay;
         private Coroutine _anim;
 
         public void SetValue(int value, bool animate = true)
@@ -383,7 +387,12 @@ namespace PereNoelDash
 
         private IEnumerator CountRoutine(int target)
         {
-            float duration = 0.85f;
+            if (Delay > 0f)
+            {
+                if (Label != null) Label.text = Format(0);
+                yield return new WaitForSecondsRealtime(Delay);
+            }
+            float duration = Mathf.Max(0.05f, Duration);
             float t = 0f;
             while (t < duration)
             {
@@ -393,6 +402,97 @@ namespace PereNoelDash
                 yield return null;
             }
             if (Label != null) Label.text = Format(target);
+            _anim = null;
+        }
+    }
+
+    /// <summary>
+    /// Entrée animée à l'activation : pop élastique + légère montée, avec
+    /// retard optionnel pour les cascades (étoiles/stats game over, cartes).
+    /// Rejoue à chaque activation de l'écran ; restaure l'état d'origine
+    /// à la désactivation pour ne jamais laisser un élément décalé.
+    /// Ne pas combiner avec UiPulse/UiButtonFx (ils pilotent aussi l'échelle).
+    /// </summary>
+    public class UiEntrance : MonoBehaviour
+    {
+        public float Delay;
+        public float Duration = 0.36f;
+        public float FromScale = 0.6f;
+        public float Rise = 26f;
+        private RectTransform _rect;
+        private Vector2 _basePos;
+        private Vector3 _baseScale = Vector3.one;
+        private bool _captured;
+        private Coroutine _anim;
+
+        private void Awake() { Capture(); }
+
+        /// <summary>
+        /// Configure puis applique immédiatement l'état initial : à utiliser
+        /// pour les éléments créés dynamiquement (cartes), car OnEnable a
+        /// déjà tourné avec les valeurs par défaut au moment de l'ajout.
+        /// </summary>
+        public void Configure(float delay, float fromScale, float rise, float duration)
+        {
+            Delay = delay;
+            FromScale = fromScale;
+            Rise = rise;
+            Duration = duration;
+            Capture();
+            if (isActiveAndEnabled) Apply(0f);
+        }
+
+        private void Capture()
+        {
+            if (_captured) return;
+            _captured = true;
+            _rect = GetComponent<RectTransform>();
+            if (_rect != null) _basePos = _rect.anchoredPosition;
+            _baseScale = transform.localScale;
+        }
+
+        private void OnEnable()
+        {
+            Capture();
+            if (_anim != null) StopCoroutine(_anim);
+            Apply(0f);
+            _anim = StartCoroutine(EntranceRoutine());
+        }
+
+        private void OnDisable()
+        {
+            if (_anim != null) StopCoroutine(_anim);
+            _anim = null;
+            Apply(1f);
+        }
+
+        private void Apply(float k)
+        {
+            float eased = UiFactory.EaseOutBack(Mathf.Clamp01(k));
+            float scale = Mathf.LerpUnclamped(FromScale, 1f, eased);
+            transform.localScale = _baseScale * scale;
+            if (_rect != null)
+                _rect.anchoredPosition = _basePos + Vector2.down * (Rise * (1f - UiFactory.EaseOutCubic(Mathf.Clamp01(k))));
+        }
+
+        private IEnumerator EntranceRoutine()
+        {
+            float waited = 0f;
+            while (waited < Delay)
+            {
+                Apply(0f);
+                waited += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            float duration = Mathf.Max(0.05f, Duration);
+            float t = 0f;
+            while (t < duration)
+            {
+                t += Time.unscaledDeltaTime;
+                Apply(t / duration);
+                yield return null;
+            }
+            Apply(1f);
             _anim = null;
         }
     }
@@ -764,6 +864,20 @@ namespace PereNoelDash
             return label;
         }
 
+        /// <summary>
+        /// Réduit automatiquement la police si le texte dépasse sa boîte
+        /// (noms de héros/pouvoirs longs, traductions) au lieu de déborder
+        /// sur les éléments voisins. maxSize = taille de conception.
+        /// </summary>
+        public static Text FitText(Text label, int minSize)
+        {
+            if (label == null) return label;
+            label.resizeTextForBestFit = true;
+            label.resizeTextMinSize = Mathf.Max(12, minSize);
+            label.resizeTextMaxSize = label.fontSize;
+            return label;
+        }
+
         public static void AddShadow(Component target, float offsetX = 0f, float offsetY = -4f, float alpha = 0.45f)
         {
             var shadow = target.gameObject.AddComponent<Shadow>();
@@ -821,6 +935,7 @@ namespace PereNoelDash
             Text text = Label(rt, "Label", label, fontSize, labelColor);
             text.rectTransform.offsetMin = new Vector2(16f, 4f);
             text.rectTransform.offsetMax = new Vector2(-16f, -2f);
+            FitText(text, Mathf.RoundToInt(fontSize * 0.58f));
             AddShadow(text, 0f, -3f, 0.35f);
 
             var button = rt.gameObject.AddComponent<Button>();
@@ -907,6 +1022,7 @@ namespace PereNoelDash
             AddShadow(icon, 0f, -3f, 0.4f);
             Text value = LabelAt(rt, "Value", "0", 46, DesignSystem.SoftWhite, 0.5f, 0.5f, 34f, 0f, width - 110f, height,
                 TextAnchor.MiddleLeft);
+            FitText(value, 28);
             AddShadow(value, 0f, -3f, 0.4f);
             return value;
         }
@@ -923,6 +1039,7 @@ namespace PereNoelDash
             GiftIcon(rt, "GiftIcon", DesignSystem.CoralRed, DesignSystem.PremiumGold, 0f, 0.5f, 54f, 0f, 58f);
             Text value = LabelAt(rt, "Value", "0", 46, DesignSystem.SoftWhite, 0.5f, 0.5f, 34f, 0f, width - 110f, height,
                 TextAnchor.MiddleLeft);
+            FitText(value, 28);
             AddShadow(value, 0f, -3f, 0.4f);
             return value;
         }
@@ -938,6 +1055,9 @@ namespace PereNoelDash
             PanelOn(shadowRt, new Color(0f, 0f, 0f, 0.32f), (int)(height * 0.5f));
             PanelOn(rt, background, (int)(height * 0.5f));
             Text label = Label(rt, "Label", text, fontSize, labelColor);
+            label.rectTransform.offsetMin = new Vector2(12f, 2f);
+            label.rectTransform.offsetMax = new Vector2(-12f, -2f);
+            FitText(label, Mathf.RoundToInt(fontSize * 0.6f));
             AddShadow(label, 0f, -3f, 0.35f);
             return rt;
         }
@@ -1254,6 +1374,7 @@ namespace PereNoelDash
             CoinIcon(rt, "CoinIcon", 0f, 0.5f, 52f, 0f, 58f);
             Text value = LabelAt(rt, "Value", "0", 46, DesignSystem.SoftWhite, 0.5f, 0.5f, 34f, 0f, width - 110f, height,
                 TextAnchor.MiddleLeft);
+            FitText(value, 28);
             AddShadow(value, 0f, -3f, 0.4f);
             return value;
         }
@@ -1339,12 +1460,22 @@ namespace PereNoelDash
             rt.localScale = Vector3.one;
         }
 
+        private static readonly Dictionary<RectTransform, Vector2> SlideBasePositions =
+            new Dictionary<RectTransform, Vector2>();
+
         /// <summary>Entrée d'écran : glissement horizontal + fondu (transition premium).</summary>
         public static IEnumerator SlideIn(RectTransform rt, CanvasGroup group,
             float fromOffsetX = 90f, float duration = 0.32f)
         {
             if (rt == null) yield break;
-            Vector2 basePos = rt.anchoredPosition;
+            // Position de conception mémorisée : relancer la transition en
+            // plein glissement ne doit pas décaler l'écran définitivement.
+            Vector2 basePos;
+            if (!SlideBasePositions.TryGetValue(rt, out basePos))
+            {
+                basePos = rt.anchoredPosition;
+                SlideBasePositions[rt] = basePos;
+            }
             float t = 0f;
             if (group != null) group.alpha = 0f;
             while (t < duration)
