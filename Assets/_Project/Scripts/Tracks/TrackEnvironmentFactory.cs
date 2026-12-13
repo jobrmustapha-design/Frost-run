@@ -15,30 +15,96 @@ namespace PereNoelDash
     /// Variantes 0..3 déterministes (même variante = même segment, recyclage propre).
     /// Ciel / fog / soleil : gérés par le bootstrap via GameCatalog.
     /// </summary>
-    public static class TrackEnvironmentFactory
+    public static partial class TrackEnvironmentFactory
     {
         public const float SegmentLength = 20f;
         public const float LaneWidth = 2.2f;
 
         public static float LaneX(int lane) { return Mathf.Clamp(lane, -1, 1) * LaneWidth; }
 
+        // Animateur du segment en cours de construction (construction
+        // mono-thread uniquement ; remis à null après scellage).
+        private static EnvironmentAnimator _currentAnimator;
+
+        /// <summary>Enregistre un objet animé du segment en construction.</summary>
+        private static void RegisterAnim(Transform target, EnvironmentAnimMode mode,
+            float phase = 0f, float amplitude = 1f, float speed = 1f)
+        {
+            if (_currentAnimator != null)
+                _currentAnimator.Register(target, mode, phase, amplitude, speed);
+        }
+
+        /// <summary>
+        /// API historique (SegmentSpawner actuel, variantes 0..3) : sur le
+        /// Royaume de glace, chaque variante devient une zone différente
+        /// (village / forêt / gare / château) — l'alternance existe donc
+        /// même sans le directeur de zones.
+        /// </summary>
         public static GameObject CreateSegment(TrackId track, int variant)
         {
             variant = ((variant % 4) + 4) % 4;
+            if (track == TrackId.IceKingdom)
+            {
+                EnvironmentZone[] legacy =
+                {
+                    EnvironmentZone.Village, EnvironmentZone.PineForest,
+                    EnvironmentZone.Station, EnvironmentZone.CastleApproach,
+                };
+                return CreateZoneSegment(track, legacy[variant], variant + 1);
+            }
             GameObject root = new GameObject("Segment_" + track + "_" + variant);
             Transform t = root.transform;
             System.Random rng = new System.Random(1234 + (int)track * 977 + variant * 131);
-
-            BuildGroundAndTrack(t, track);
+            _currentAnimator = root.AddComponent<EnvironmentAnimator>();
+            BuildGroundAndTrack(t, track, EnvironmentZone.Village);
             switch (track)
             {
-                case TrackId.IceKingdom: BuildIceProps(t, variant, rng); break;
                 case TrackId.NeonCity: BuildNeonProps(t, variant, rng); break;
                 case TrackId.Jungle: BuildJungleProps(t, variant, rng); break;
                 case TrackId.GoldenDesert: BuildDesertProps(t, variant, rng); break;
             }
-            BuildAmbientParticles(t, track);
+            BuildAmbientParticles(t, track, EnvironmentZone.Village);
+            EnvironmentMeshMerger.MergeStaticDecor(root);
+            _currentAnimator.Seal();
+            _currentAnimator = null;
             return root;
+        }
+
+        /// <summary>
+        /// API ZONES (cible) : construit le décor complet d'un segment de
+        /// la zone donnée. segmentIndexInZone 0..4 (0 = entrée de zone :
+        /// portail + transition douce depuis la zone précédente).
+        /// Déterministe : même (zone, index) = même segment (pool propre).
+        /// </summary>
+        public static GameObject CreateZoneSegment(TrackId track,
+            EnvironmentZone zone, int segmentIndexInZone)
+        {
+            int index = Mathf.Clamp(segmentIndexInZone, 0, EnvironmentZones.SegmentsPerZone - 1);
+            if (track != TrackId.IceKingdom)
+                return CreateSegment(track, index % 4);
+            GameObject root = new GameObject("Segment_" + zone + "_" + index);
+            Transform t = root.transform;
+            System.Random rng = new System.Random(7001 + (int)zone * 1313 + index * 197);
+            _currentAnimator = root.AddComponent<EnvironmentAnimator>();
+            BuildGroundAndTrack(t, track, zone);
+            BuildZone(t, zone, index, rng);
+            BuildAmbientParticles(t, track, zone);
+            EnvironmentMeshMerger.MergeStaticDecor(root);
+            _currentAnimator.Seal();
+            _currentAnimator = null;
+            return root;
+        }
+
+        /// <summary>
+        /// Construit directement le segment correspondant à une distance
+        /// de course (centre du segment) : raccourci pour un spawner qui
+        /// connaît la distance mais pas encore les zones.
+        /// </summary>
+        public static GameObject CreateSegmentAtDistance(TrackId track, float distanceAtSegmentCenter)
+        {
+            return CreateZoneSegment(track,
+                EnvironmentZones.GetZoneForDistance(distanceAtSegmentCenter),
+                EnvironmentZones.GetSegmentIndexInZone(distanceAtSegmentCenter));
         }
 
         // ---------- sol + piste 3 voies (commun, reskiné) ----------
@@ -46,7 +112,7 @@ namespace PereNoelDash
         // tuile de 5 unités le long de Z (répétée 4x par segment), voies polies
         // sombres, traces de glisse, givre entre voies, neige aux bords,
         // tirets dorés incrustés, fissures et étincelles. Remplace ~25 micro-meshes.
-        private static void BuildGroundAndTrack(Transform t, TrackId track)
+        private static void BuildGroundAndTrack(Transform t, TrackId track, EnvironmentZone zone)
         {
             TrackDefinition def = GameCatalog.Track(track);
             bool ice = track == TrackId.IceKingdom;
@@ -62,12 +128,28 @@ namespace PereNoelDash
 
             // Sol large + piste surélevée dont le dessus est exactement y = 0.
             // Glace : neige texturée (étincelles, ombres bleues) au sol et bas-côtés.
-            Material groundMat = ice ? SnowGroundMaterial(false) : PrimitiveBuilder.Mat(def.GroundColor);
+            // Reskin par zone (touches des 4 univers) : la piste 3 voies
+            // reste identique et lisible, seuls sol/bas-côtés/lignes changent.
+            bool neonZone = ice && zone == EnvironmentZone.NeonDistrict;
+            bool jungleZone = ice && zone == EnvironmentZone.JungleRuins;
+            bool desertZone = ice && zone == EnvironmentZone.CandyDesert;
+            bool lakeZone = ice && zone == EnvironmentZone.FrozenLakeBridge;
+            Material groundMat = !ice ? PrimitiveBuilder.Mat(def.GroundColor)
+                : neonZone ? MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x141B33), 0.55f)
+                : jungleZone ? PrimitiveBuilder.MatHex(0x1E5B34)
+                : desertZone ? PrimitiveBuilder.MatHex(0xE3AC55)
+                : lakeZone ? MaterialLibrary.GetIce(PrimitiveBuilder.Hex(0x5FA8D8), 0.10f)
+                : SnowGroundMaterial(false);
             PrimitiveBuilder.Box(t, "Ground", new Vector3(0f, -0.37f, 0f),
                 new Vector3(34f, 0.50f, SegmentLength), groundMat, Vector3.zero, false);
             Color apronColor = def.GroundColor * 0.94f;
             apronColor.a = 1f;
-            Material apronMat = ice ? SnowGroundMaterial(true) : PrimitiveBuilder.Mat(apronColor);
+            Material apronMat = !ice ? PrimitiveBuilder.Mat(apronColor)
+                : neonZone ? MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x1E2748), 0.70f)
+                : jungleZone ? PrimitiveBuilder.MatHex(0x2F7A3E)
+                : desertZone ? PrimitiveBuilder.MatHex(0xEFBE6B)
+                : lakeZone ? MaterialLibrary.GetIce(PrimitiveBuilder.Hex(0x7FC2E8), 0.12f)
+                : SnowGroundMaterial(true);
             for (int side = -1; side <= 1; side += 2)
             {
                 PrimitiveBuilder.Box(t, "Apron", new Vector3(side * 8.0f, -0.12f, 0f),
@@ -75,11 +157,23 @@ namespace PereNoelDash
             }
             PrimitiveBuilder.Box(t, "TrackBed", new Vector3(0f, -0.12f, 0f),
                 new Vector3(7.70f, 0.24f, SegmentLength),
-                ice ? IceTrackMaterial() : PrimitiveBuilder.Mat(bedColor), Vector3.zero, false);
+                !ice ? PrimitiveBuilder.Mat(bedColor)
+                : neonZone ? MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x10162E), 0.94f, 0f, 0.04f)
+                : jungleZone ? MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x9A6B3F))
+                : desertZone ? MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xF2C063), 0.42f)
+                : IceTrackMaterial(), Vector3.zero, false);
 
             // Lignes de séparation de voies + bordures lumineuses (lisibles, pas criardes).
-            Material laneLine = MaterialLibrary.Get(ice ? PrimitiveBuilder.Hex(0x2E9BD8) : def.LaneColor, ice ? 0.50f : 0.85f);
-            Material edgeLine = MaterialLibrary.Get(def.AccentColor, ice ? 0.95f : 0.8f);
+            Material laneLine = !ice ? MaterialLibrary.Get(def.LaneColor, 0.85f)
+                : neonZone ? MaterialLibrary.GetPulsing(DesignSystem.ElectricCyan, 0.1f, 1.5f, 2.6f, 0.30f)
+                : jungleZone ? MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFE9A8), 0.65f)
+                : desertZone ? MaterialLibrary.Get(PrimitiveBuilder.Hex(0x2E9E6B), 0.55f)
+                : MaterialLibrary.Get(PrimitiveBuilder.Hex(0x2E9BD8), 0.50f);
+            Material edgeLine = !ice ? MaterialLibrary.Get(def.AccentColor, 0.8f)
+                : neonZone ? MaterialLibrary.GetPulsing(PrimitiveBuilder.Hex(0xFF4FD8), 0.6f, 1.7f, 2.6f, 0.30f)
+                : jungleZone ? MaterialLibrary.Get(DesignSystem.PremiumGold, 0.85f)
+                : desertZone ? MaterialLibrary.Get(DesignSystem.CoralRed, 0.70f)
+                : MaterialLibrary.Get(def.AccentColor, 0.95f);
             for (int side = -1; side <= 1; side += 2)
             {
                 PrimitiveBuilder.Box(t, "LaneLine", new Vector3(side * 1.1f, 0.012f, 0f),
@@ -103,11 +197,32 @@ namespace PereNoelDash
                 return;
             }
 
+            if (neonZone || jungleZone || desertZone)
+            {
+                // Tirets lumineux par voie : sensation de vitesse (fusionnés).
+                Material dashMat = neonZone
+                    ? MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.15f)
+                    : MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFF3C4), 0.65f);
+                for (int lane = -1; lane <= 1; lane++)
+                    for (int i = 0; i < 5; i++)
+                        PrimitiveBuilder.Box(t, "SpeedDash",
+                            new Vector3(lane * LaneWidth, 0.012f, -8f + i * 4f),
+                            new Vector3(0.20f, 0.02f, 1.25f), dashMat, Vector3.zero, false);
+            }
+
             // ---- Bordures sculptées : blocs arrondis rouge/blanc alternés,
             //      chapeau de neige continu (congère), bornes dorées. ----
-            Material curbWhite = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
-            Material curbRed = PrimitiveBuilder.MatHex(0xC93A47);
-            Material driftSnow = SnowGroundMaterial(true);
+            Material curbWhite = neonZone ? PrimitiveBuilder.MatHex(0x232B4D)
+                : jungleZone ? MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x7A4E2A))
+                : PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            Material curbRed = neonZone ? MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFF4FD8), 0.9f)
+                : jungleZone ? PrimitiveBuilder.MatHex(0x2F9E44)
+                : desertZone ? MaterialLibrary.GetCandyStripe()
+                : PrimitiveBuilder.MatHex(0xC93A47);
+            Material driftSnow = neonZone ? PrimitiveBuilder.MatHex(0x1A2242)
+                : jungleZone ? PrimitiveBuilder.MatHex(0x256B36)
+                : desertZone ? PrimitiveBuilder.MatHex(0xF0BE68)
+                : SnowGroundMaterial(true);
             Material goldBall = MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.85f);
             for (int side = -1; side <= 1; side += 2)
             {
@@ -142,7 +257,11 @@ namespace PereNoelDash
                 {
                     GameObject pool = PrimitiveBuilder.Disc(t, "LampPool",
                         new Vector3(side * 3.55f, 0.018f, -5f + i * 10f), 1.55f, 0.012f,
-                        MaterialLibrary.GetTransparent(new Color(1f, 0.72f, 0.38f, 0.16f), 0.55f));
+                        MaterialLibrary.GetTransparent(
+                            neonZone ? new Color(0.35f, 0.75f, 1f, 0.18f)
+                            : jungleZone ? new Color(0.55f, 1f, 0.55f, 0.13f)
+                            : desertZone ? new Color(1f, 0.62f, 0.30f, 0.18f)
+                            : new Color(1f, 0.72f, 0.38f, 0.16f), 0.55f));
                     MeshRenderer mr = pool.GetComponent<MeshRenderer>();
                     if (mr != null) mr.sortingOrder = 1;
                 }
@@ -460,88 +579,6 @@ namespace PereNoelDash
             return sum / norm;
         }
 
-        // =====================================================================
-        // ROYAUME DE GLACE — circuit prioritaire, le plus riche
-        // Profondeur en couches : premier plan (congères, cadeaux tombés) ->
-        // sapins/chalets/lampadaires -> forêt silhouette bleu nuit (fusionnée
-        // en 2 meshes) -> montagnes enneigées. Pièces moins nombreuses mais
-        // plus grandes et lisibles que l'ancienne version (~650 renderers).
-        // =====================================================================
-        private static void BuildIceProps(Transform t, int variant, System.Random rng)
-        {
-            float[] nearZ = { -7.5f, 2.5f };
-            for (int side = -1; side <= 1; side += 2)
-            {
-                for (int i = 0; i < nearZ.Length; i++)
-                {
-                    float scale = 1.05f + (float)rng.NextDouble() * 0.35f;
-                    // Un sapin « héros » décoré par côté, l'autre semi-décoré.
-                    PineTree(t, new Vector3(side * 5.7f, 0f, nearZ[i] + side * 0.4f),
-                        scale, i == 0, rng);
-                }
-                // Sapin lointain simple, plus grand (silhouette intermédiaire).
-                float farScale = 1.55f + (float)rng.NextDouble() * 0.45f;
-                PineTree(t, new Vector3(side * 8.8f, 0f, side > 0 ? 6.5f : -2.5f),
-                    farScale, false, rng);
-                // Lampadaires chauds le long de la piste.
-                LampPost(t, new Vector3(side * 4.45f, 0f, -5f), side);
-                LampPost(t, new Vector3(side * 4.45f, 0f, 5f), side);
-                // Congères sculptées teintées (ombre bleue / neige claire).
-                for (int i = 0; i < 3; i++)
-                {
-                    float z = -8f + i * 7f + (float)rng.NextDouble() * 2f;
-                    float x = side * (5.0f + (float)rng.NextDouble() * 2.4f);
-                    PrimitiveBuilder.Sphere(t, "SnowMound", new Vector3(x, -0.06f, z),
-                        new Vector3(1.5f + (float)rng.NextDouble() * 0.9f, 0.52f, 1.15f),
-                        i % 2 == 0 ? SnowGroundMaterial(true)
-                            : PrimitiveBuilder.Mat(PrimitiveBuilder.Hex(0xC4DDF4)),
-                        Vector3.zero, false);
-                }
-                IceCrystals(t, new Vector3(side * 4.95f, 0f, variant % 2 == 0 ? -0.5f : 8.6f), rng);
-            }
-
-            // Château de glace lointain (réf. accueil premium), côté alterné.
-            if (variant % 2 == 0) IceCastle(t, variant == 0 ? -13.8f : 13.8f, 1f);
-            // Couches lointaines : forêt silhouette fusionnée + grandes montagnes.
-            SilhouetteForest(t, variant);
-            Mountain(t, new Vector3(-14.6f, 0f, -5f), 1.45f);
-            Mountain(t, new Vector3(14.6f, 0f, 4f), 1.65f);
-            Mountain(t, new Vector3(-15.0f, 0f, 8f), 1.05f);
-            CandyFence(t, -4.55f, -1.5f);
-            CandyFence(t, 4.55f, 8.2f);
-            GiftPile(t, new Vector3(-5.2f, 0f, -3.4f), 1.05f, rng);
-            GiftPile(t, new Vector3(5.2f, 0f, 1.8f), 0.9f, rng);
-            FallenDetails(t, variant, rng);
-
-            switch (variant)
-            {
-                case 0: // Village : deux chalets face à face
-                    Chalet(t, new Vector3(-7.6f, 0f, -4.5f), -1, 1.0f);
-                    Chalet(t, new Vector3(7.6f, 0f, 4.5f), 1, 0.92f);
-                    break;
-                case 1: // Arche de guirlandes au centre + bonhomme décoratif
-                    GarlandArch(t, 0f);
-                    MiniSnowman(t, new Vector3(-5.0f, 0f, 6.8f), 0.85f);
-                    Chalet(t, new Vector3(7.8f, 0f, -5.5f), 1, 0.88f);
-                    break;
-                case 2: // Grand sapin de Noël + chalet + lac gelé
-                    PineTree(t, new Vector3(-6.5f, 0f, 0.5f), 2.0f, true, rng);
-                    Chalet(t, new Vector3(7.6f, 0f, -1.5f), 1, 1.05f);
-                    PrimitiveBuilder.Disc(t, "FrozenPondRim", new Vector3(6.3f, 0.012f, 6.5f),
-                        1.95f, 0.025f, PrimitiveBuilder.Mat(DesignSystem.SoftWhite));
-                    PrimitiveBuilder.Disc(t, "FrozenPond", new Vector3(6.3f, 0.028f, 6.5f),
-                        1.75f, 0.03f,
-                        MaterialLibrary.GetIceTransparent(new Color(0.55f, 0.82f, 1f, 0.88f), 0.30f));
-                    MiniSnowman(t, new Vector3(5.1f, 0f, 5.0f), 0.68f);
-                    break;
-                default: // Arche + chalet + panneau Pôle Nord
-                    GarlandArch(t, -2f);
-                    Chalet(t, new Vector3(-7.7f, 0f, 5.0f), -1, 0.95f);
-                    NorthPoleSign(t, new Vector3(5.2f, 0f, 3.5f));
-                    break;
-            }
-        }
-
         // Château de glace : tours cyan émissives + fenêtres chaudes, silhouette
         // lointaine bon marché (~15 renderers, aucun shadow casting).
         private static void IceCastle(Transform parent, float x, float z)
@@ -659,7 +696,7 @@ namespace PereNoelDash
                 int side = i % 2 == 0 ? -1 : 1;
                 float z = -8.5f + i * 5.3f + variant * 1.1f;
                 if (z > 9.5f) z -= SegmentLength;
-                PrimitiveBuilder.Sphere(t, "FallenBauble",
+                SmallSphere(t, "FallenBauble",
                     new Vector3(side * 4.62f, 0.10f, z), 0.26f,
                     MaterialLibrary.GetMetallic(baubles[i % 4], 0.85f), Vector3.zero, false);
             }
@@ -722,7 +759,7 @@ namespace PereNoelDash
                 float angle = i / 6f * Mathf.PI * 2f + (float)rng.NextDouble() * 0.6f;
                 float y = 0.95f + (i % 3) * 0.78f;
                 float radius = 1.05f - (i % 3) * 0.27f;
-                PrimitiveBuilder.Sphere(tree, "Bauble",
+                SmallSphere(tree, "Bauble",
                     new Vector3(Mathf.Cos(angle) * radius, y, Mathf.Sin(angle) * radius), 0.19f,
                     MaterialLibrary.GetMetallic(baubles[i % 4], 1.0f), Vector3.zero, false);
             }
@@ -734,13 +771,13 @@ namespace PereNoelDash
                 float f = i / 7f;
                 float angle = f * Mathf.PI * 4.2f + 0.6f;
                 float radius = Mathf.Lerp(1.12f, 0.36f, f);
-                PrimitiveBuilder.Sphere(tree, "GarlandBulb",
+                SmallSphere(tree, "GarlandBulb",
                     new Vector3(Mathf.Cos(angle) * radius, 0.78f + f * 2.55f, Mathf.Sin(angle) * radius),
-                    0.115f, MaterialLibrary.Get(baubles[i % 4], 2.25f), Vector3.zero, false);
+                    0.13f, MaterialLibrary.GetPulsing(baubles[i % 4], i * 0.13f, 2.15f), Vector3.zero, false);
             }
             PrimitiveBuilder.Star(tree, "TreeStar", new Vector3(0f, 3.88f, 0f), 0.54f,
                 MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.5f));
-            PrimitiveBuilder.Sphere(tree, "StarHalo", new Vector3(0f, 3.88f, 0f), 1.0f,
+            SmallSphere(tree, "StarHalo", new Vector3(0f, 3.88f, 0f), 1.0f,
                 MaterialLibrary.GetTransparent(new Color(1f, 0.85f, 0.45f, 0.15f), 1.0f),
                 Vector3.zero, false);
         }
@@ -756,7 +793,7 @@ namespace PereNoelDash
             Material wood = PrimitiveBuilder.MatHex(0x8B5E34);
             Material woodDark = PrimitiveBuilder.MatHex(0x5F3B1E);
             Material snow = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
-            Material warmWindow = MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFBE62), 2.4f);
+            Material warmWindow = MaterialLibrary.GetPulsing(PrimitiveBuilder.Hex(0xFFBE62), 0.2f, 2.25f, 0.9f, 0.16f);
 
             PrimitiveBuilder.Box(chalet, "Foundation", new Vector3(0f, 0.16f, 0f),
                 new Vector3(3.35f, 0.34f, 2.85f), PrimitiveBuilder.MatHex(0x8A8FA3));
@@ -858,8 +895,8 @@ namespace PereNoelDash
             {
                 float x = -1.30f + i * 0.65f;
                 float y = 2.04f - Mathf.Abs(i - 2) * 0.07f;
-                PrimitiveBuilder.Sphere(chalet, "StringBulb", new Vector3(x, y, -1.52f), 0.125f,
-                    MaterialLibrary.Get(bulbs[i % 4], 2.3f), Vector3.zero, false);
+                SmallSphere(chalet, "StringBulb", new Vector3(x, y, -1.52f), 0.14f,
+                    MaterialLibrary.GetPulsing(bulbs[i % 4], i * 0.17f, 2.2f), Vector3.zero, false);
             }
             PrimitiveBuilder.Sphere(chalet, "SnowBase", new Vector3(0f, 0.02f, -0.9f),
                 new Vector3(3.6f, 0.38f, 1.7f), snow, Vector3.zero, false);
@@ -887,7 +924,8 @@ namespace PereNoelDash
             // Lanterne chaude + chapeau neige + grand halo (bloom).
             PrimitiveBuilder.Box(lamp, "LanternGlass", new Vector3(armX, 3.05f, 0f),
                 new Vector3(0.38f, 0.50f, 0.38f),
-                MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFD9A0), 2.45f), Vector3.zero, false);
+                MaterialLibrary.GetPulsing(PrimitiveBuilder.Hex(0xFFD9A0), 0.45f, 2.35f, 1.3f, 0.14f),
+                Vector3.zero, false);
             PrimitiveBuilder.Cone(lamp, "LanternCap", new Vector3(armX, 3.46f, 0f), 0.40f, 0.40f, iron);
             PrimitiveBuilder.Cone(lamp, "LanternSnow", new Vector3(armX, 3.60f, 0f), 0.30f, 0.27f,
                 PrimitiveBuilder.Mat(DesignSystem.SoftWhite), Vector3.zero, false);
@@ -902,6 +940,23 @@ namespace PereNoelDash
             PrimitiveBuilder.Sphere(lamp, "SnowBase", new Vector3(0f, 0.03f, 0f),
                 new Vector3(0.75f, 0.26f, 0.75f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
                 Vector3.zero, false);
+            // Bannière rouge à flocon (référence FROST RUN), pivot en haut,
+            // balancement doux. Face caméra (-Z), côté extérieur du mât.
+            float bannerX = side * 0.52f;
+            PrimitiveBuilder.Cylinder(lamp, "BannerBar", new Vector3(bannerX, 3.18f, 0f),
+                0.035f, 0.78f, gold, new Vector3(0f, 0f, 90f), false);
+            Transform bannerPivot = PrimitiveBuilder.Group(lamp, "Anim_Banner",
+                new Vector3(bannerX, 3.16f, 0f));
+            PrimitiveBuilder.Box(bannerPivot, "BannerCloth", new Vector3(0f, -0.56f, 0f),
+                new Vector3(0.62f, 1.08f, 0.045f), MaterialLibrary.GetBanner(),
+                Vector3.zero, false);
+            PrimitiveBuilder.Cone(bannerPivot, "BannerTip", new Vector3(0f, -1.18f, 0f),
+                0.20f, 0.22f, PrimitiveBuilder.MatHex(0xA41324),
+                new Vector3(0f, 0f, 180f), false);
+            SmallSphere(bannerPivot, "BannerOrb", new Vector3(0f, -1.34f, 0f), 0.13f,
+                gold, Vector3.zero, false);
+            RegisterAnim(bannerPivot, EnvironmentAnimMode.SwayZ,
+                side > 0 ? 1.7f : 0.3f, 1f, 0.9f);
         }
 
         // Arche spectaculaire : poteaux sucre d'orge, poutre sapin, ampoules
@@ -933,8 +988,8 @@ namespace PereNoelDash
                 float x = -3.9f + i * 1.30f;
                 PrimitiveBuilder.Sphere(arch, "GarlandTuft", new Vector3(x, 4.28f, 0f), 0.62f, pine,
                     Vector3.zero, false);
-                PrimitiveBuilder.Sphere(arch, "GarlandBulb", new Vector3(x, 3.96f, -0.20f), 0.16f,
-                    MaterialLibrary.Get(bulbs[i % 4], 2.4f), Vector3.zero, false);
+                SmallSphere(arch, "GarlandBulb", new Vector3(x, 3.96f, -0.20f), 0.17f,
+                    MaterialLibrary.GetPulsing(bulbs[i % 4], i * 0.15f, 2.3f), Vector3.zero, false);
                 if (i % 2 == 1)
                     PrimitiveBuilder.Sphere(arch, "HangingBauble", new Vector3(x, 3.58f, 0f), 0.21f,
                         MaterialLibrary.GetMetallic(bulbs[(i + 1) % 4], 1.1f), Vector3.zero, false);
@@ -956,8 +1011,8 @@ namespace PereNoelDash
                 float f = i / 6f;
                 float x = Mathf.Lerp(-4.0f, 4.0f, f);
                 float sag = Mathf.Sin(f * Mathf.PI) * 0.48f;
-                PrimitiveBuilder.Sphere(arch, "SwagBulb", new Vector3(x, 4.08f - sag, -0.34f), 0.15f,
-                    MaterialLibrary.Get(bulbs[i % 4], 2.45f), Vector3.zero, false);
+                SmallSphere(arch, "SwagBulb", new Vector3(x, 4.08f - sag, -0.34f), 0.16f,
+                    MaterialLibrary.GetPulsing(bulbs[i % 4], 0.5f + i * 0.15f, 2.35f), Vector3.zero, false);
                 if (i % 2 == 0)
                     PrimitiveBuilder.Cone(arch, "ArchIcicle", new Vector3(x + 0.22f, 3.88f - sag, 0.12f),
                         0.055f, 0.38f,
@@ -1017,9 +1072,9 @@ namespace PereNoelDash
             for (int i = 0; i < 3; i++)
             {
                 float z = -1.35f + i * 1.35f;
-                PrimitiveBuilder.Sphere(fence, "FenceBulb",
-                    new Vector3(-Mathf.Sign(x) * 0.16f, 0.74f, z), 0.11f,
-                    MaterialLibrary.Get(bulbs[i % 3], 2.2f), Vector3.zero, false);
+                SmallSphere(fence, "FenceBulb",
+                    new Vector3(-Mathf.Sign(x) * 0.16f, 0.74f, z), 0.12f,
+                    MaterialLibrary.GetPulsing(bulbs[i % 3], i * 0.21f, 2.1f), Vector3.zero, false);
             }
             PrimitiveBuilder.Sphere(fence, "FenceSnow", new Vector3(0f, 0.03f, 0f),
                 new Vector3(0.60f, 0.22f, 3.9f), white, Vector3.zero, false);
@@ -1507,7 +1562,7 @@ namespace PereNoelDash
         // Glace : neige dense et visible (gros flocons, tourbillon via bruit)
         // + lucioles dorées ambiantes qui montent lentement. Aucune allocation
         // par frame : systèmes préchauffés, recyclés avec le segment.
-        private static void BuildAmbientParticles(Transform parent, TrackId track)
+        private static void BuildAmbientParticles(Transform parent, TrackId track, EnvironmentZone zone)
         {
             switch (track)
             {
@@ -1529,14 +1584,65 @@ namespace PereNoelDash
                         16f, 0.055f, 0.14f, 5f, 80, 0.20f,
                         new Vector3(0f, 3.2f, 0f), new Vector3(17f, 6.4f, SegmentLength));
                     break;
-                default: // Royaume de glace : neige dense + lucioles dorées
+                default: // Royaume de glace : neige multi-tailles + lucioles
+                    if (zone == EnvironmentZone.NeonDistrict)
+                    {
+                        AddParticles(parent, "NeonSparks",
+                            new Color(0.45f, 0.85f, 1f, 0.92f), new Vector3(0f, 0.9f, 0f),
+                            16f, 0.04f, 0.10f, 4.5f, 80, 0.25f,
+                            new Vector3(0f, 3.4f, 0f), new Vector3(17f, 6.8f, SegmentLength));
+                        AddParticles(parent, "NeonSnowDust",
+                            new Color(0.85f, 0.90f, 1f, 0.75f), new Vector3(0.35f, -0.85f, 0f),
+                            14f, 0.05f, 0.12f, 6f, 80, 0.40f,
+                            new Vector3(0f, 4.0f, 0f), new Vector3(18f, 8f, SegmentLength));
+                        break;
+                    }
+                    if (zone == EnvironmentZone.JungleRuins)
+                    {
+                        AddParticles(parent, "JunglePollen",
+                            new Color(1f, 0.88f, 0.45f, 0.88f), new Vector3(0.18f, -0.20f, 0f),
+                            13f, 0.045f, 0.115f, 6f, 80, 0.40f,
+                            new Vector3(0f, 3.4f, 0f), new Vector3(17f, 6.8f, SegmentLength));
+                        AddParticles(parent, "JungleFireflies",
+                            new Color(0.55f, 1f, 0.60f, 0.92f), new Vector3(0.05f, 0.22f, 0f),
+                            8f, 0.04f, 0.09f, 5.5f, 55, 0.65f,
+                            new Vector3(0f, 2.0f, 0f), new Vector3(14f, 4f, SegmentLength));
+                        break;
+                    }
+                    if (zone == EnvironmentZone.CandyDesert)
+                    {
+                        AddParticles(parent, "DesertDust",
+                            new Color(1f, 0.82f, 0.50f, 0.62f), new Vector3(1.25f, 0.10f, 0f),
+                            18f, 0.055f, 0.15f, 5f, 90, 0.20f,
+                            new Vector3(0f, 3.2f, 0f), new Vector3(17f, 6.4f, SegmentLength));
+                        AddParticles(parent, "CandySparkles",
+                            new Color(1f, 0.55f, 0.75f, 0.90f), new Vector3(0.10f, 0.30f, 0f),
+                            8f, 0.035f, 0.085f, 5.5f, 50, 0.60f,
+                            new Vector3(0f, 2.1f, 0f), new Vector3(13f, 4.2f, SegmentLength));
+                        break;
+                    }
+                    bool tunnel = zone == EnvironmentZone.IceTunnel;
+                    // 1) Voile fin lointain (profondeur)
+                    AddParticles(parent, "SnowfallFine",
+                        new Color(0.92f, 0.96f, 1f, 0.82f), new Vector3(0.30f, -0.80f, 0f),
+                        tunnel ? 7f : 20f, 0.035f, 0.075f, 7f, 130, 0.35f,
+                        new Vector3(0f, 4.2f, 0f), new Vector3(20f, 8.4f, SegmentLength));
+                    // 2) Flocons moyens près de la piste (lisibles, vitesse)
                     AddParticles(parent, "Snowfall",
-                        new Color(1f, 1f, 1f, 0.96f), new Vector3(0.45f, -1.05f, 0f),
-                        36f, 0.065f, 0.19f, 6.5f, 175, 0.45f,
-                        new Vector3(0f, 4.0f, 0f), new Vector3(18f, 8.0f, SegmentLength));
+                        new Color(1f, 1f, 1f, 0.97f), new Vector3(0.45f, -1.10f, 0f),
+                        tunnel ? 10f : 24f, 0.09f, 0.20f, 6f, 140, 0.50f,
+                        new Vector3(0f, 3.8f, 0f), new Vector3(16f, 7.6f, SegmentLength));
+                    // 3) Gros flocons de premier plan (parallaxe, rares)
+                    AddParticles(parent, "SnowfallBig",
+                        new Color(1f, 1f, 1f, 0.92f), new Vector3(0.55f, -1.35f, 0f),
+                        tunnel ? 3f : 6f, 0.22f, 0.38f, 5f, 36, 0.55f,
+                        new Vector3(0f, 3.2f, 0f), new Vector3(11f, 6.4f, SegmentLength));
+                    // 4) Lucioles / étincelles dorées (cyan dans le tunnel)
                     AddParticles(parent, "GoldenSparkles",
-                        new Color(1f, 0.78f, 0.35f, 0.92f), new Vector3(0.12f, 0.28f, 0f),
-                        9f, 0.035f, 0.085f, 5.5f, 60, 0.60f,
+                        tunnel ? new Color(0.45f, 0.90f, 1f, 0.94f)
+                               : new Color(1f, 0.78f, 0.35f, 0.92f),
+                        new Vector3(0.12f, 0.28f, 0f),
+                        tunnel ? 14f : 9f, 0.035f, 0.09f, 5.5f, 65, 0.65f,
                         new Vector3(0f, 2.1f, 0f), new Vector3(13f, 4.2f, SegmentLength));
                     break;
             }
