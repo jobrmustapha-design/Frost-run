@@ -230,6 +230,223 @@ namespace PereNoelDash
         }
     }
 
+    /// <summary>Neige qui tombe en continu sur un écran menu (décor vivant).</summary>
+    public class UiSnowfall : MonoBehaviour
+    {
+        public int FlakeCount = 42;
+        private readonly List<RectTransform> _flakes = new List<RectTransform>();
+        private readonly List<float> _speeds = new List<float>();
+        private readonly List<float> _phases = new List<float>();
+        private RectTransform _rect;
+        private bool _built;
+
+        private void Awake() { _rect = GetComponent<RectTransform>(); }
+
+        private void OnEnable()
+        {
+            if (_built) return;
+            _built = true;
+            for (int i = 0; i < FlakeCount; i++)
+            {
+                float size = UnityEngine.Random.Range(7f, 20f);
+                var go = new GameObject("Snowflake", typeof(RectTransform));
+                go.transform.SetParent(transform, false);
+                var rt = go.GetComponent<RectTransform>();
+                rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(size, size);
+                rt.anchoredPosition = new Vector2(
+                    UnityEngine.Random.Range(0f, 1080f),
+                    UnityEngine.Random.Range(-1920f, 0f));
+                var image = go.AddComponent<Image>();
+                image.sprite = UiFactory.CircleSprite();
+                image.color = new Color(1f, 1f, 1f, UnityEngine.Random.Range(0.35f, 0.9f));
+                image.raycastTarget = false;
+                _flakes.Add(rt);
+                _speeds.Add(UnityEngine.Random.Range(55f, 150f));
+                _phases.Add(UnityEngine.Random.Range(0f, 6.28f));
+            }
+        }
+
+        private void Update()
+        {
+            float width = _rect != null && _rect.rect.width > 10f ? _rect.rect.width : 1080f;
+            float height = _rect != null && _rect.rect.height > 10f ? _rect.rect.height : 1920f;
+            float dt = Time.unscaledDeltaTime;
+            for (int i = 0; i < _flakes.Count; i++)
+            {
+                if (_flakes[i] == null) continue;
+                Vector2 pos = _flakes[i].anchoredPosition;
+                pos.y -= _speeds[i] * dt;
+                pos.x += Mathf.Sin(Time.unscaledTime * 1.4f + _phases[i]) * 26f * dt;
+                if (pos.y < -height - 30f)
+                {
+                    pos.y = 30f;
+                    pos.x = UnityEngine.Random.Range(0f, width);
+                }
+                if (pos.x < -30f) pos.x = width + 20f;
+                if (pos.x > width + 30f) pos.x = -20f;
+                _flakes[i].anchoredPosition = pos;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Rotation tactile du héros 3D en présentation (sélection personnages) :
+    /// glisser horizontalement fait tourner le modèle, avec inertie, puis
+    /// rotation lente automatique après 3 s sans toucher.
+    /// </summary>
+    public class UiDragRotate : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
+    {
+        /// <summary>Modèle 3D à tourner (fourni par UIManager).</summary>
+        public Func<Transform> Target;
+        public float DegreesPerPixel = 0.45f;
+        public float AutoRotateDegreesPerSecond = 14f;
+        private float _velocity;
+        private bool _dragging;
+        private float _lastTouchTime = -10f;
+
+        public void OnBeginDrag(PointerEventData eventData)
+        {
+            _dragging = true;
+            _velocity = 0f;
+            _lastTouchTime = Time.unscaledTime;
+        }
+
+        public void OnDrag(PointerEventData eventData)
+        {
+            _lastTouchTime = Time.unscaledTime;
+            float delta = -eventData.delta.x * DegreesPerPixel;
+            Rotate(delta);
+            _velocity = delta / Mathf.Max(Time.unscaledDeltaTime, 0.001f);
+        }
+
+        public void OnEndDrag(PointerEventData eventData)
+        {
+            _dragging = false;
+            _lastTouchTime = Time.unscaledTime;
+        }
+
+        private void Update()
+        {
+            if (_dragging) return;
+            if (Mathf.Abs(_velocity) > 4f)
+            {
+                Rotate(_velocity * Time.unscaledDeltaTime);
+                _velocity *= Mathf.Exp(-3.2f * Time.unscaledDeltaTime);
+            }
+            else if (Time.unscaledTime - _lastTouchTime > 3f)
+            {
+                Rotate(AutoRotateDegreesPerSecond * Time.unscaledDeltaTime);
+            }
+        }
+
+        private void Rotate(float degreesY)
+        {
+            Transform target = Target != null ? Target() : null;
+            if (target == null) return;
+            target.localRotation = Quaternion.Euler(0f, target.localEulerAngles.y + degreesY, 0f);
+        }
+
+        /// <summary>Remet le modèle face caméra (sortie de l'écran sélection).</summary>
+        public void ResetRotation()
+        {
+            _velocity = 0f;
+            Transform target = Target != null ? Target() : null;
+            if (target != null) target.localRotation = Quaternion.identity;
+        }
+    }
+
+    /// <summary>Compteur qui défile jusqu'à sa valeur (score game over, soldes).</summary>
+    public class UiCountUp : MonoBehaviour
+    {
+        public Text Label;
+        public Func<int, string> Formatter;
+        private Coroutine _anim;
+
+        public void SetValue(int value, bool animate = true)
+        {
+            if (Label == null) return;
+            if (_anim != null) StopCoroutine(_anim);
+            if (!animate || !isActiveAndEnabled || value <= 0)
+            {
+                Label.text = Format(value);
+                return;
+            }
+            _anim = StartCoroutine(CountRoutine(value));
+        }
+
+        private string Format(int value)
+        {
+            return Formatter != null ? Formatter(value) : value.ToString();
+        }
+
+        private IEnumerator CountRoutine(int target)
+        {
+            float duration = 0.85f;
+            float t = 0f;
+            while (t < duration)
+            {
+                t += Time.unscaledDeltaTime;
+                float k = UiFactory.EaseOutCubic(Mathf.Clamp01(t / duration));
+                if (Label != null) Label.text = Format(Mathf.RoundToInt(target * k));
+                yield return null;
+            }
+            if (Label != null) Label.text = Format(target);
+            _anim = null;
+        }
+    }
+
+    /// <summary>Halo dont l'opacité respire (bouton JOUER, alerte poursuite).</summary>
+    public class UiGlowPulse : MonoBehaviour
+    {
+        public Image Target;
+        public float MinAlpha = 0.22f;
+        public float MaxAlpha = 0.55f;
+        public float Speed = 2.6f;
+
+        private void Update()
+        {
+            if (Target == null) return;
+            Color c = Target.color;
+            c.a = Mathf.Lerp(MinAlpha, MaxAlpha, 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * Speed));
+            Target.color = c;
+        }
+    }
+
+    /// <summary>Secousse horizontale brève (achat impossible, héros verrouillé).</summary>
+    public class UiShake : MonoBehaviour
+    {
+        private RectTransform _rect;
+        private Coroutine _anim;
+
+        private void Awake() { _rect = GetComponent<RectTransform>(); }
+
+        public void Shake()
+        {
+            if (_rect == null || !isActiveAndEnabled) return;
+            if (_anim != null) StopCoroutine(_anim);
+            _anim = StartCoroutine(ShakeRoutine());
+        }
+
+        private IEnumerator ShakeRoutine()
+        {
+            Vector2 basePos = _rect.anchoredPosition;
+            float t = 0f;
+            float duration = 0.38f;
+            while (t < duration)
+            {
+                t += Time.unscaledDeltaTime;
+                float k = t / duration;
+                float offset = Mathf.Sin(k * 28f) * 16f * (1f - k);
+                _rect.anchoredPosition = basePos + new Vector2(offset, 0f);
+                yield return null;
+            }
+            _rect.anchoredPosition = basePos;
+            _anim = null;
+        }
+    }
+
     // =========================================================================
     // Fabrique
     // =========================================================================
@@ -831,9 +1048,19 @@ namespace PereNoelDash
             float anchorX, float anchorY, float posX, float posY, float size,
             Color? primaryOverride = null, Color? secondaryOverride = null, Color? accentOverride = null)
         {
-            Color primary = primaryOverride ?? hero.PrimaryColor;
-            Color secondary = secondaryOverride ?? hero.SecondaryColor;
-            Color accent = accentOverride ?? hero.AccentColor;
+            return HeroAvatarColors(parent, name,
+                primaryOverride ?? hero.PrimaryColor,
+                secondaryOverride ?? hero.SecondaryColor,
+                accentOverride ?? hero.AccentColor,
+                anchorX, anchorY, posX, posY, size, santaBeard: false);
+        }
+
+        /// <summary>Avatar héros aux couleurs libres (Santa, skins, vignettes sélection).</summary>
+        public static RectTransform HeroAvatarColors(Transform parent, string name,
+            Color primary, Color secondary, Color accent,
+            float anchorX, float anchorY, float posX, float posY, float size,
+            bool santaBeard = false)
+        {
 
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, size, size);
 
@@ -883,6 +1110,15 @@ namespace PereNoelDash
             pom.color = DesignSystem.SoftWhite;
             pom.raycastTarget = false;
 
+            if (santaBeard)
+            {
+                // Barbe blanche de Santa par-dessus le bas du visage.
+                RectTransform beardRt = Rect(rt, "Beard", 0.5f, 0.5f, 0f, -size * 0.02f,
+                    size * 0.50f, size * 0.42f);
+                PanelOn(beardRt, DesignSystem.SoftWhite, (int)(size * 0.20f));
+                MakeDot(rt, 0f, size * 0.10f, size * 0.10f, DesignSystem.Hex(0xE88B7D)); // nez
+            }
+
             return rt;
         }
 
@@ -906,6 +1142,169 @@ namespace PereNoelDash
             PanelOn(lidRt, boxColor, (int)(size * 0.08f));
             RectTransform ribbonRt = Rect(rt, "Ribbon", 0.5f, 0.5f, 0f, 0f, size * 0.18f, size * 0.96f);
             PanelOn(ribbonRt, ribbonColor, (int)(size * 0.06f));
+            return rt;
+        }
+
+        // ------------------------------------------------------------------
+        // Identité FROST RUN : logo glace/or, verre gelé, ruban rouge
+        // ------------------------------------------------------------------
+        private static Sprite _logoSprite;
+        private static bool _logoSearched;
+
+        /// <summary>
+        /// Logo officiel (lettres de glace, contour or, ruban ENDLESS
+        /// ADVENTURE) depuis Resources/Identity/logo_frost_run.png.
+        /// Retourne null si l'asset est absent : l'appelant affiche alors
+        /// le titre texte de repli. Ratio source 2232x1876.
+        /// </summary>
+        public static RectTransform LogoImage(Transform parent, string name,
+            float anchorX, float anchorY, float posX, float posY, float width)
+        {
+            if (!_logoSearched)
+            {
+                _logoSearched = true;
+                Sprite sprite = Resources.Load<Sprite>("Identity/logo_frost_run");
+                if (sprite == null)
+                {
+                    Texture2D texture = Resources.Load<Texture2D>("Identity/logo_frost_run");
+                    if (texture != null)
+                        sprite = Sprite.Create(texture,
+                            new Rect(0f, 0f, texture.width, texture.height),
+                            new Vector2(0.5f, 0.5f), 100f);
+                }
+                _logoSprite = sprite;
+            }
+            if (_logoSprite == null) return null;
+            float height = width * 1876f / 2232f;
+            RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
+            var image = rt.gameObject.AddComponent<Image>();
+            image.sprite = _logoSprite;
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+            AddShadow(image, 0f, -8f, 0.45f);
+            return rt;
+        }
+
+        /// <summary>Panneau « verre gelé » : fond bleu nuit translucide, bordure cyan, reflet haut.</summary>
+        public static RectTransform FrozenGlassPanel(Transform parent, string name,
+            float anchorX, float anchorY, float posX, float posY, float width, float height,
+            int radius = 48)
+        {
+            RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
+            OutlinePanel(rt, "GlassBg",
+                DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.88f),
+                DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.55f), radius, 4f);
+            RectTransform glossRt = Stretch(rt, "GlassGloss");
+            glossRt.anchorMin = new Vector2(0f, 0.72f);
+            glossRt.anchorMax = Vector2.one;
+            glossRt.offsetMin = new Vector2(14f, 0f);
+            glossRt.offsetMax = new Vector2(-14f, -10f);
+            PanelOn(glossRt, new Color(1f, 1f, 1f, 0.07f), Mathf.Max(12, radius - 12));
+            return rt;
+        }
+
+        /// <summary>Ruban rouge festif bordé or (sous-titre du logo, victoires).</summary>
+        public static RectTransform RibbonBanner(Transform parent, string name, string text,
+            float anchorX, float anchorY, float posX, float posY, float width, float height,
+            int fontSize = 44)
+        {
+            RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
+            // Pans latéraux du ruban.
+            RectTransform leftTail = Rect(rt, "TailLeft", 0f, 0.5f, -26f, -12f, 110f, height * 0.72f);
+            leftTail.localRotation = Quaternion.Euler(0f, 0f, 14f);
+            PanelOn(leftTail, DesignSystem.Hex(0xB91C2E), 18);
+            RectTransform rightTail = Rect(rt, "TailRight", 1f, 0.5f, 26f, -12f, 110f, height * 0.72f);
+            rightTail.localRotation = Quaternion.Euler(0f, 0f, -14f);
+            PanelOn(rightTail, DesignSystem.Hex(0xB91C2E), 18);
+            OutlinePanel(rt, "RibbonBg", DesignSystem.CoralRed, DesignSystem.PremiumGold,
+                (int)(height * 0.32f), 5f);
+            Text label = Label(rt, "RibbonText", text, fontSize, DesignSystem.SoftWhite);
+            AddShadow(label, 0f, -3f, 0.45f);
+            return rt;
+        }
+
+        /// <summary>Pièce dorée étoilée dessinée en code (monnaie pièces).</summary>
+        public static RectTransform CoinIcon(Transform parent, string name,
+            float anchorX, float anchorY, float posX, float posY, float size)
+        {
+            RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, size, size);
+            var coin = rt.gameObject.AddComponent<Image>();
+            coin.sprite = CircleSprite();
+            coin.color = DesignSystem.PremiumGold;
+            coin.raycastTarget = false;
+            RectTransform ringRt = Stretch(rt, "CoinRing", size * 0.10f);
+            var ring = ringRt.gameObject.AddComponent<Image>();
+            ring.sprite = RingSprite();
+            ring.color = DesignSystem.Hex(0xB97A0A);
+            ring.raycastTarget = false;
+            Text star = Label(rt, "CoinStar", "★", Mathf.RoundToInt(size * 0.52f), DesignSystem.Hex(0xB97A0A));
+            star.raycastTarget = false;
+            return rt;
+        }
+
+        /// <summary>Pastille de solde pièces. Retourne le Text de la valeur.</summary>
+        public static Text CoinBalancePill(Transform parent, string name,
+            float anchorX, float anchorY, float posX, float posY, float width = 250f, float height = 84f)
+        {
+            RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
+            Image bg = PanelOn(rt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.72f), (int)(height * 0.5f));
+            bg.raycastTarget = false;
+            RectTransform ringRt = Stretch(rt, "Ring", 3f);
+            PanelOn(ringRt, new Color(1f, 1f, 1f, 0.10f), (int)(height * 0.5f));
+            CoinIcon(rt, "CoinIcon", 0f, 0.5f, 52f, 0f, 58f);
+            Text value = LabelAt(rt, "Value", "0", 46, DesignSystem.SoftWhite, 0.5f, 0.5f, 34f, 0f, width - 110f, height,
+                TextAnchor.MiddleLeft);
+            AddShadow(value, 0f, -3f, 0.4f);
+            return value;
+        }
+
+        /// <summary>
+        /// Ligne de jauge de statistique (Vitesse/Saut/Pouvoir) : libellé,
+        /// barre, pourcentage (gauge.Label). Retourne la jauge.
+        /// </summary>
+        public static UiGauge StatGaugeRow(Transform parent, string name, string label,
+            float anchorX, float anchorY, float posX, float posY, float width, Color fillColor)
+        {
+            RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, 58f);
+            Text caption = LabelAt(rt, "Caption", label, 36, DesignSystem.SoftWhite,
+                0f, 0.5f, 0f, 0f, 230f, 58f, TextAnchor.MiddleLeft);
+            AddShadow(caption, 0f, -3f, 0.4f);
+            UiGauge gauge = ProgressBar(rt, "Gauge", fillColor,
+                0f, 0.5f, 240f + (width - 370f) * 0.5f, 0f, width - 370f, 30f);
+            Text percent = LabelAt(rt, "Percent", "0 %", 36, fillColor,
+                1f, 0.5f, 0f, 0f, 120f, 58f, TextAnchor.MiddleRight);
+            AddShadow(percent, 0f, -3f, 0.4f);
+            gauge.Label = percent;
+            return gauge;
+        }
+
+        /// <summary>
+        /// Panneau diagonal coloré (référence « Choose your Hero ») : bande
+        /// inclinée derrière le héros, teintée à sa couleur.
+        /// </summary>
+        public static Image DiagonalPanel(Transform parent, string name, Color color,
+            float anchorX, float anchorY, float posX, float posY, float width, float height,
+            float angleDegrees = -12f)
+        {
+            RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
+            rt.localRotation = Quaternion.Euler(0f, 0f, angleDegrees);
+            Image image = PanelOn(rt, color, 36);
+            image.raycastTarget = false;
+            RectTransform edgeRt = Stretch(rt, "Edge");
+            edgeRt.anchorMin = new Vector2(0.94f, 0f);
+            edgeRt.anchorMax = Vector2.one;
+            edgeRt.offsetMin = Vector2.zero;
+            edgeRt.offsetMax = Vector2.zero;
+            PanelOn(edgeRt, new Color(1f, 1f, 1f, 0.35f), 8);
+            return image;
+        }
+
+        /// <summary>Neige animée plein écran (à poser en premier enfant d'un écran menu).</summary>
+        public static RectTransform Snowfall(Transform parent, string name, int flakeCount = 42)
+        {
+            RectTransform rt = Stretch(parent, name);
+            var snowfall = rt.gameObject.AddComponent<UiSnowfall>();
+            snowfall.FlakeCount = flakeCount;
             return rt;
         }
 
@@ -938,6 +1337,26 @@ namespace PereNoelDash
                 yield return null;
             }
             rt.localScale = Vector3.one;
+        }
+
+        /// <summary>Entrée d'écran : glissement horizontal + fondu (transition premium).</summary>
+        public static IEnumerator SlideIn(RectTransform rt, CanvasGroup group,
+            float fromOffsetX = 90f, float duration = 0.32f)
+        {
+            if (rt == null) yield break;
+            Vector2 basePos = rt.anchoredPosition;
+            float t = 0f;
+            if (group != null) group.alpha = 0f;
+            while (t < duration)
+            {
+                t += Time.unscaledDeltaTime;
+                float k = EaseOutCubic(Mathf.Clamp01(t / duration));
+                rt.anchoredPosition = basePos + new Vector2(fromOffsetX * (1f - k), 0f);
+                if (group != null) group.alpha = k;
+                yield return null;
+            }
+            rt.anchoredPosition = basePos;
+            if (group != null) group.alpha = 1f;
         }
     }
 }
