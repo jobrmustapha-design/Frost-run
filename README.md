@@ -9,6 +9,23 @@ avec **Unity 6.3 LTS (6000.3.30f1)**, **URP**, C#, pour **Android et iOS**.
 > l'architecture (données, factories, écrans « Bientôt ») mais ne sont pas
 > encore développés en profondeur.
 
+## Documentation
+
+- [Cahier des charges V4.0](docs/CAHIER_DES_CHARGES_V4.md) — document de
+  référence produit, technique, artistique et qualité (21 sections),
+  transmis par Mustapha le 13 décembre 2026.
+- [Cahier des charges V3](docs/CAHIER_DES_CHARGES_V3.md) — version
+  précédente, conservée pour historique.
+- [Rapport V4 — livraison 3.0.0](docs/RAPPORT_V4_3.0.0.md) — tableau des
+  fonctionnalités, statuts et preuves.
+- [Checklist de production](docs/PRODUCTION_CHECKLIST.md) — préparation
+  Google Play / App Store.
+- [Licences](docs/LICENSES.md) — assets et licences commerciales.
+- [Captures de test réel Redmi 3.0.0](docs/captures-redmi-3.0.0/README.md) —
+  9 captures prises par Mustapha sur son téléphone.
+- [Vidéo de gameplay 3.0.0](docs/media/frost-run-gameplay-3.0.0.mp4) —
+  vidéo réelle de gameplay.
+
 ## État de validation (honnête)
 
 | Niveau | État |
