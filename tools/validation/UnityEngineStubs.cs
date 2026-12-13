@@ -111,6 +111,13 @@ namespace UnityEngine
         public event Action<AsyncOperation> completed { add { } remove { } }
     }
 
+    [AttributeUsage(AttributeTargets.Class)]
+    public sealed class DefaultExecutionOrderAttribute : Attribute
+    {
+        public int order;
+        public DefaultExecutionOrderAttribute(int order) { this.order = order; }
+    }
+
     public class MonoBehaviour : Behaviour
     {
         public bool useGUILayout = true;

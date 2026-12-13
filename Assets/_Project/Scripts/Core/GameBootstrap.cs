@@ -69,6 +69,7 @@ namespace PereNoelDash
         private VolumeProfile _runtimeProfile;
         private ChromaticAberration _chroma;
         private int _atmosphereTrack = -1;
+        private PowerUpManager _wiredPowerUps; // événements HUD déjà branchés
 
         // État caméra (structs uniquement : zéro allocation par frame).
         private float _cameraX;
@@ -133,6 +134,7 @@ namespace PereNoelDash
             var effects = EffectsManager.Instance; // auto-créé (neige, bursts, shake)
             if (effects != null) effects.SetAmbientSnow(true, 1f);
             ChaserController.Ensure();
+            WirePowerUpEvents();
             ApplyTrackAtmosphere(_game.CurrentTrack);
         }
 
@@ -145,6 +147,7 @@ namespace PereNoelDash
                 _game.OnNearMiss -= HandleNearMiss;
                 if (_game.Player != null) _game.Player.OnLand -= HandleLand;
             }
+            UnwirePowerUpEvents();
             if (_runtimeProfile != null) Destroy(_runtimeProfile);
             if (_reflectionCube != null) Destroy(_reflectionCube);
         }
@@ -675,6 +678,73 @@ namespace PereNoelDash
             return new Color(c.r * k, c.g * k, c.b * k, 1f);
         }
 
+
+        // ================================================================
+        // Branchement événements de course -> bannière HUD (1.2.0)
+        // PowerUpManager est créé par TrackManager/PlayerController :
+        // on branche dès qu'il existe (Awake, puis filet en LateUpdate
+        // si l'instance a été recréée). Aucune allocation par frame.
+        // ================================================================
+        private void WirePowerUpEvents()
+        {
+            PowerUpManager powerUps = PowerUpManager.Instance;
+            if (powerUps == null || powerUps == _wiredPowerUps) return;
+            UnwirePowerUpEvents();
+            _wiredPowerUps = powerUps;
+            _wiredPowerUps.OnWorldEventStarted += HandleWorldEventStarted;
+            _wiredPowerUps.OnWorldEventEnded += HandleWorldEventEnded;
+            _wiredPowerUps.OnIncomingTrainWarning += HandleIncomingTrainWarning;
+        }
+
+        private void UnwirePowerUpEvents()
+        {
+            if (_wiredPowerUps == null) return;
+            _wiredPowerUps.OnWorldEventStarted -= HandleWorldEventStarted;
+            _wiredPowerUps.OnWorldEventEnded -= HandleWorldEventEnded;
+            _wiredPowerUps.OnIncomingTrainWarning -= HandleIncomingTrainWarning;
+            _wiredPowerUps = null;
+        }
+
+        private static void HandleWorldEventStarted(WorldEventType type, float duration)
+        {
+            switch (type)
+            {
+                case WorldEventType.Snowstorm:
+                    UiIntegration.NotifyHudEvent(UiHudEventKind.Storm, duration);
+                    break;
+                case WorldEventType.GiftRain:
+                    UiIntegration.NotifyHudEvent(UiHudEventKind.GiftRain, duration);
+                    break;
+                case WorldEventType.GoldenTrain:
+                    UiIntegration.NotifyHudEvent(UiHudEventKind.GoldenTrain, duration);
+                    break;
+            }
+        }
+
+        private static void HandleWorldEventEnded(WorldEventType type)
+        {
+            UiIntegration.ClearHudEvent();
+        }
+
+        private static void HandleIncomingTrainWarning(bool golden, int lane)
+        {
+            // Train doré : bannière dédiée. Train normal : alerte courte
+            // personnalisée (la phrase HUD de PowerUpManager reste affichée).
+            if (golden)
+                UiIntegration.NotifyHudEvent(UiHudEventKind.GoldenTrain, 3.5f);
+            else
+                UiIntegration.NotifyHudEvent(new UiHudEventState
+                {
+                    Kind = UiHudEventKind.Custom,
+                    Title = Localization.IsFrench ? "⚠ TRAIN EN FACE !" : "⚠ TRAIN COMING!",
+                    Subtitle = Localization.IsFrench
+                        ? "Change de voie, vite !" : "Switch lanes, quick!",
+                    Glyph = "⚠",
+                    Color = DesignSystem.CoralRed,
+                    DurationSeconds = 2.2f,
+                });
+        }
+
         private void OnStateChanged(GameState previous, GameState next)
         {
             ApplyTrackAtmosphere(_game.CurrentTrack);
@@ -762,16 +832,20 @@ namespace PereNoelDash
                 shakeY = Mathf.Sin(t * 83f + 1.7f) * amp;
             }
 
-            // Secousses demandées par les effets + menace du poursuivant :
-            // la caméra recule/monte légèrement pour montrer Givre.
-            Vector3 fxShake = EffectsManager.Instance != null
-                ? EffectsManager.Instance.ShakeOffset : Vector3.zero;
-            float threat = (!menu && ChaserController.Instance != null)
-                ? ChaserController.Instance.Threat01 : 0f;
+            // Passe premium 1.2.0 : le poursuivant et les effets pilotent
+            // recul/hauteur/FOV/roll/aberration (remplace les anciennes
+            // constantes threat*0.9 / threat*0.35, sans double comptage).
+            // SetDangerPulse(menace) est appelé par ChaserController.
+            WirePowerUpEvents(); // filet si PowerUpManager recréé
+            ChaserController chaser = menu ? null : ChaserController.Instance;
+            EffectsManager fx = EffectsManager.Instance;
+            Vector3 fxShake = fx != null ? fx.ShakeOffset : Vector3.zero;
+            float dollyBack = chaser != null ? chaser.RecommendedDollyBack : 0f;
+            float heightOffset = chaser != null ? chaser.RecommendedHeightOffset : 0f;
             _camera.transform.position = new Vector3(
                 _cameraX + shakeX + fxShake.x,
-                _cameraY + _dip + shakeY + fxShake.y + threat * 0.35f,
-                _cameraZ - threat * 0.9f);
+                _cameraY + _dip + shakeY + fxShake.y + heightOffset,
+                _cameraZ - dollyBack);
 
             // --- Point visé lissé (anticipe légèrement le saut) ---
             Vector3 lookTarget = menu
@@ -785,7 +859,9 @@ namespace PereNoelDash
 
             // --- Roll : la caméra penche dans le changement de voie ---
             float targetRoll = menu ? 0f
-                : Mathf.Clamp(-_laneVelocity * 0.65f, -MaxRollDegrees, MaxRollDegrees);
+                : Mathf.Clamp(-_laneVelocity * 0.65f, -MaxRollDegrees, MaxRollDegrees)
+                  + (chaser != null ? chaser.RecommendedRollDegrees : 0f)
+                  + (fx != null ? fx.ShakeRollDegrees : 0f);
             _roll = Damp(_roll, targetRoll, 8f, dt);
             if (Mathf.Abs(_roll) > 0.001f)
                 _camera.transform.rotation *= Quaternion.Euler(0f, 0f, _roll);
@@ -800,13 +876,16 @@ namespace PereNoelDash
             float targetFov = menu
                 ? MenuFov
                 : BaseFov + (MaxFov - BaseFov) * (_speed01 * _speed01 * (3f - 2f * _speed01))
-                  + _fovPulse;
+                  + _fovPulse
+                  + (chaser != null ? chaser.RecommendedFovOffset : 0f)
+                  + (fx != null ? fx.FovOffset : 0f);
             _fov = Damp(_fov, targetFov, 2.4f, dt);
             _camera.fieldOfView = _fov;
 
             // --- Aberration chromatique liée à la vitesse ---
             if (_chroma != null)
-                _chroma.intensity.value = 0.05f + 0.13f * _speed01;
+                _chroma.intensity.value = 0.05f + 0.13f * _speed01
+                    + (fx != null ? fx.DangerPulse01 * 0.12f : 0f);
 
             // --- Le ciel et le fill suivent la caméra (parallaxe nulle) ---
             if (_sky != null)
