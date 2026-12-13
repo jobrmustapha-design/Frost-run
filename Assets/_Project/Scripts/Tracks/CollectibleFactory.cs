@@ -3,55 +3,113 @@ using UnityEngine;
 namespace PereNoelDash
 {
     /// <summary>
-    /// Collectibles brillants et lisibles : cadeau, étoile dorée, cadeau doré,
-    /// power-up (sphère émissive + lettre). Halo léger, rotation/flottement via CollectibleView.
-    /// Racine à placer par le gameplay (hauteur conseillée ≈ 0,9).
+    /// Collectibles FROST RUN, tailles raisonnables (correction 1.0.1 : les
+    /// cadeaux géants et anneaux roses qui masquaient Niko ont disparu).
+    ///  - Star = pièce étoile dorée (référence Mustapha), Ø ≈ 0,62
+    ///  - Gift = petit cadeau rouge, ≈ 0,38 ; GoldenGift ≈ 0,46 + halo discret
+    ///  - PowerUp = modèle 3D distinct par type (aimant, bouclier, botte,
+    ///    fusée, x2, cadeau mystère, cloche d'invincibilité) + halo léger
+    /// Racine à placer par le gameplay (hauteur conseillée ≈ 0,85 au sol).
     /// </summary>
     public static class CollectibleFactory
     {
+        /// <summary>API historique (compatibilité).</summary>
         public static GameObject Create(CollectibleType type, PowerUpType powerUp)
         {
-            GameObject root = new GameObject("Collectible_" + type +
-                (type == CollectibleType.PowerUp ? "_" + powerUp : ""));
-            Transform visual = PrimitiveBuilder.Group(root.transform, "Visual", Vector3.zero);
+            if (type == CollectibleType.PowerUp)
+                return CreateFrostPowerUp(PowerUpManager.FromLegacy(powerUp));
+            return CreateCollectible(type);
+        }
 
-            Color haloColor;
+        public static GameObject CreateCollectible(CollectibleType type)
+        {
+            GameObject root = new GameObject("Collectible_" + type);
+            Transform visual = PrimitiveBuilder.Group(root.transform, "Visual", Vector3.zero);
+            Transform halo = null;
+
             switch (type)
             {
                 case CollectibleType.Star:
-                    BuildStar(visual);
-                    haloColor = DesignSystem.PremiumGold;
+                    BuildStarCoin(visual);
                     break;
                 case CollectibleType.GoldenGift:
-                    BuildGift(visual, DesignSystem.PremiumGold, DesignSystem.CoralRed, 0.54f, true);
-                    haloColor = DesignSystem.PremiumGold;
+                    BuildGift(visual, DesignSystem.PremiumGold, DesignSystem.CoralRed, 0.46f, true);
+                    halo = BuildHalo(root.transform, DesignSystem.PremiumGold, 0.36f);
                     break;
-                case CollectibleType.PowerUp:
-                    haloColor = BuildPowerUp(visual, powerUp);
-                    break;
-                default:
-                    BuildGift(visual, PrimitiveBuilder.Hex(0xD62839), DesignSystem.PremiumGold, 0.46f, false);
-                    haloColor = PrimitiveBuilder.Hex(0xFF8FA3);
+                default: // Gift
+                    BuildGift(visual, PrimitiveBuilder.Hex(0xD62839), DesignSystem.PremiumGold, 0.38f, false);
                     break;
             }
 
-            // Halo : anneau + voile transparent, enfant de la racine (reste face caméra).
-            Transform halo = PrimitiveBuilder.Group(root.transform, "Halo", Vector3.zero);
-            PrimitiveBuilder.Torus(halo, "HaloRing", Vector3.zero, 0.44f, 0.032f,
-                MaterialLibrary.GetTransparent(new Color(haloColor.r, haloColor.g, haloColor.b, 0.85f), 1.2f));
-            PrimitiveBuilder.Disc(halo, "HaloVeil", new Vector3(0f, 0f, 0.05f), 0.42f, 0.015f,
-                MaterialLibrary.GetTransparent(new Color(haloColor.r, haloColor.g, haloColor.b, 0.16f), 0.8f),
-                new Vector3(90f, 0f, 0f));
-
             CollectibleView view = root.AddComponent<CollectibleView>();
             view.Type = type;
-            view.PowerUp = type == CollectibleType.PowerUp ? powerUp : PowerUpType.None;
+            view.PowerUp = PowerUpType.None;
+            view.FrostPowerUp = FrostPowerUpType.None;
             view.Visual = visual;
             view.Halo = halo;
             return root;
         }
 
-        private static void BuildGift(Transform visual, Color boxColor, Color ribbonColor, float size, bool golden)
+        /// <summary>Power-up FROST RUN avec modèle distinct par type.</summary>
+        public static GameObject CreateFrostPowerUp(FrostPowerUpType type)
+        {
+            GameObject root = new GameObject("PowerUp_" + type);
+            Transform visual = PrimitiveBuilder.Group(root.transform, "Visual", Vector3.zero);
+            Color color = PowerUpManager.IconColor(type);
+
+            switch (type)
+            {
+                case FrostPowerUpType.Magnet: BuildMagnet(visual); break;
+                case FrostPowerUpType.IceShield: BuildIceShield(visual); break;
+                case FrostPowerUpType.SuperJump: BuildSuperBoot(visual); break;
+                case FrostPowerUpType.ChristmasRocket: BuildRocket(visual); break;
+                case FrostPowerUpType.ScoreX2: BuildScoreX2(visual); break;
+                case FrostPowerUpType.MysteryGift: BuildMysteryGift(visual); break;
+                case FrostPowerUpType.Invincibility: BuildInvincibilityBell(visual); break;
+                default: BuildStarCoin(visual); break;
+            }
+
+            Transform halo = BuildHalo(root.transform, color, 0.44f);
+            CollectibleView view = root.AddComponent<CollectibleView>();
+            view.Type = CollectibleType.PowerUp;
+            view.PowerUp = PowerUpManager.ToLegacy(type);
+            view.FrostPowerUp = type;
+            view.Visual = visual;
+            view.Halo = halo;
+            return root;
+        }
+
+        /// <summary>Halo discret : anneau fin + voile très léger (jamais énorme).</summary>
+        private static Transform BuildHalo(Transform parent, Color color, float radius)
+        {
+            Transform halo = PrimitiveBuilder.Group(parent, "Halo", Vector3.zero);
+            PrimitiveBuilder.Torus(halo, "HaloRing", Vector3.zero, radius, 0.022f,
+                MaterialLibrary.GetTransparent(new Color(color.r, color.g, color.b, 0.75f), 1.1f));
+            PrimitiveBuilder.Disc(halo, "HaloVeil", new Vector3(0f, 0f, 0.04f), radius * 0.92f, 0.012f,
+                MaterialLibrary.GetTransparent(new Color(color.r, color.g, color.b, 0.10f), 0.7f),
+                new Vector3(90f, 0f, 0f));
+            return halo;
+        }
+
+        // ---------- Pièce étoile dorée ----------
+        private static void BuildStarCoin(Transform visual)
+        {
+            PrimitiveBuilder.Disc(visual, "CoinBack", new Vector3(0f, 0f, 0.03f), 0.31f, 0.06f,
+                MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0xE8A020), 0.65f),
+                new Vector3(90f, 0f, 0f));
+            PrimitiveBuilder.Torus(visual, "CoinRim", new Vector3(0f, 0f, 0.01f), 0.31f, 0.035f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.95f));
+            PrimitiveBuilder.Star(visual, "StarMain", new Vector3(0f, 0f, -0.03f), 0.50f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.95f));
+            PrimitiveBuilder.Star(visual, "StarInner", new Vector3(0f, 0f, -0.065f), 0.32f,
+                MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0xFFE3A3), 1.2f));
+            PrimitiveBuilder.Sphere(visual, "StarCore", new Vector3(0f, 0f, -0.08f), 0.10f,
+                MaterialLibrary.Get(DesignSystem.SoftWhite, 1.3f), Vector3.zero, false);
+        }
+
+        // ---------- Petit cadeau ----------
+        private static void BuildGift(Transform visual, Color boxColor, Color ribbonColor,
+            float size, bool golden)
         {
             Material box = golden
                 ? MaterialLibrary.GetMetallic(boxColor, 0.55f)
@@ -60,121 +118,177 @@ namespace PereNoelDash
                 ? PrimitiveBuilder.Mat(ribbonColor)
                 : MaterialLibrary.GetMetallic(ribbonColor, 0.35f);
 
-            PrimitiveBuilder.Box(visual, "GiftBox", new Vector3(0f, -0.04f, 0f),
-                new Vector3(size, size * 0.92f, size), box);
-            PrimitiveBuilder.Box(visual, "GiftLid", new Vector3(0f, size * 0.46f, 0f),
+            PrimitiveBuilder.RoundedBox(visual, "GiftBox", new Vector3(0f, -0.03f, 0f),
+                new Vector3(size, size * 0.90f, size), size * 0.16f, box);
+            PrimitiveBuilder.Box(visual, "GiftLid", new Vector3(0f, size * 0.44f, 0f),
                 new Vector3(size * 1.10f, size * 0.20f, size * 1.10f), box);
             PrimitiveBuilder.Box(visual, "RibbonA", new Vector3(0f, 0f, 0f),
-                new Vector3(size * 1.12f, size * 1.04f, size * 0.30f), ribbon, Vector3.zero, false);
+                new Vector3(size * 1.12f, size * 1.02f, size * 0.28f), ribbon, Vector3.zero, false);
             PrimitiveBuilder.Box(visual, "RibbonB", new Vector3(0f, 0f, 0f),
-                new Vector3(size * 0.30f, size * 1.04f, size * 1.12f), ribbon, Vector3.zero, false);
-            // Nœud papillon sur le couvercle.
+                new Vector3(size * 0.28f, size * 1.02f, size * 1.12f), ribbon, Vector3.zero, false);
             for (int side = -1; side <= 1; side += 2)
-            {
-                PrimitiveBuilder.Torus(visual, "Bow", new Vector3(side * size * 0.18f, size * 0.62f, 0f),
-                    size * 0.16f, size * 0.055f, ribbon, new Vector3(0f, side * 35f, side * 25f));
-            }
-            PrimitiveBuilder.Sphere(visual, "BowKnot", new Vector3(0f, size * 0.60f, 0f),
-                size * 0.20f, ribbon, Vector3.zero, false);
-            // Pans du nœud, liseré du couvercle, étiquette et pois brillants (lisible de loin).
-            for (int side = -1; side <= 1; side += 2)
-                PrimitiveBuilder.Box(visual, "BowTail",
-                    new Vector3(side * size * 0.30f, size * 0.44f, -size * 0.18f),
-                    new Vector3(size * 0.20f, size * 0.42f, size * 0.05f), ribbon,
-                    new Vector3(0f, 0f, side * 24f), false);
-            PrimitiveBuilder.Box(visual, "LidTrim", new Vector3(0f, size * 0.36f, 0f),
-                new Vector3(size * 1.13f, size * 0.07f, size * 1.13f), ribbon, Vector3.zero, false);
-            PrimitiveBuilder.Disc(visual, "GiftTag", new Vector3(size * 0.30f, size * 0.10f, -size * 0.53f),
-                size * 0.17f, size * 0.04f, PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
-                new Vector3(90f, 0f, 0f));
-            PrimitiveBuilder.Star(visual, "TagStar", new Vector3(size * 0.30f, size * 0.10f, -size * 0.57f),
-                size * 0.20f, MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.8f));
-            Material dot = MaterialLibrary.Get(DesignSystem.SoftWhite, 0.55f);
-            for (int i = 0; i < 4; i++)
-                PrimitiveBuilder.Sphere(visual, "GiftDot",
-                    new Vector3((i % 2 == 0 ? -1f : 1f) * size * 0.32f,
-                        (i < 2 ? 0.16f : -0.30f) * size, -size * 0.51f),
-                    new Vector3(size * 0.13f, size * 0.13f, size * 0.05f), dot, Vector3.zero, false);
+                PrimitiveBuilder.Torus(visual, "Bow",
+                    new Vector3(side * size * 0.17f, size * 0.60f, 0f),
+                    size * 0.15f, size * 0.05f, ribbon, new Vector3(0f, side * 35f, side * 25f));
+            PrimitiveBuilder.Sphere(visual, "BowKnot", new Vector3(0f, size * 0.58f, 0f),
+                size * 0.18f, ribbon, Vector3.zero, false);
             if (golden)
             {
-                // Étincelles autour du cadeau doré.
                 Material sparkle = MaterialLibrary.GetMetallic(DesignSystem.SoftWhite, 1.2f);
-                Vector3[] spots =
-                {
-                    new Vector3(0.42f, 0.30f, 0f), new Vector3(-0.44f, 0.12f, 0.10f),
-                    new Vector3(0.30f, -0.38f, -0.08f), new Vector3(-0.32f, -0.34f, 0f)
-                };
-                for (int i = 0; i < spots.Length; i++)
-                    PrimitiveBuilder.Star(visual, "Sparkle", spots[i], 0.16f, sparkle);
+                PrimitiveBuilder.Star(visual, "SparkleA", new Vector3(0.34f, 0.24f, 0f), 0.13f, sparkle);
+                PrimitiveBuilder.Star(visual, "SparkleB", new Vector3(-0.35f, -0.20f, 0.05f), 0.11f, sparkle);
             }
         }
 
-        private static void BuildStar(Transform visual)
+        // ---------- Modèles power-ups ----------
+
+        private static void BuildMagnet(Transform visual)
         {
-            // Pièce dorée derrière l'étoile : silhouette ronde brillante, lisible de loin.
-            PrimitiveBuilder.Disc(visual, "CoinBack", new Vector3(0f, 0f, 0.07f), 0.40f, 0.07f,
-                MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0xE8A020), 0.65f),
-                new Vector3(90f, 0f, 0f));
-            PrimitiveBuilder.Torus(visual, "CoinRim", new Vector3(0f, 0f, 0.03f), 0.40f, 0.045f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.95f));
-            PrimitiveBuilder.Star(visual, "StarMain", Vector3.zero, 0.68f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.95f));
-            PrimitiveBuilder.Star(visual, "StarInner", new Vector3(0f, 0f, -0.075f), 0.44f,
-                MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0xFFE3A3), 1.2f));
-            PrimitiveBuilder.Sphere(visual, "StarCore", new Vector3(0f, 0f, -0.10f), 0.13f,
-                MaterialLibrary.Get(DesignSystem.SoftWhite, 1.4f), Vector3.zero, false);
-            // Gemmes aux pointes + étincelles satellites.
-            Color[] gems = { DesignSystem.CoralRed, DesignSystem.ElectricCyan, DesignSystem.SuccessGreen };
+            Material red = PrimitiveBuilder.MatHex(0xD62839);
+            Material silver = MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0xC0C8D8), 0.5f);
+            // Fer à cheval : arc de sphères + deux branches à embouts argentés.
+            for (int i = 0; i <= 6; i++)
+            {
+                float a = Mathf.PI * i / 6f;
+                PrimitiveBuilder.Sphere(visual, "MagnetArc",
+                    new Vector3(Mathf.Cos(a) * 0.26f, 0.08f + Mathf.Sin(a) * 0.26f, 0f),
+                    0.23f, red, Vector3.zero, false);
+            }
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.Cylinder(visual, "MagnetLeg",
+                    new Vector3(side * 0.26f, -0.12f, 0f), 0.11f, 0.34f, red);
+                PrimitiveBuilder.Cylinder(visual, "MagnetTip",
+                    new Vector3(side * 0.26f, -0.34f, 0f), 0.115f, 0.14f, silver);
+            }
+            PrimitiveBuilder.Star(visual, "MagnetSpark", new Vector3(0f, 0.42f, -0.05f), 0.18f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
+        }
+
+        private static void BuildIceShield(Transform visual)
+        {
+            Material ice = MaterialLibrary.GetIceTransparent(new Color(0.62f, 0.88f, 1f, 0.80f), 0.45f);
+            PrimitiveBuilder.Sphere(visual, "ShieldBubble", Vector3.zero,
+                new Vector3(0.72f, 0.80f, 0.72f), ice, Vector3.zero, false);
+            PrimitiveBuilder.Torus(visual, "ShieldRing", Vector3.zero, 0.38f, 0.035f,
+                MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.5f),
+                new Vector3(72f, 0f, 18f), false);
+            PrimitiveBuilder.Star(visual, "ShieldStar", new Vector3(0f, 0.02f, -0.34f), 0.34f,
+                MaterialLibrary.Get(DesignSystem.SoftWhite, 1.3f));
             for (int i = 0; i < 3; i++)
             {
-                float a = (90f + i * 120f) * Mathf.Deg2Rad;
-                PrimitiveBuilder.Sphere(visual, "StarGem",
-                    new Vector3(Mathf.Cos(a) * 0.30f, Mathf.Sin(a) * 0.30f, -0.09f), 0.085f,
-                    MaterialLibrary.Get(gems[i], 1.1f), Vector3.zero, false);
+                float a = i * 2.1f;
+                PrimitiveBuilder.Cone(visual, "ShieldShard",
+                    new Vector3(Mathf.Cos(a) * 0.34f, 0.38f, Mathf.Sin(a) * 0.20f),
+                    0.06f, 0.22f, PrimitiveBuilder.MatHex(0x9FD8FF), Vector3.zero, false);
             }
-            PrimitiveBuilder.Star(visual, "StarSparkle", new Vector3(0.46f, 0.34f, -0.05f), 0.18f,
-                MaterialLibrary.GetMetallic(DesignSystem.SoftWhite, 1.3f));
-            PrimitiveBuilder.Star(visual, "StarSparkle2", new Vector3(-0.44f, -0.30f, -0.05f), 0.14f,
-                MaterialLibrary.GetMetallic(DesignSystem.SoftWhite, 1.3f));
         }
 
-        private static Color BuildPowerUp(Transform visual, PowerUpType powerUp)
+        private static void BuildSuperBoot(Transform visual)
         {
-            Color color;
-            string letter;
-            switch (powerUp)
-            {
-                case PowerUpType.Boots: color = DesignSystem.SuccessGreen; letter = "B"; break;
-                case PowerUpType.ScoreX2: color = DesignSystem.PremiumGold; letter = "x2"; break;
-                case PowerUpType.Shield: color = DesignSystem.ElectricCyan; letter = "S"; break;
-                case PowerUpType.Magnet: color = PrimitiveBuilder.Hex(0xFF4FD8); letter = "M"; break;
-                default: color = DesignSystem.MutedBlue; letter = "?"; break;
-            }
+            Material green = PrimitiveBuilder.MatHex(0x1F9D66);
+            Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            // Botte de lutin à ressort doré.
+            PrimitiveBuilder.RoundedBox(visual, "BootShaft", new Vector3(-0.08f, 0.16f, 0f),
+                new Vector3(0.34f, 0.52f, 0.36f), 0.08f, green);
+            PrimitiveBuilder.RoundedBox(visual, "BootFoot", new Vector3(0.08f, -0.16f, 0f),
+                new Vector3(0.62f, 0.26f, 0.36f), 0.09f, green);
+            PrimitiveBuilder.Cone(visual, "BootToe", new Vector3(0.42f, -0.08f, 0f), 0.13f, 0.30f,
+                green, new Vector3(0f, 0f, -72f), false);
+            PrimitiveBuilder.Sphere(visual, "BootBell", new Vector3(0.50f, 0.02f, 0f), 0.13f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.9f), Vector3.zero, false);
+            PrimitiveBuilder.Torus(visual, "BootCuff", new Vector3(-0.08f, 0.44f, 0f), 0.20f, 0.07f,
+                white, new Vector3(90f, 0f, 0f), false);
+            PrimitiveBuilder.Box(visual, "BootSole", new Vector3(0.06f, -0.32f, 0f),
+                new Vector3(0.64f, 0.09f, 0.38f), PrimitiveBuilder.MatHex(0x5C3D24),
+                Vector3.zero, false);
+            for (int i = 0; i < 3; i++)
+                PrimitiveBuilder.Torus(visual, "SpringCoil", new Vector3(-0.08f, -0.42f - i * 0.09f, 0f),
+                    0.15f, 0.032f, MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.8f),
+                    new Vector3(90f, 0f, 0f), false);
+        }
 
-            PrimitiveBuilder.Sphere(visual, "Orb", Vector3.zero, 0.60f,
-                MaterialLibrary.Get(color, 1.15f));
-            PrimitiveBuilder.Sphere(visual, "OrbCore", new Vector3(0f, 0.08f, -0.20f), 0.26f,
-                MaterialLibrary.Get(DesignSystem.SoftWhite, 1.2f), Vector3.zero, false);
-            // Anneau orbital incliné.
-            PrimitiveBuilder.Torus(visual, "OrbitRing", Vector3.zero, 0.46f, 0.035f,
-                MaterialLibrary.Get(color, 1.6f), new Vector3(72f, 0f, 18f));
-            PrimitiveBuilder.Sphere(visual, "OrbitMoon", new Vector3(0.44f, 0.16f, 0f), 0.11f,
-                MaterialLibrary.Get(DesignSystem.SoftWhite, 1.4f), Vector3.zero, false);
-            // Second anneau croisé + lune opposée + couronne étoile (silhouette premium).
-            PrimitiveBuilder.Torus(visual, "OrbitRing2", Vector3.zero, 0.46f, 0.028f,
-                MaterialLibrary.Get(DesignSystem.SoftWhite, 1.1f), new Vector3(18f, 0f, -64f));
-            PrimitiveBuilder.Sphere(visual, "OrbitMoon2", new Vector3(-0.42f, -0.18f, 0.08f), 0.09f,
-                MaterialLibrary.Get(color, 1.7f), Vector3.zero, false);
-            PrimitiveBuilder.Star(visual, "OrbCrown", new Vector3(0f, 0.44f, 0f), 0.22f,
+        private static void BuildRocket(Transform visual)
+        {
+            Material red = PrimitiveBuilder.MatHex(0xD62839);
+            Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            // Fusée de Noël inclinée vers l'avant (-Z = sens de course).
+            Transform rocket = PrimitiveBuilder.Group(visual, "Rocket", Vector3.zero,
+                new Vector3(-58f, 0f, 0f));
+            PrimitiveBuilder.Cylinder(rocket, "RocketBody", new Vector3(0f, 0.05f, 0f),
+                0.19f, 0.62f, white);
+            PrimitiveBuilder.Cone(rocket, "RocketNose", new Vector3(0f, 0.52f, 0f), 0.19f, 0.34f, red);
+            PrimitiveBuilder.Torus(rocket, "RocketBand", new Vector3(0f, -0.12f, 0f), 0.20f, 0.045f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.7f),
+                new Vector3(90f, 0f, 0f), false);
+            PrimitiveBuilder.Sphere(rocket, "RocketWindow", new Vector3(0f, 0.16f, -0.17f), 0.13f,
+                MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.4f), Vector3.zero, false);
+            for (int i = 0; i < 3; i++)
+            {
+                float a = i * Mathf.PI * 2f / 3f;
+                PrimitiveBuilder.Box(rocket, "RocketFin",
+                    new Vector3(Mathf.Cos(a) * 0.24f, -0.28f, Mathf.Sin(a) * 0.24f),
+                    new Vector3(0.05f, 0.34f, 0.22f), red,
+                    new Vector3(0f, -a * Mathf.Rad2Deg, 0f), false);
+            }
+            PrimitiveBuilder.Cone(rocket, "RocketFlame", new Vector3(0f, -0.48f, 0f), 0.15f, 0.42f,
+                MaterialLibrary.Get(PrimitiveBuilder.Hex(0xF97316), 2.0f),
+                new Vector3(0f, 0f, 180f), false);
+            PrimitiveBuilder.Cone(rocket, "RocketFlameCore", new Vector3(0f, -0.42f, 0f), 0.08f, 0.28f,
+                MaterialLibrary.Get(DesignSystem.PremiumGold, 2.2f),
+                new Vector3(0f, 0f, 180f), false);
+            PrimitiveBuilder.Star(visual, "RocketStar", new Vector3(0.34f, 0.34f, -0.05f), 0.18f,
                 MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
-            // Lettre des deux côtés (lisible pendant la rotation).
-            TextMesh front = PrimitiveBuilder.Label(visual, "LetterFront", new Vector3(0f, 0f, -0.33f), letter,
-                DesignSystem.SoftWhite, 0.34f);
-            PrimitiveBuilder.FitLabel(front, 0.46f, 0.42f);
-            TextMesh back = PrimitiveBuilder.Label(visual, "LetterBack", new Vector3(0f, 0f, 0.33f), letter,
-                DesignSystem.SoftWhite, 0.34f, new Vector3(0f, 180f, 0f));
-            PrimitiveBuilder.FitLabel(back, 0.46f, 0.42f);
-            return color;
+        }
+
+        private static void BuildScoreX2(Transform visual)
+        {
+            BuildStarCoin(visual);
+            TextMesh front = PrimitiveBuilder.Label(visual, "X2Front",
+                new Vector3(0f, 0f, -0.16f), "x2", DesignSystem.MidnightNavy, 0.30f);
+            PrimitiveBuilder.FitLabel(front, 0.44f, 0.36f);
+            TextMesh back = PrimitiveBuilder.Label(visual, "X2Back",
+                new Vector3(0f, 0f, 0.16f), "x2", DesignSystem.MidnightNavy, 0.30f,
+                new Vector3(0f, 180f, 0f));
+            PrimitiveBuilder.FitLabel(back, 0.44f, 0.36f);
+        }
+
+        private static void BuildMysteryGift(Transform visual)
+        {
+            BuildGift(visual, PrimitiveBuilder.Hex(0x7C3AED), DesignSystem.PremiumGold, 0.50f, false);
+            TextMesh front = PrimitiveBuilder.Label(visual, "MysteryFront",
+                new Vector3(0f, -0.02f, -0.30f), "?", DesignSystem.SoftWhite, 0.36f);
+            PrimitiveBuilder.FitLabel(front, 0.34f, 0.40f);
+            TextMesh back = PrimitiveBuilder.Label(visual, "MysteryBack",
+                new Vector3(0f, -0.02f, 0.30f), "?", DesignSystem.SoftWhite, 0.36f,
+                new Vector3(0f, 180f, 0f));
+            PrimitiveBuilder.FitLabel(back, 0.34f, 0.40f);
+            PrimitiveBuilder.Star(visual, "MysterySpark", new Vector3(0.36f, 0.34f, 0f), 0.16f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.2f));
+        }
+
+        private static void BuildInvincibilityBell(Transform visual)
+        {
+            Material gold = MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.9f);
+            // Cloche dorée de Noël rayonnante.
+            PrimitiveBuilder.Sphere(visual, "BellDome", new Vector3(0f, 0.10f, 0f),
+                new Vector3(0.56f, 0.62f, 0.56f), gold);
+            PrimitiveBuilder.Torus(visual, "BellSkirt", new Vector3(0f, -0.20f, 0f), 0.30f, 0.07f,
+                gold, new Vector3(90f, 0f, 0f), false);
+            PrimitiveBuilder.Sphere(visual, "BellClapper", new Vector3(0f, -0.34f, 0f), 0.14f,
+                PrimitiveBuilder.MatHex(0xD62839), Vector3.zero, false);
+            PrimitiveBuilder.Torus(visual, "BellLoop", new Vector3(0f, 0.48f, 0f), 0.11f, 0.035f,
+                gold, Vector3.zero, false);
+            PrimitiveBuilder.Box(visual, "BellBow", new Vector3(0f, 0.40f, -0.10f),
+                new Vector3(0.34f, 0.12f, 0.08f), PrimitiveBuilder.MatHex(0xD62839),
+                Vector3.zero, false);
+            for (int i = 0; i < 4; i++)
+            {
+                float a = i * Mathf.PI * 0.5f + 0.4f;
+                PrimitiveBuilder.Star(visual, "BellSpark",
+                    new Vector3(Mathf.Cos(a) * 0.44f, Mathf.Sin(a) * 0.40f, -0.05f), 0.15f,
+                    MaterialLibrary.Get(DesignSystem.SoftWhite, 1.5f));
+            }
         }
     }
 }

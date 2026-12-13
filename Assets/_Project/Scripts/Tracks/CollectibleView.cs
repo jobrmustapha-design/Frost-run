@@ -3,13 +3,16 @@ using UnityEngine;
 namespace PereNoelDash
 {
     /// <summary>
-    /// Vue d'un collectible : rotation + flottement sur le nœud "Visual"
-    /// (la racine reste libre pour le gameplay / pooling).
+    /// Vue d'un collectible FROST RUN : pièce étoile dorée, petit cadeau,
+    /// cadeau doré, power-up. Tailles réduites (les cadeaux 1.0.1 masquaient
+    /// Niko, anneaux roses énormes supprimés) : rotation/flottement discrets
+    /// sur le nœud "Visual", halo seulement pour power-ups/cadeau doré.
     /// </summary>
     public class CollectibleView : MonoBehaviour
     {
         public CollectibleType Type;
-        public PowerUpType PowerUp;
+        public PowerUpType PowerUp;              // ancien enum (compat)
+        public FrostPowerUpType FrostPowerUp;    // nouveau catalogue
 
         [HideInInspector] public Transform Visual;
         [HideInInspector] public Transform Halo;
@@ -30,7 +33,6 @@ namespace PereNoelDash
             }
             _visualBasePos = Visual.localPosition;
             if (Halo != null) _haloBaseScale = Halo.localScale;
-            // Phase pseudo-aléatoire stable selon la position : pas de synchronisation visuelle.
             _phase = Mathf.Abs(transform.position.x * 3.7f + transform.position.z * 1.3f) % 6.28f;
         }
 
@@ -38,14 +40,19 @@ namespace PereNoelDash
         {
             _collecting = false;
             _collectTime = 0f;
+            _time = 0f;
+            // Phase selon la position de spawn : pas de synchronisation visuelle.
+            _phase = Mathf.Abs(transform.position.x * 3.7f + transform.position.z * 1.3f) % 6.28f;
             if (Visual != null)
             {
                 Visual.localScale = Vector3.one;
                 Visual.localPosition = _visualBasePos;
+                Visual.localRotation = Quaternion.identity;
             }
+            if (Halo != null) Halo.localScale = _haloBaseScale;
         }
 
-        /// <summary>Animation de collecte : bond, rotation rapide, disparition (pooling friendly).</summary>
+        /// <summary>Animation de collecte : petit bond, rotation, disparition (pooling friendly).</summary>
         public void PlayCollect()
         {
             if (_collecting) return;
@@ -64,31 +71,33 @@ namespace PereNoelDash
             if (_collecting)
             {
                 _collectTime += dt;
-                float k = Mathf.Clamp01(_collectTime / 0.35f);
-                float scale = 1f + Mathf.Sin(k * Mathf.PI) * 0.7f - k * 0.9f;
+                float k = Mathf.Clamp01(_collectTime / 0.28f);
+                float scale = 1f + Mathf.Sin(k * Mathf.PI) * 0.45f - k * 0.95f;
                 Visual.localScale = Vector3.one * Mathf.Max(0.01f, scale);
                 Vector3 pos = _visualBasePos;
-                pos.y += k * 0.9f;
+                pos.y += k * 0.65f;
                 Visual.localPosition = pos;
-                Visual.localRotation = Quaternion.Euler(0f, _collectTime * 900f, 0f);
+                Visual.localRotation = Quaternion.Euler(0f, _collectTime * 720f, 0f);
+                if (Halo != null) Halo.localScale = _haloBaseScale * (1f - k);
                 if (k >= 1f) gameObject.SetActive(false);
                 return;
             }
 
-            float spinSpeed = Type == CollectibleType.Star ? 160f
-                : Type == CollectibleType.PowerUp ? 90f : 110f;
-            float bobAmp = Type == CollectibleType.PowerUp ? 0.13f : 0.08f;
+            // Pièce étoile : flip rapide lisible ; cadeau : rotation lente ;
+            // power-up : rotation + flottement marqué.
+            float spinSpeed = Type == CollectibleType.Star ? 210f
+                : Type == CollectibleType.PowerUp ? 100f : 85f;
+            float bobAmp = Type == CollectibleType.PowerUp ? 0.11f
+                : Type == CollectibleType.Star ? 0.045f : 0.06f;
             Visual.localRotation = Quaternion.Euler(0f, _phase * 57.3f + _time * spinSpeed, 0f);
             Vector3 p = _visualBasePos;
-            p.y += Mathf.Sin(_time * 3.2f + _phase) * bobAmp;
+            p.y += Mathf.Sin(_time * 3.4f + _phase) * bobAmp;
             Visual.localPosition = p;
 
             if (Halo != null)
             {
-                float pulse = 1f + Mathf.Sin(_time * 5f + _phase) * 0.18f;
+                float pulse = 1f + Mathf.Sin(_time * 5f + _phase) * 0.12f;
                 Halo.localScale = _haloBaseScale * pulse;
-                // Le halo reste face caméra (plan XY) malgré la rotation du visuel :
-                // il est enfant de la racine, pas de Visual, donc rien à compenser.
             }
         }
     }

@@ -61,6 +61,8 @@ public static class Program
         Check("récompense créditée une fois", reward > 0 && eco.Stars == starsBefore + reward);
         Check("double réclamation refusée", firstClaimable == null || missions.Claim(firstClaimable) == 0);
 
+        TrackPlannerTests.Run(Check);
+
         Console.WriteLine("----------------------------------------");
         Console.WriteLine("RÉSULTAT : " + _passed + " OK, " + _failed + " échec(s).");
         return _failed == 0 ? 0 : 1;

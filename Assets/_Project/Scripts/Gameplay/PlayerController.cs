@@ -1,34 +1,64 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace PereNoelDash
 {
+    /// <summary>Résultat d'un choc, décidé par PlayerController.RegisterHit.</summary>
+    public enum HitOutcome
+    {
+        Smashed = 0,        // traversé en force (sprint Amira / fusée / invincibilité)
+        PassedGrace = 1,    // traversé pendant la grâce post-choc/reprise
+        ShieldAbsorbed = 2, // bouclier de glace consommé, pas d'erreur comptée
+        Stumbled = 3,       // trébuchement : erreur comptée, le poursuivant se rapproche
+        Fatal = 4           // crash : obstacle plein à pleine vitesse ou 3e erreur rapprochée
+    }
+
     /// <summary>
     /// Joueur fixe en Z = 0 : le monde défile vers lui (TrackManager).
-    /// Le GameObject racine porte ce composant ; le modèle du héros est un
-    /// enfant posé par CharacterManager (origine au sol, face vers +Z).
-    /// Position racine : x = voie interpolée, y = hauteur de saut, z = 0.
+    /// Contrôles instantanés : 3 voies (ressort rapide), saut, glissade,
+    /// input buffering (saut + glissade), coyote time, slam, annulation de
+    /// glissade par saut, tactile + clavier via InputManager.
+    /// Support de sol variable : sol 0, rampe et toit de train (TrackManager
+    /// appelle SetSupportHeight chaque frame) — on court sur les trains.
     ///
-    /// API SUPPOSÉE de l'expert DA :
-    ///  - HeroAnimator : PlayRun(), PlayJump(), PlaySlide(), PlayStumble(),
-    ///    PlayCrash(), PlayCelebrate(), PlayIdle(), SetSpeedFactor(float).
-    /// Le grappin délègue à TrackManager.CollectAllVisible().
+    /// POUVOIRS HÉROS (inchangés) : Niko bouclier de glace, Zia aimant,
+    /// Kai grappin courte distance (TrackManager.CollectAllVisible),
+    /// Amira accélération traversant les obstacles.
+    ///
+    /// COORDINATION POURSUITE (ChaserController) :
+    ///   event Action&lt;int&gt; OnStumble        // erreurs récentes après le choc
+    ///   event Action&lt;string&gt; OnCrash       // cause localisée, crash fatal
+    ///   int RecentErrorCount                  // erreurs dans la fenêtre (7 s)
+    ///   float LastStumbleTime / bool IsStumbling / float Stumble01
+    /// Le poursuivant se rapproche à chaque OnStumble, recule quand
+    /// RecentErrorCount retombe, capture sur OnCrash (3e erreur rapprochée
+    /// ou obstacle plein à pleine vitesse).
     /// </summary>
     public class PlayerController : MonoBehaviour
     {
-        // ---- État exposé (TrackManager / UI) ----
+        // ---- État exposé (TrackManager / UI / Chaser) ----
         public HeroId Hero { get; private set; }
         public int CurrentLane { get; private set; }          // voie cible -1/0/+1
         public float LaneX { get { return transform.position.x; } }
-        public float JumpHeight { get { return transform.position.y; } }
-        public bool IsJumping { get { return _verticalVelocity != 0f || JumpHeight > 0.001f; } }
-        public bool IsGrounded { get { return !IsJumping; } }
+        public float JumpHeight { get { return transform.position.y; } } // hauteur monde
+        public float GroundHeight { get { return _supportHeight; } }     // sol/toit sous le joueur
+        public float HeightAboveGround { get { return transform.position.y - _supportHeight; } }
+        public bool IsJumping { get { return !_grounded; } }
+        public bool IsGrounded { get { return _grounded; } }
+        public bool IsOnRoof { get { return _grounded && _supportHeight > 1.2f; } }
         public bool IsSliding { get { return _slideRemaining > 0f; } }
-        public bool HasShield { get { return _shieldRemaining > 0f; } }
-        public bool IsSprinting { get { return _sprintRemaining > 0f; } }
-        public bool IsInvincible { get { return IsSprinting || _graceRemaining > 0f; } }
+        public bool HasShield { get { return _shieldRemaining > 0f || PowerUps.IsActive(FrostPowerUpType.IceShield); } }
+        public bool IsSprinting { get { return _sprintRemaining > 0f; } }       // Amira
+        public bool IsRocketing { get { return _rocketRemaining > 0f; } }       // fusée de Noël
+        public bool HasInvincibility { get { return _invincibleRemaining > 0f; } }
+        public bool IsInvincible
+        {
+            get { return IsSprinting || IsRocketing || HasInvincibility || _graceRemaining > 0f; }
+        }
         public bool HasMagnet { get { return _magnetRemaining > 0f; } }
         public float MagnetRadius { get { return _magnetRadius; } }
+        public bool IsDead { get { return _dead; } }
 
         public float AbilityCharge { get; private set; }      // jauge 0..1
         public float AbilityCooldownRemaining { get; private set; }
@@ -37,12 +67,27 @@ namespace PereNoelDash
             get { return AbilityCharge >= 1f && AbilityCooldownRemaining <= 0f; }
         }
 
-        public float BootsRemaining { get { return _bootsRemaining; } }
-        public float ScoreX2Remaining { get { return _scoreX2Remaining; } }
-        public float ShieldRemaining { get { return _shieldRemaining; } }
-        public float MagnetRemaining { get { return _magnetRemaining; } }
+        public float BootsRemaining { get { return Mathf.Max(_bootsRemaining, PowerUps.GetRemaining(FrostPowerUpType.SuperJump)); } }
+        public float ScoreX2Remaining { get { return Mathf.Max(_scoreX2Remaining, PowerUps.GetRemaining(FrostPowerUpType.ScoreX2)); } }
+        public float ShieldRemaining { get { return Mathf.Max(_shieldRemaining, PowerUps.GetRemaining(FrostPowerUpType.IceShield)); } }
+        public float MagnetRemaining { get { return Mathf.Max(_magnetRemaining, PowerUps.GetRemaining(FrostPowerUpType.Magnet)); } }
         public float SprintRemaining { get { return _sprintRemaining; } }
+        public float RocketRemaining { get { return _rocketRemaining; } }
+        public float InvincibilityRemaining { get { return _invincibleRemaining; } }
         public bool IceSliding { get { return _iceRemaining > 0f; } }
+
+        /// <summary>Erreurs récentes (fenêtre glissante) : lu par le poursuivant.</summary>
+        public int RecentErrorCount
+        {
+            get { PruneErrors(); return _errorTimes.Count; }
+        }
+        public float LastStumbleTime { get; private set; }
+        public bool IsStumbling { get { return Time.time < _stumbleUntil; } }
+        /// <summary>1 au moment du trébuchement, retombe à 0 (proximité poursuivant).</summary>
+        public float Stumble01
+        {
+            get { return Mathf.Clamp01((_stumbleUntil - Time.time) / StumbleSeconds); }
+        }
 
         /// <summary>Dernière correction de voie (rafale du désert, TrackManager).</summary>
         public float LastLaneChangeTime { get; private set; }
@@ -54,26 +99,42 @@ namespace PereNoelDash
         public event Action OnJump;
         public event Action OnLand;
         public event Action<int> OnLaneChanged;
+        /// <summary>Trébuchement : nombre d'erreurs récentes après ce choc.</summary>
+        public event Action<int> OnStumble;
+        /// <summary>Crash fatal : cause localisée (capture par le poursuivant).</summary>
+        public event Action<string> OnCrash;
 
         // ---- Réglages de game feel ----
-        private const float Gravity = -32f;
-        private const float JumpVelocity = 11.5f;        // hauteur ~2,07 m, air ~0,72 s
-        private const float BootsJumpVelocity = 13.8f;   // hauteur ~2,98 m
-        private const float SlideSeconds = 0.75f;
-        private const float SlamVelocity = -19f;
-        private const float InputBufferSeconds = 0.18f;
+        private const float Gravity = -34f;
+        private const float FallGravityMultiplier = 1.38f;
+        private const float JumpVelocity = 12.0f;        // hauteur ~2,12 m, air ~0,66 s
+        private const float BootsJumpVelocity = 14.6f;   // super saut ~3,13 m
+        private const float SlideSeconds = 0.72f;
+        private const float SlamVelocity = -21f;
+        private const float InputBufferSeconds = 0.22f;
+        private const float CoyoteSeconds = 0.12f;
+        private const float GraceAfterStumbleSeconds = 1.35f;
         private const float GraceAfterShieldSeconds = 1.5f;
-        private const float GraceAfterReviveSeconds = 2f;
+        private const float GraceAfterReviveSeconds = 2.2f;
+        private const float GraceAfterRocketSeconds = 1.1f;
+        private const float StumbleSeconds = 0.65f;
+        private const float ErrorWindowSeconds = 7f;
+        private const int MaxRecentErrors = 3;
+        private const float HeavyCrashSpeed = 19f;       // obstacle plein fatal au-delà
         private const float BaseCameraFov = 60f;
-        private const float SprintCameraFov = 72f;
+        private const float BoostCameraFov = 73f;
 
         private HeroAnimator _animator;
         private string _lastAnimState;
         private bool _inputWired;
         private bool _dead;
+        private bool _shieldVisualActive;
 
         private float _laneVelocityX;
         private float _verticalVelocity;
+        private bool _grounded = true;
+        private float _supportHeight;
+        private float _coyoteUntil = -1f;
         private float _slideRemaining;
         private float _iceRemaining;
         private float _graceRemaining;
@@ -81,20 +142,26 @@ namespace PereNoelDash
         private float _scoreX2Remaining;
         private float _shieldRemaining;
         private float _magnetRemaining;
-        private float _magnetRadius = 8f;
+        private float _magnetRadius = 9f;
         private float _sprintRemaining;
-        private float _abilityActiveRemaining; // durée d'effet en cours (hors grappin)
+        private float _rocketRemaining;
+        private float _invincibleRemaining;
+        private float _abilityActiveRemaining;
         private bool _slideOnLand;
         private float _bufferedJumpUntil = -1f;
+        private float _bufferedSlideUntil = -1f;
         private float _peakHeight;
-        private float _stumbleUntil;
+        private float _stumbleUntil = -1f;
+        private readonly List<float> _errorTimes = new List<float>(4);
 
         private Camera _camera;
         private GameObject _shieldBubble;
         private GameObject _magnetRing;
+        private GameObject _rocketFlames;
         private float _visualTime;
 
         private GameManager GM { get { return GameManager.Instance; } }
+        private PowerUpManager PowerUps { get { return PowerUpManager.Ensure(transform.parent); } }
         private HeroDefinition Definition { get { return GameCatalog.Hero(Hero); } }
 
         // ================= Branchement =================
@@ -119,7 +186,7 @@ namespace PereNoelDash
         {
             if (_inputWired) return;
             InputManager input = InputManager.Instance;
-            if (input == null) return; // réessayé chaque frame dans Update
+            if (input == null) return;
             input.OnSwipeLeft += MoveLeft;
             input.OnSwipeRight += MoveRight;
             input.OnSwipeUp += Jump;
@@ -132,8 +199,10 @@ namespace PereNoelDash
         public void SetAnimator(HeroAnimator animator)
         {
             _animator = animator;
-            _lastAnimState = null; // nouvel animateur : forcer le prochain appel
+            _lastAnimState = null;
+            _shieldVisualActive = false;
             if (_animator == null) return;
+            _animator.SetGroundHeight(_supportHeight);
             if (GM != null && GM.State == GameState.Playing) PlayAnim("run");
             else if (_dead) PlayAnim("crash", true);
             else PlayAnim("idle");
@@ -144,6 +213,18 @@ namespace PereNoelDash
             Hero = hero;
         }
 
+        /// <summary>Sol sous le joueur (0, rampe, toit de train) — TrackManager, chaque frame.</summary>
+        public void SetSupportHeight(float height)
+        {
+            _supportHeight = Mathf.Max(0f, height);
+        }
+
+        /// <summary>Effet de collecte (hooks HeroAnimator si présents).</summary>
+        public void NotifyCollect(Vector3 worldPos, bool big)
+        {
+            if (_animator != null && big) _animator.PlayCollectBurst(worldPos);
+        }
+
         // ================= Cycle de partie =================
 
         public void ResetForRun()
@@ -152,6 +233,8 @@ namespace PereNoelDash
             CurrentLane = 0;
             _laneVelocityX = 0f;
             _verticalVelocity = 0f;
+            _grounded = true;
+            _supportHeight = 0f;
             _slideRemaining = 0f;
             _iceRemaining = 0f;
             _graceRemaining = 0f;
@@ -160,14 +243,21 @@ namespace PereNoelDash
             _shieldRemaining = 0f;
             _magnetRemaining = 0f;
             _sprintRemaining = 0f;
+            _rocketRemaining = 0f;
+            _invincibleRemaining = 0f;
             _abilityActiveRemaining = 0f;
             AbilityCharge = 0f;
             AbilityCooldownRemaining = 0f;
             _slideOnLand = false;
             _bufferedJumpUntil = -1f;
+            _bufferedSlideUntil = -1f;
+            _errorTimes.Clear();
+            _stumbleUntil = -1f;
             transform.position = Vector3.zero;
             transform.rotation = Quaternion.identity;
             if (GM != null) GM.SetSprintBoost(false);
+            PowerUpManager powerUps = PowerUpManager.Instance;
+            if (powerUps != null) powerUps.ResetForRun();
             UpdatePowerVisuals(0f);
         }
 
@@ -177,18 +267,23 @@ namespace PereNoelDash
             _dead = false;
             CurrentLane = 0;
             _verticalVelocity = 0f;
+            _grounded = true;
+            _supportHeight = 0f;
             _slideRemaining = 0f;
             _graceRemaining = GraceAfterReviveSeconds;
+            _errorTimes.Clear();
             transform.position = new Vector3(0f, 0f, 0f);
             PlayAnim("run");
         }
 
         public void Crash()
         {
+            if (_dead) { PlayAnim("crash", true); return; }
             _dead = true;
             _slideRemaining = 0f;
             if (GM != null) GM.SetSprintBoost(false);
             _sprintRemaining = 0f;
+            _rocketRemaining = 0f;
             PlayAnim("crash", true);
             UpdatePowerVisuals(0f);
         }
@@ -223,11 +318,12 @@ namespace PereNoelDash
         {
             if (!CanAct) return;
             int next = Mathf.Clamp(CurrentLane + direction, -1, 1);
-            if (next == CurrentLane) return; // déjà au bord : pas de sfx parasite
+            if (next == CurrentLane) return;
             CurrentLane = next;
             LastLaneChangeTime = Time.time;
             LastLaneChangeDirection = direction;
             PlaySfx("lane", direction > 0 ? 1.06f : 0.94f);
+            if (_animator != null) _animator.PlayLaneChange(direction);
             if (OnLaneChanged != null) OnLaneChanged.Invoke(CurrentLane);
         }
 
@@ -238,27 +334,46 @@ namespace PereNoelDash
             int next = Mathf.Clamp(CurrentLane + direction, -1, 1);
             if (next == CurrentLane)
             {
-                Stumble(); // déjà contre le bord : trébuchement sans crash
+                RegisterStumbleVisual();
                 return;
             }
             CurrentLane = next;
             PlaySfx("lane", 0.8f);
+            if (_animator != null) _animator.PlayLaneChange(direction);
             if (OnLaneChanged != null) OnLaneChanged.Invoke(CurrentLane);
         }
+
+        private int _extraJumpsUsed;
 
         public void Jump()
         {
             if (!CanAct) return;
-            if (IsGrounded) DoJump();
+            if (_grounded || Time.time <= _coyoteUntil) DoJump();
+            else if (_extraJumpsUsed < ExtraJumpsAvailable())
+            {
+                // Kai : double saut passif (modificateur personnage).
+                _extraJumpsUsed++;
+                DoJump();
+                if (_animator != null) _animator.PlayLandBurst(0.6f);
+            }
             else _bufferedJumpUntil = Time.time + InputBufferSeconds;
+        }
+
+        private int ExtraJumpsAvailable()
+        {
+            if (GM == null || GM.Characters == null) return 0;
+            return GM.Characters.CurrentModifiers.ExtraJumps;
         }
 
         private void DoJump()
         {
             _slideRemaining = 0f;
             _slideOnLand = false;
-            _verticalVelocity = _bootsRemaining > 0f ? BootsJumpVelocity : JumpVelocity;
-            _peakHeight = 0f;
+            _bufferedJumpUntil = -1f;
+            _grounded = false;
+            _coyoteUntil = -1f;
+            _verticalVelocity = BootsRemaining > 0f ? BootsJumpVelocity : JumpVelocity;
+            _peakHeight = transform.position.y;
             PlayAnim("jump", true);
             PlaySfx("jump");
             if (GM != null) GM.RegisterJump();
@@ -268,11 +383,12 @@ namespace PereNoelDash
         public void Slide()
         {
             if (!CanAct) return;
-            if (!IsGrounded)
+            if (!_grounded)
             {
-                // Chute rapide + glissade à l'atterrissage.
+                // Chute rapide + glissade à l'atterrissage (bufferisée).
                 _verticalVelocity = Mathf.Min(_verticalVelocity, SlamVelocity);
                 _slideOnLand = true;
+                _bufferedSlideUntil = Time.time + InputBufferSeconds + 0.35f;
                 return;
             }
             StartSlide();
@@ -281,25 +397,34 @@ namespace PereNoelDash
         private void StartSlide()
         {
             _slideRemaining = SlideSeconds;
+            _bufferedSlideUntil = -1f;
             PlayAnim("slide", true);
             PlaySfx("slide");
         }
 
-        /// <summary>Rampe franchie : impulsion automatique, sans crash.</summary>
+        /// <summary>Rampe libre franchie : impulsion automatique, sans crash.</summary>
         public void LaunchFromRamp()
         {
             if (_dead) return;
             _slideRemaining = 0f;
+            _grounded = false;
             _verticalVelocity = JumpVelocity * 1.18f;
-            _peakHeight = 0f;
+            _peakHeight = transform.position.y;
             PlayAnim("jump", true);
             PlaySfx("jump", 1.25f);
         }
 
+        /// <summary>Trébuchement visuel seul (rafale, ancien API).</summary>
         public void Stumble()
         {
             if (_dead) return;
-            _stumbleUntil = Time.time + 0.45f; // ne pas écraser l'anim par PlayRun
+            RegisterStumbleVisual();
+        }
+
+        private void RegisterStumbleVisual()
+        {
+            _stumbleUntil = Time.time + StumbleSeconds;
+            LastStumbleTime = Time.time;
             PlayAnim("stumble", true);
         }
 
@@ -309,7 +434,57 @@ namespace PereNoelDash
             _iceRemaining = Mathf.Max(_iceRemaining, seconds);
         }
 
-        // ================= Capacité spéciale =================
+        // ================= Chocs / erreurs =================
+
+        /// <summary>
+        /// Point d'entrée unique des collisions (TrackManager).
+        /// heavy = obstacle plein (train, wagon, bonhomme, boule, mur).
+        /// Pas de mort immédiate : trébuchement + grâce, sauf obstacle plein
+        /// à pleine vitesse (&gt;= 19 m/s) ou 3e erreur dans la fenêtre de 7 s.
+        /// Le bouclier absorbe sans compter d'erreur.
+        /// </summary>
+        public HitOutcome RegisterHit(bool heavy, string cause)
+        {
+            if (_dead) return HitOutcome.Fatal;
+
+            if (IsSprinting || IsRocketing || HasInvincibility)
+                return HitOutcome.Smashed;
+            if (_graceRemaining > 0f)
+                return HitOutcome.PassedGrace;
+            if (ConsumeShield())
+                return HitOutcome.ShieldAbsorbed;
+
+            PruneErrors();
+            _errorTimes.Add(Time.time);
+            float speed = GM != null ? GM.EffectiveSpeed : 0f;
+            bool fatal = _errorTimes.Count >= MaxRecentErrors ||
+                         (heavy && speed >= HeavyCrashSpeed);
+
+            if (fatal)
+            {
+                if (OnCrash != null) OnCrash.Invoke(cause);
+                return HitOutcome.Fatal;
+            }
+
+            RegisterStumbleVisual();
+            _graceRemaining = GraceAfterStumbleSeconds;
+            _slideRemaining = 0f;
+            PlaySfx("crash", 1.25f);
+            Haptics.Thud();
+            if (GM != null)
+                GM.EmitPhrase(GM.Language == "en" ? "Ouch! Keep running!" : "Aïe ! Continue de courir !");
+            if (OnStumble != null) OnStumble.Invoke(_errorTimes.Count);
+            return HitOutcome.Stumbled;
+        }
+
+        private void PruneErrors()
+        {
+            float cutoff = Time.time - ErrorWindowSeconds;
+            for (int i = _errorTimes.Count - 1; i >= 0; i--)
+                if (_errorTimes[i] < cutoff) _errorTimes.RemoveAt(i);
+        }
+
+        // ================= Capacité spéciale (pouvoirs héros) =================
 
         public void AddAbilityCharge(float amount)
         {
@@ -327,23 +502,24 @@ namespace PereNoelDash
 
             switch (def.Ability)
             {
-                case AbilityType.IceShield:
+                case AbilityType.IceShield: // Niko
                     _shieldRemaining = Mathf.Max(_shieldRemaining, def.AbilityDuration);
                     _abilityActiveRemaining = def.AbilityDuration;
+                    if (_animator != null) _animator.PlayShieldPulse();
                     break;
-                case AbilityType.Magnet:
+                case AbilityType.Magnet: // Zia
                     _magnetRemaining = Mathf.Max(_magnetRemaining, def.AbilityDuration);
-                    _magnetRadius = 10f;
+                    _magnetRadius = 10.5f;
                     _abilityActiveRemaining = def.AbilityDuration;
                     break;
-                case AbilityType.Grapple:
-                    _abilityActiveRemaining = 0f; // instantané
+                case AbilityType.Grapple: // Kai : récompenses à courte distance
+                    _abilityActiveRemaining = 0f;
                     int collected = 0;
                     if (GM != null && GM.Track != null)
                         collected = GM.Track.CollectAllVisible();
                     PlaySfx("powerup", collected > 0 ? 1.2f : 0.9f);
                     break;
-                case AbilityType.Sprint:
+                case AbilityType.Sprint: // Amira : traverse les obstacles
                     _sprintRemaining = def.AbilityDuration;
                     _abilityActiveRemaining = def.AbilityDuration;
                     if (GM != null) GM.SetSprintBoost(true);
@@ -357,25 +533,54 @@ namespace PereNoelDash
             UpdatePowerVisuals(0f);
         }
 
-        // ================= Power-ups temporaires =================
+        // ================= Power-ups ramassés =================
 
+        /// <summary>Ancien API (GameManager.CollectItem) : délègue au PowerUpManager.</summary>
         public void ApplyPowerUp(PowerUpType type)
+        {
+            FrostPowerUpType frost = PowerUpManager.FromLegacy(type);
+            if (frost != FrostPowerUpType.None) PowerUps.Activate(frost);
+        }
+
+        /// <summary>Effet physique d'un power-up (appelé par PowerUpManager).</summary>
+        internal void ApplyPowerUpEffect(FrostPowerUpType type, float duration)
         {
             switch (type)
             {
-                case PowerUpType.Boots:
-                    _bootsRemaining = 8f;
+                case FrostPowerUpType.Magnet:
+                    _magnetRemaining = Mathf.Max(_magnetRemaining, duration);
+                    if (_abilityActiveRemaining <= 0f) _magnetRadius = 9f;
                     break;
-                case PowerUpType.ScoreX2:
-                    _scoreX2Remaining = 10f;
+                case FrostPowerUpType.IceShield:
+                    // Le timer vit dans PowerUpManager (consommation notifiée).
+                    if (_animator != null) _animator.PlayShieldPulse();
                     break;
-                case PowerUpType.Shield:
-                    _shieldRemaining = Mathf.Max(_shieldRemaining, 12f);
+                case FrostPowerUpType.SuperJump:
+                    _bootsRemaining = Mathf.Max(_bootsRemaining, duration);
                     break;
-                case PowerUpType.Magnet:
-                    _magnetRemaining = Mathf.Max(_magnetRemaining, 8f);
-                    if (_abilityActiveRemaining <= 0f) _magnetRadius = 8f;
+                case FrostPowerUpType.ChristmasRocket:
+                    _rocketRemaining = duration;
+                    if (GM != null) GM.SetSprintBoost(true);
+                    Haptics.Tick();
                     break;
+                case FrostPowerUpType.ScoreX2:
+                    _scoreX2Remaining = Mathf.Max(_scoreX2Remaining, duration);
+                    break;
+                case FrostPowerUpType.Invincibility:
+                    _invincibleRemaining = Mathf.Max(_invincibleRemaining, duration);
+                    break;
+            }
+            UpdatePowerVisuals(0f);
+        }
+
+        /// <summary>Fin d'un power-up (appelé par PowerUpManager).</summary>
+        internal void OnPowerUpEffectExpired(FrostPowerUpType type)
+        {
+            if (type == FrostPowerUpType.ChristmasRocket && _rocketRemaining > 0f)
+            {
+                _rocketRemaining = 0f;
+                _graceRemaining = Mathf.Max(_graceRemaining, GraceAfterRocketSeconds);
+                if (GM != null && !IsSprinting) GM.SetSprintBoost(false);
             }
             UpdatePowerVisuals(0f);
         }
@@ -383,12 +588,15 @@ namespace PereNoelDash
         /// <summary>Consomme le bouclier sur un choc. True si le choc est absorbé.</summary>
         public bool ConsumeShield()
         {
-            if (!HasShield) return false;
+            bool fromPowerUp = PowerUps.IsActive(FrostPowerUpType.IceShield);
+            if (!fromPowerUp && _shieldRemaining <= 0f) return false;
+            if (fromPowerUp) PowerUps.NotifyShieldConsumed();
             _shieldRemaining = 0f;
             if (_abilityActiveRemaining > 0f && Definition.Ability == AbilityType.IceShield)
                 _abilityActiveRemaining = 0f;
             _graceRemaining = GraceAfterShieldSeconds;
-            Stumble();
+            RegisterStumbleVisual();
+            if (_animator != null) _animator.PlayShieldBreak();
             if (GM != null) GM.NotifyShieldBroken();
             UpdatePowerVisuals(0f);
             return true;
@@ -404,7 +612,6 @@ namespace PereNoelDash
 
             if (state == GameState.Countdown && !_dead)
             {
-                // Course sur place pendant le compte à rebours.
                 PlayAnim("run");
                 if (_animator != null) _animator.SetSpeedFactor(0.65f);
                 UpdatePowerVisuals(dt);
@@ -425,7 +632,8 @@ namespace PereNoelDash
             if (_animator != null)
             {
                 _animator.SetSpeedFactor(CurrentSpeedFactor());
-                if (IsGrounded && !IsSliding && Time.time >= _stumbleUntil) PlayAnim("run");
+                _animator.SetGroundHeight(_supportHeight);
+                if (_grounded && !IsSliding && Time.time >= _stumbleUntil) PlayAnim("run");
             }
             UpdatePowerVisuals(dt);
             UpdateCameraFov(dt);
@@ -440,6 +648,7 @@ namespace PereNoelDash
             _scoreX2Remaining = Mathf.Max(0f, _scoreX2Remaining - dt);
             _shieldRemaining = Mathf.Max(0f, _shieldRemaining - dt);
             _magnetRemaining = Mathf.Max(0f, _magnetRemaining - dt);
+            _invincibleRemaining = Mathf.Max(0f, _invincibleRemaining - dt);
             AbilityCooldownRemaining = Mathf.Max(0f, AbilityCooldownRemaining - dt);
             _abilityActiveRemaining = Mathf.Max(0f, _abilityActiveRemaining - dt);
 
@@ -449,18 +658,29 @@ namespace PereNoelDash
                 if (_sprintRemaining <= 0f)
                 {
                     _sprintRemaining = 0f;
-                    if (GM != null) GM.SetSprintBoost(false);
+                    _graceRemaining = Mathf.Max(_graceRemaining, 0.8f);
+                    if (GM != null && !IsRocketing) GM.SetSprintBoost(false);
+                }
+            }
+            if (_rocketRemaining > 0f)
+            {
+                _rocketRemaining -= dt;
+                if (_rocketRemaining <= 0f)
+                {
+                    _rocketRemaining = 0f;
+                    _graceRemaining = Mathf.Max(_graceRemaining, GraceAfterRocketSeconds);
+                    if (GM != null && !IsSprinting) GM.SetSprintBoost(false);
                 }
             }
         }
 
         private void TickLane(float dt)
         {
-            // Ressort amorti : critique en temps normal, sous-amorti sur glace
-            // (léger dépassement = sensation de glisse, mais contrôlable).
+            // Ressort rapide quasi critique : voie rejointe en ~0,25 s.
+            // Sur glace : sous-amorti (léger dépassement, contrôlable).
             float targetX = TrackLayout.LaneX(CurrentLane);
-            float stiffness = IceSliding ? 85f : 190f;
-            float damping = IceSliding ? 9.5f : 27.5f;
+            float stiffness = IceSliding ? 120f : 300f;
+            float damping = IceSliding ? 14f : 34f;
             float accel = stiffness * (targetX - transform.position.x) - damping * _laneVelocityX;
             _laneVelocityX += accel * dt;
             float x = transform.position.x + _laneVelocityX * dt;
@@ -470,63 +690,96 @@ namespace PereNoelDash
 
         private void TickVertical(float dt)
         {
-            if (IsGrounded && _verticalVelocity == 0f)
+            Vector3 pos = transform.position;
+
+            if (_grounded)
             {
-                if (_bufferedJumpUntil >= Time.time)
+                if (_supportHeight >= pos.y - 0.02f)
                 {
-                    _bufferedJumpUntil = -1f;
-                    DoJump();
+                    // Rampe / toit : on suit le support en montant.
+                    pos.y = _supportHeight;
+                    transform.position = pos;
+                    TryBufferedActions();
+                    return;
                 }
-                else return;
+                if (pos.y - _supportHeight <= 0.35f)
+                {
+                    pos.y = _supportHeight; // petite marche descendante
+                    transform.position = pos;
+                    TryBufferedActions();
+                    return;
+                }
+                // Le support disparaît (fin de train, changement de voie) : chute.
+                _grounded = false;
+                _verticalVelocity = 0f;
+                _coyoteUntil = Time.time + CoyoteSeconds;
+                _peakHeight = pos.y;
             }
 
-            _verticalVelocity += Gravity * dt;
-            float y = transform.position.y + _verticalVelocity * dt;
+            float gravity = Gravity * (_verticalVelocity < 0f ? FallGravityMultiplier : 1f);
+            _verticalVelocity += gravity * dt;
+            float y = pos.y + _verticalVelocity * dt;
             _peakHeight = Mathf.Max(_peakHeight, y);
 
-            if (y <= 0f)
+            if (y <= _supportHeight && _verticalVelocity <= 0f)
             {
-                y = 0f;
+                float fallSpeed = -_verticalVelocity;
+                y = _supportHeight;
                 _verticalVelocity = 0f;
-                transform.position = new Vector3(transform.position.x, 0f, 0f);
-                if (_peakHeight > 0.45f) PlaySfx("land");
+                _grounded = true;
+                _extraJumpsUsed = 0;
+                transform.position = new Vector3(pos.x, y, 0f);
+                if (_peakHeight - y > 0.45f)
+                {
+                    PlaySfx("land");
+                    if (_animator != null)
+                        _animator.PlayLandBurst(Mathf.Clamp(fallSpeed / 14f, 0.4f, 1.4f));
+                }
                 if (OnLand != null) OnLand.Invoke();
+                if (!TryBufferedActions() && !IsSliding && Time.time >= _stumbleUntil)
+                    PlayAnim("run");
+                return;
+            }
+
+            transform.position = new Vector3(pos.x, y, 0f);
+        }
+
+        /// <summary>Actions bufferisées à l'atterrissage. True si une action part.</summary>
+        private bool TryBufferedActions()
+        {
+            if (_slideOnLand || _bufferedSlideUntil >= Time.time)
+            {
+                // La glissade bufferisée ne part que si elle a été demandée en l'air.
                 if (_slideOnLand)
                 {
                     _slideOnLand = false;
                     StartSlide();
+                    return true;
                 }
-                else if (_bufferedJumpUntil >= Time.time)
-                {
-                    _bufferedJumpUntil = -1f;
-                    DoJump();
-                }
-                else if (!IsSliding && Time.time >= _stumbleUntil)
-                {
-                    PlayAnim("run");
-                }
-                return;
             }
-
-            transform.position = new Vector3(transform.position.x, y, 0f);
+            if (_bufferedJumpUntil >= Time.time)
+            {
+                DoJump();
+                return true;
+            }
+            return false;
         }
 
         private void TickLean(float dt)
         {
-            // Inclinaison latérale selon la vitesse de voie + tangage en l'air.
-            float roll = Mathf.Clamp(-_laneVelocityX * 2.4f, -20f, 20f);
+            float roll = Mathf.Clamp(-_laneVelocityX * 2.2f, -20f, 20f);
             float pitch = 0f;
-            if (!IsGrounded)
+            if (!_grounded)
                 pitch = _verticalVelocity > 0f ? -7f : 9f;
             Quaternion target = Quaternion.Euler(pitch, 0f, roll);
-            transform.rotation = Quaternion.Slerp(transform.rotation, target, 1f - Mathf.Exp(-10f * dt));
+            transform.rotation = Quaternion.Slerp(transform.rotation, target, 1f - Mathf.Exp(-11f * dt));
         }
 
         private float CurrentSpeedFactor()
         {
             if (GM == null) return 1f;
             float baseSpeed = GameCatalog.Track(GM.CurrentTrack).BaseSpeed;
-            return Mathf.Clamp(GM.EffectiveSpeed / baseSpeed, 0.8f, 1.65f);
+            return Mathf.Clamp(GM.EffectiveSpeed / baseSpeed, 0.8f, 1.8f);
         }
 
         private void UpdateCameraFov(float dt)
@@ -534,23 +787,33 @@ namespace PereNoelDash
             if (!ControlCameraFov) return;
             if (_camera == null) _camera = Camera.main;
             if (_camera == null) return;
-            float target = IsSprinting ? SprintCameraFov : BaseCameraFov;
+            float speed01 = GM != null
+                ? Mathf.Clamp01((GM.EffectiveSpeed - 11f) / 16f) : 0f;
+            float target = BaseCameraFov + speed01 * 5f;
+            if (IsSprinting || IsRocketing) target = BoostCameraFov;
+            if (IsStumbling) target -= 4f;
             _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, target, 1f - Mathf.Exp(-4.5f * dt));
         }
 
-        // ================= Visuels procéduraux (bouclier / aimant) =================
+        // ================= Visuels procéduraux =================
 
         private void UpdatePowerVisuals(float dt)
         {
             _visualTime += dt;
 
-            if (HasShield && !_dead)
+            bool shield = HasShield && !_dead;
+            if (_animator != null && shield != _shieldVisualActive)
+            {
+                _shieldVisualActive = shield;
+                _animator.SetShieldActive(shield);
+            }
+            if (shield)
             {
                 if (_shieldBubble == null) _shieldBubble = BuildShieldBubble();
                 _shieldBubble.SetActive(true);
-                float pulse = 1.65f + Mathf.Sin(_visualTime * 5f) * 0.07f;
+                float pulse = 1.55f + Mathf.Sin(_visualTime * 5f) * 0.06f;
                 _shieldBubble.transform.localScale = new Vector3(pulse, pulse, pulse);
-                _shieldBubble.transform.localPosition = new Vector3(0f, 1.05f, 0f);
+                _shieldBubble.transform.localPosition = new Vector3(0f, 1.0f, 0f);
             }
             else if (_shieldBubble != null)
             {
@@ -562,11 +825,24 @@ namespace PereNoelDash
                 if (_magnetRing == null) _magnetRing = BuildMagnetRing();
                 _magnetRing.SetActive(true);
                 _magnetRing.transform.localPosition = new Vector3(0f, 0.9f, 0f);
-                _magnetRing.transform.Rotate(0f, 140f * dt, 0f, Space.Self);
+                _magnetRing.transform.Rotate(0f, 150f * dt, 0f, Space.Self);
             }
             else if (_magnetRing != null)
             {
                 _magnetRing.SetActive(false);
+            }
+
+            if ((IsRocketing || HasInvincibility) && !_dead)
+            {
+                if (_rocketFlames == null) _rocketFlames = BuildRocketFlames();
+                _rocketFlames.SetActive(true);
+                float flicker = 1f + Mathf.Sin(_visualTime * 34f) * 0.18f;
+                _rocketFlames.transform.localScale = new Vector3(1f, 1f, flicker);
+                _rocketFlames.transform.localPosition = new Vector3(0f, 0.85f, -0.55f);
+            }
+            else if (_rocketFlames != null)
+            {
+                _rocketFlames.SetActive(false);
             }
         }
 
@@ -578,7 +854,7 @@ namespace PereNoelDash
             bubble.transform.SetParent(transform, false);
             Renderer renderer = bubble.GetComponent<Renderer>();
             renderer.sharedMaterial = TrackManager.UrpMaterial(
-                DesignSystem.ElectricCyan, 0.28f, DesignSystem.ElectricCyan, 0.6f);
+                DesignSystem.ElectricCyan, 0.22f, DesignSystem.ElectricCyan, 0.6f);
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             return bubble;
         }
@@ -597,8 +873,8 @@ namespace PereNoelDash
                 bead.transform.SetParent(ring.transform, false);
                 float angle = i * Mathf.PI * 2f / 8f;
                 bead.transform.localPosition =
-                    new Vector3(Mathf.Cos(angle) * 1.05f, 0f, Mathf.Sin(angle) * 1.05f);
-                bead.transform.localScale = new Vector3(0.16f, 0.16f, 0.16f);
+                    new Vector3(Mathf.Cos(angle) * 1.0f, 0f, Mathf.Sin(angle) * 1.0f);
+                bead.transform.localScale = new Vector3(0.15f, 0.15f, 0.15f);
                 Renderer renderer = bead.GetComponent<Renderer>();
                 renderer.sharedMaterial = material;
                 renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -606,6 +882,28 @@ namespace PereNoelDash
             return ring;
         }
 
+        private GameObject BuildRocketFlames()
+        {
+            GameObject flames = new GameObject("RocketFlames");
+            flames.transform.SetParent(transform, false);
+            Material orange = TrackManager.UrpMaterial(
+                DesignSystem.Hex(0xF97316), 0.85f, DesignSystem.Hex(0xF97316), 1.8f);
+            Material gold = TrackManager.UrpMaterial(
+                DesignSystem.PremiumGold, 0.9f, DesignSystem.PremiumGold, 2.0f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                GameObject cone = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                cone.name = "Flame";
+                Destroy(cone.GetComponent<Collider>());
+                cone.transform.SetParent(flames.transform, false);
+                cone.transform.localPosition = new Vector3(side * 0.28f, 0f, -0.35f);
+                cone.transform.localScale = new Vector3(0.34f, 0.34f, 0.95f);
+                Renderer renderer = cone.GetComponent<Renderer>();
+                renderer.sharedMaterial = side < 0 ? orange : gold;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            return flames;
+        }
 
         /// <summary>Évite de relancer la même animation en boucle (run/idle).</summary>
         private void PlayAnim(string state, bool force = false)

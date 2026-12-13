@@ -5,32 +5,18 @@ using UnityEngine;
 namespace PereNoelDash
 {
     /// <summary>
-    /// Piste défilante, génération procédurale validée, collisions déterministes
-    /// au franchissement du plan Z = 0 (joueur fixe), mécaniques de circuit.
+    /// Piste défilante FROST RUN : génération dense et validée (TrackPlanner),
+    /// trains de Noël longs à toit courable via rampes, wagons, barrières
+    /// SAUTE, arches GLISSE, bonhommes/boules/murs ESQUIVE, pièces étoile
+    /// dorées en lignes/arcs/zigzags, power-ups fréquents, collisions avec
+    /// trébuchement (PlayerController.RegisterHit) plutôt que mort immédiate.
     ///
-    /// PRIORITÉ (Mustapha) : Niko + Royaume de glace parfaitement jouable.
-    /// La mécanique glace est donc soignée (plaque annoncée par panneau
-    /// « GLACE ! », phrase d'alerte, glissement latéral sous-amorti côté
-    /// PlayerController). Les badges SAUTE / GLISSE / ESQUIVE sont ceux de
-    /// l'ObstacleFactory (billboard ObstacleView.Badge) : affichés en
-    /// permanence par défaut, astuces tutoriel en plus sur les 3 premières
-    /// rangées. ShowObstacleBadges permet de les masquer (mode expert).
-    /// Les mécaniques néon / jungle / désert sont des hooks minimaux
-    /// fonctionnels, à approfondir seulement quand la glace sera excellente.
-    ///
-    /// API SUPPOSÉE de l'expert DA :
-    ///  - ObstacleFactory.Create(TrackId, ObstacleAction, int lane) -> GameObject
-    ///    avec ObstacleView { int Lane; ObstacleAction Action; string CauseFr;
-    ///    string CauseEn; } sur la racine ou un enfant. Origine au sol (y=0),
-    ///    centré sur la voie, profondeur ~1 unité. Sémantique des actions :
-    ///    Jump = obstacle bas à sauter, Slide = obstacle haut à glisser dessous,
-    ///    Dodge = bloc plein infranchissable (changer de voie),
-    ///    Ramp = tremplin qui propulse (jamais de crash).
-    ///  - CollectibleFactory.Create(CollectibleType, PowerUpType) -> GameObject
-    ///    avec CollectibleView { CollectibleType Type; PowerUpType PowerUp; }.
-    ///    Origine au centre de l'objet (on le place à y = 0,9 au sol, ~2,0 en l'air).
-    ///  - TrackEnvironmentFactory : voir SegmentSpawner.
-    /// Matériaux procéduraux : URP/Lit uniquement (URP obligatoire).
+    /// Coordonnée de génération : distance absolue de course D. Un item à la
+    /// distance D est affiché à z = D - TrackDistance (joueur en z = 0).
+    /// Les items ne sont plus parentés aux segments de décor : ils défilent
+    /// ici, ce qui autorise les trains plus longs qu'un segment et un
+    /// pooling propre. Zéro allocation par frame en régime établi (buffers
+    /// et pools réutilisés, aucun LINQ, aucune chaîne dans la boucle).
     /// </summary>
     public class TrackManager : MonoBehaviour
     {
@@ -53,7 +39,16 @@ namespace PereNoelDash
             get { return GameManager.Instance != null ? GameManager.Instance.Distance : 0f; }
         }
 
-        /// <summary>Afficher les badges d'action de la factory (défaut : oui).</summary>
+        /// <summary>Distance de piste (inclut la décélération post-crash).</summary>
+        public float TrackDistance { get { return Distance + _extraScroll; } }
+
+        /// <summary>Difficulté 0..1 à la position courante (HUD/debug).</summary>
+        public float Difficulty01 { get { return TrackPlanner.DifficultyAt(TrackDistance); } }
+
+        /// <summary>Planificateur de génération (lecture : tests/debug).</summary>
+        public TrackPlanner Planner { get { return _planner; } }
+
+        /// <summary>Afficher les badges d'action (défaut : oui).</summary>
         public bool ShowObstacleBadges = true;
 
         /// <summary>"ice", "boost", "wind_warning", "wind_push", "wind_braced".</summary>
@@ -68,33 +63,41 @@ namespace PereNoelDash
             public ItemKind Kind;
             public GameObject Object;
             public Transform Transform;
-            public SegmentSpawner.SegmentSlot Slot;
             public float PrevZ;
             public bool Evaluated;
+            public bool Collected;
+            public int PoolKey;
+            public float FrontDistance; // distance absolue du front (-Z)
+            public float BackDistance;
             // Obstacle
             public int Lane;
             public ObstacleAction Action;
+            public ObstacleKind ObstacleKind;
             public ObstacleView ObstacleView;
+            public float Length;
+            public float TopY;
+            public float BaseY;
+            public bool HasRamp;
+            public bool OnRoof;
+            public bool HitResolved;
             public string TutorialHint;
             public bool HintShown;
             // Collectible
             public CollectibleType CollectibleType;
             public PowerUpType PowerUp;
+            public FrostPowerUpType FrostPowerUp;
             public CollectibleView CollectibleView;
-            public float BaseY;
             public bool Magnetized;
             // Zone
             public ZoneKind Zone;
             public int WindDirection;
             public bool WarningShown;
             public float WarningTime;
-            public int PoolKey; // clé du pool d'origine, figée à la création
-            public float RowZ; // z de rangée (anti double near-miss)
         }
 
         private SegmentSpawner _spawner;
         private Transform _poolRoot;
-        private readonly List<TrackItem> _items = new List<TrackItem>(96);
+        private readonly List<TrackItem> _items = new List<TrackItem>(192);
         private readonly Stack<TrackItem> _itemPool = new Stack<TrackItem>();
         private readonly Dictionary<int, Stack<GameObject>> _obstaclePool =
             new Dictionary<int, Stack<GameObject>>();
@@ -103,17 +106,15 @@ namespace PereNoelDash
         private readonly Dictionary<int, Stack<GameObject>> _zonePool =
             new Dictionary<int, Stack<GameObject>>();
 
-        // ---- État de génération (coordonnées monde z, joueur en 0) ----
+        private readonly TrackPlanner _planner = new TrackPlanner(12345);
+        private readonly List<PlannedObstacle> _beatBuffer = new List<PlannedObstacle>(6);
         private bool _trackSet;
-        private float _nextRowZ;
-        private float _nextGiftZ;
-        private float _nextPowerUpZ;
-        private float _nextZoneZ;
-        private int _rowIndex;
-        private readonly int[] _prevRow = { -1, -1, -1 }; // action par voie, -1 = libre
-        private float _prevRowZ;
+        private float _extraScroll;
+        private float _nextCoinDistance;
+        private float _nextPowerUpDistance;
+        private float _nextZoneDistance;
         private int _lastSafeLane;
-        private float _lastNearMissRowZ = -100f;
+        private float _lastNearMissDistance = -100f;
 
         private float _decelSpeed;
         private GameState _lastState = GameState.Boot;
@@ -132,6 +133,7 @@ namespace PereNoelDash
             if (_spawner == null) _spawner = gameObject.AddComponent<SegmentSpawner>();
             _spawner.EnsureInitialized();
             _spawner.OnSegmentRecycled += HandleSegmentRecycled;
+            PowerUpManager.Ensure(transform);
 
             GameObject pool = new GameObject("ItemPool");
             pool.transform.SetParent(transform, false);
@@ -158,45 +160,39 @@ namespace PereNoelDash
         {
             IsPreview = false;
             ClearAllItems();
-            ResetGeneration();
+            _extraScroll = 0f;
+            _planner.Reset(UnityEngine.Random.Range(1, int.MaxValue));
+            _nextCoinDistance = 12f;      // pièces dès les premières secondes
+            _nextPowerUpDistance = 135f;  // premier power-up tôt
+            _lastSafeLane = 0;
+            _lastNearMissDistance = -100f;
+            switch (CurrentTrack)
+            {
+                case TrackId.IceKingdom: _nextZoneDistance = 210f; break;
+                case TrackId.NeonCity: _nextZoneDistance = 200f; break;
+                case TrackId.GoldenDesert: _nextZoneDistance = 220f; break;
+                default: _nextZoneDistance = float.MaxValue; break;
+            }
+            PowerUpManager powerUps = PowerUpManager.Instance;
+            if (powerUps != null) powerUps.ResetForRun();
             _spawner.ResetPositions();
             FillAllSegments();
             _decelSpeed = 0f;
             _pendingWindDirection = 0;
         }
 
-        /// <summary>Décor statique pour les menus, avec quelques cadeaux décoratifs.</summary>
+        /// <summary>Décor statique pour les menus, avec pièces/cadeaux décoratifs.</summary>
         public void BuildPreview(TrackId track)
         {
             SetTrack(track);
             IsPreview = true;
             ClearAllItems();
-            ResetGeneration();
+            _extraScroll = 0f;
             _spawner.ResetPositions();
-            // Lignes de cadeaux décoratives, aucun obstacle.
-            PlaceGiftLine(_spawner.Slots[2], 0, -4f, 5, CollectibleType.Gift, false);
-            PlaceGiftLine(_spawner.Slots[3], -1, 0f, 4, CollectibleType.Star, false);
-            PlaceGiftLine(_spawner.Slots[4], 1, 2f, 4, CollectibleType.Gift, false);
+            PlaceCoinLine(0, TrackDistance + 18f, 6, CollectibleType.Star, 0.85f);
+            PlaceCoinLine(-1, TrackDistance + 34f, 5, CollectibleType.Gift, 0.85f);
+            PlaceCoinLine(1, TrackDistance + 48f, 5, CollectibleType.Star, 0.85f);
             _decelSpeed = 0f;
-        }
-
-        private void ResetGeneration()
-        {
-            _nextRowZ = 55f;        // première rangée après une zone sûre
-            _nextGiftZ = 16f;        // cadeaux tôt pour guider
-            _nextPowerUpZ = 260f;
-            _rowIndex = 0;
-            _prevRow[0] = _prevRow[1] = _prevRow[2] = -1;
-            _prevRowZ = 0f;
-            _lastSafeLane = 0;
-            _lastNearMissRowZ = -100f;
-            switch (CurrentTrack)
-            {
-                case TrackId.IceKingdom: _nextZoneZ = 200f; break;
-                case TrackId.NeonCity: _nextZoneZ = 190f; break;
-                case TrackId.GoldenDesert: _nextZoneZ = 210f; break;
-                default: _nextZoneZ = float.MaxValue; break; // jungle : cadeaux dorés
-            }
         }
 
         // ================= Boucle =================
@@ -206,47 +202,117 @@ namespace PereNoelDash
             GameState state = GM != null ? GM.State : GameState.Boot;
 
             if (state == GameState.GameOver && _lastState == GameState.Playing)
-                _decelSpeed = GM.EffectiveSpeed; // le monde s'arrête en douceur
+                _decelSpeed = GM.EffectiveSpeed;
             _lastState = state;
 
             float dt = Time.deltaTime;
             if (state == GameState.Playing)
             {
-                _spawner.Move(CurrentSpeed * dt);
-                UpdateItems(dt, true);
+                float dz = CurrentSpeed * dt;
+                _spawner.Move(dz);
+                UpdateSupportHeight();
+                UpdateItems(dt, dz, true);
                 UpdatePendingWind(dt);
             }
             else if (state == GameState.GameOver && _decelSpeed > 0f)
             {
                 _decelSpeed = Mathf.Max(0f, _decelSpeed - 26f * dt);
-                _spawner.Move(_decelSpeed * dt);
-                UpdateItems(dt, false); // défilement visuel, aucune collision
+                float dz = _decelSpeed * dt;
+                _extraScroll += dz;
+                _spawner.Move(dz);
+                UpdateItems(dt, dz, false);
             }
         }
 
-        private void UpdateItems(float dt, bool collisions)
+        /// <summary>
+        /// Sol sous le joueur : rampe de train (montée progressive) ou toit
+        /// de train/wagon si le joueur est dessus / en train d'y atterrir.
+        /// Jamais de téléportation depuis le sol contre un train.
+        /// </summary>
+        private void UpdateSupportHeight()
+        {
+            PlayerController player = Player;
+            if (player == null) return;
+            float support = 0f;
+            float playerY = player.JumpHeight;
+
+            for (int i = 0; i < _items.Count; i++)
+            {
+                TrackItem item = _items[i];
+                if (item.Kind != ItemKind.Obstacle || item.Collected) continue;
+                float z = item.Transform.position.z;
+                float frontZ = z - item.Length * 0.5f;
+                float backZ = z + item.Length * 0.5f;
+                if (frontZ > 0f || backZ < 0f) continue;
+                if (Mathf.Abs(player.LaneX - TrackLayout.LaneX(item.Lane)) > 1.02f) continue;
+
+                if (item.ObstacleKind == ObstacleKind.TrainRamp)
+                {
+                    float progress = Mathf.Clamp01((0f - frontZ) / item.Length);
+                    float rampHeight = progress * TrackPlanner.TrainRoofHeight;
+                    if (playerY >= rampHeight - 0.85f)
+                        support = Mathf.Max(support, rampHeight);
+                }
+                else if (item.TopY > 1.2f)
+                {
+                    if (playerY >= item.TopY - 0.80f || player.IsOnRoof)
+                        support = Mathf.Max(support, item.TopY);
+                }
+            }
+            player.SetSupportHeight(support);
+        }
+
+        private void UpdateItems(float dt, float dz, bool collisions)
         {
             PlayerController player = Player;
             for (int i = _items.Count - 1; i >= 0; i--)
             {
                 TrackItem item = _items[i];
-                float z = item.Transform.position.z;
+                Vector3 pos = item.Transform.position;
+                item.PrevZ = pos.z;
+
+                if (item.Collected)
+                {
+                    // Animation de collecte sur place, retour au pool à la fin.
+                    if (!item.Object.activeSelf)
+                    {
+                        _items.RemoveAt(i);
+                        ReturnItem(item);
+                    }
+                    continue;
+                }
+
+                float move = dz;
+                if (collisions && item.Kind == ItemKind.Obstacle &&
+                    item.ObstacleKind == ObstacleKind.GiantSnowball &&
+                    pos.z < 42f && pos.z > -4f)
+                {
+                    // Boule roulante : elle avance vers le joueur (activation
+                    // à 46 m pour ne pas casser la planification).
+                    float roll = (1.5f + Difficulty01 * 0.9f) * dt;
+                    move += roll;
+                    item.FrontDistance -= roll;
+                    item.BackDistance -= roll;
+                    if (item.ObstacleView != null) item.ObstacleView.Roll(move);
+                }
+
+                pos.z -= move;
+                item.Transform.position = pos;
 
                 if (collisions && player != null)
                 {
                     if (item.Kind == ItemKind.Collectible)
-                        UpdateCollectible(item, player, dt, ref z);
+                        UpdateCollectible(item, player, dt);
                     else if (item.Kind == ItemKind.Obstacle)
-                        UpdateObstacle(item, player, z);
+                        UpdateObstacle(item, player);
                     else
-                        UpdateZone(item, player, z);
+                        UpdateZone(item, player);
+                    if (item.Collected) continue;
+                    pos = item.Transform.position;
                 }
 
-                item.PrevZ = z;
-
-                bool collectedAndHidden = item.Kind == ItemKind.Collectible &&
-                    item.Evaluated && !item.Object.activeSelf;
-                if (z < -14f || collectedAndHidden)
+                float backZ = pos.z + (item.Kind == ItemKind.Obstacle ? item.Length * 0.5f : 0f);
+                if (backZ < -15f)
                 {
                     _items.RemoveAt(i);
                     ReturnItem(item);
@@ -254,45 +320,62 @@ namespace PereNoelDash
             }
         }
 
-        // ================= Collisions =================
+        // ================= Collisions obstacles =================
 
-        private void UpdateObstacle(TrackItem item, PlayerController player, float z)
+        private void UpdateObstacle(TrackItem item, PlayerController player)
         {
-            // Astuce tutoriel annoncée à l'approche des 3 premières rangées.
-            if (!item.HintShown && item.TutorialHint != null && item.PrevZ > 32f && z <= 32f)
+            float z = item.Transform.position.z;
+            float frontZ = z - item.Length * 0.5f;
+            float prevFrontZ = item.PrevZ - item.Length * 0.5f;
+
+            if (!item.HintShown && item.TutorialHint != null && prevFrontZ > 34f && frontZ <= 34f)
             {
                 item.HintShown = true;
                 if (GM != null) GM.EmitPhrase(item.TutorialHint);
             }
 
-            if (item.Evaluated || item.PrevZ <= 0f || z > 0f) return;
-            item.Evaluated = true;
-            if (GM == null) return;
+            if (item.HitResolved || GM == null) return;
 
-            float dx = player.LaneX - TrackLayout.LaneX(item.Lane);
-            float absDx = Mathf.Abs(dx);
+            float dx = Mathf.Abs(player.LaneX - TrackLayout.LaneX(item.Lane));
+            bool inLane = dx < 0.95f;
+            float relativeY = player.JumpHeight - item.BaseY;
 
-            if (item.Action == ObstacleAction.Ramp)
+            // Rampe de train : le support fait le travail, on récompense l'entrée.
+            if (item.ObstacleKind == ObstacleKind.TrainRamp)
             {
-                if (absDx < 1.0f)
+                if (prevFrontZ > 0f && frontZ <= 0f)
                 {
-                    player.LaunchFromRamp();
-                    GM.RegisterRamp();
+                    item.HitResolved = true;
+                    if (inLane && player.JumpHeight < 1.2f) GM.RegisterRamp();
                 }
                 return;
             }
 
-            if (absDx >= 0.95f)
+            bool longBlock = item.ObstacleKind == ObstacleKind.Wagon ||
+                             item.ObstacleKind == ObstacleKind.ChristmasTrain;
+
+            // Entrée latérale contre un train/wagon déjà à hauteur du joueur.
+            if (longBlock && frontZ <= 0f && z + item.Length * 0.5f > 0f && inLane &&
+                player.JumpHeight < item.TopY - 0.55f && item.Evaluated)
             {
-                // Frôlement : ESQUIVE sur voie adjacente, ou passage entre deux voies.
-                bool adjacentDodge = item.Action == ObstacleAction.Dodge && absDx < 2.65f;
-                bool squeezedPast = absDx < 1.6f;
+                ResolveHit(item, player, true);
+                return;
+            }
+
+            if (item.Evaluated || prevFrontZ <= 0f || frontZ > 0f) return;
+            item.Evaluated = true;
+
+            if (!inLane)
+            {
+                bool adjacentDodge = item.Action == ObstacleAction.Dodge && dx < 2.65f;
+                bool squeezedPast = dx < 1.6f;
                 if ((adjacentDodge || squeezedPast) &&
-                    Mathf.Abs(item.RowZ - _lastNearMissRowZ) > 1f)
+                    Mathf.Abs(item.FrontDistance - _lastNearMissDistance) > 2f)
                 {
-                    _lastNearMissRowZ = item.RowZ;
+                    _lastNearMissDistance = item.FrontDistance;
                     GM.RegisterNearMiss();
                 }
+                if (!longBlock) item.HitResolved = true;
                 return;
             }
 
@@ -301,45 +384,65 @@ namespace PereNoelDash
             switch (item.Action)
             {
                 case ObstacleAction.Jump:
-                    passed = player.JumpHeight >= 0.55f;
-                    closeCall = passed && player.JumpHeight < 0.92f;
+                    passed = relativeY >= 0.55f;
+                    closeCall = passed && relativeY < 0.92f;
                     break;
                 case ObstacleAction.Slide:
-                    passed = player.IsSliding && player.JumpHeight < 0.35f;
+                    passed = player.IsSliding && relativeY < 0.35f;
                     break;
-                default: // Dodge : infranchissable dans la voie
-                    passed = false;
+                default: // Dodge : super saut par-dessus, ou toit de train
+                    if (longBlock)
+                        passed = player.JumpHeight >= item.TopY - 0.55f;
+                    else
+                        passed = relativeY >= 1.78f;
                     break;
             }
 
             if (passed)
             {
+                // Train/wagon : rester vigilant à l'entrée latérale si le
+                // joueur redescend du toit contre le flanc.
+                if (!longBlock) item.HitResolved = true;
                 GM.RegisterObstaclePassed();
-                if (closeCall && Mathf.Abs(item.RowZ - _lastNearMissRowZ) > 1f)
+                if (closeCall && Mathf.Abs(item.FrontDistance - _lastNearMissDistance) > 2f)
                 {
-                    _lastNearMissRowZ = item.RowZ;
+                    _lastNearMissDistance = item.FrontDistance;
                     GM.RegisterNearMiss();
                 }
                 return;
             }
 
-            // Choc.
-            if (player.IsSprinting)
+            ResolveHit(item, player, item.Action == ObstacleAction.Dodge);
+        }
+
+        private void ResolveHit(TrackItem item, PlayerController player, bool heavy)
+        {
+            item.HitResolved = true;
+            string cause = CrashCause(item);
+            HitOutcome outcome = player.RegisterHit(heavy, cause);
+            bool longBlock = item.ObstacleKind == ObstacleKind.Wagon ||
+                             item.ObstacleKind == ObstacleKind.ChristmasTrain;
+            switch (outcome)
             {
-                item.Object.SetActive(false); // détruit au sprint
-                GM.RegisterObstacleSmashed();
-            }
-            else if (player.IsInvincible)
-            {
-                // Grâce post-bouclier / reprise : on traverse sans pénalité.
-            }
-            else if (player.ConsumeShield())
-            {
-                item.Object.SetActive(false);
-            }
-            else
-            {
-                GM.GameOver(CrashCause(item));
+                case HitOutcome.Smashed:
+                    if (!longBlock) item.Object.SetActive(false);
+                    GM.RegisterObstacleSmashed();
+                    break;
+                case HitOutcome.ShieldAbsorbed:
+                    if (!longBlock) item.Object.SetActive(false);
+                    break;
+                case HitOutcome.Stumbled:
+                    // On traverse l'obstacle court en trébuchant ; le train
+                    // reste, mais HitResolved empêche tout second choc.
+                    if (!longBlock) item.Object.SetActive(false);
+                    break;
+                case HitOutcome.Fatal:
+                    // Capture animée par le poursuivant (il appelle GameOver
+                    // après l'étreinte, même cause) ; repli immédiat sinon.
+                    if (ChaserController.Instance == null) GM.GameOver(cause);
+                    break;
+                default: // PassedGrace : on traverse sans pénalité
+                    break;
             }
         }
 
@@ -361,72 +464,82 @@ namespace PereNoelDash
             }
         }
 
-        private void UpdateCollectible(TrackItem item, PlayerController player, float dt, ref float z)
+        // ================= Collectibles =================
+
+        private void UpdateCollectible(TrackItem item, PlayerController player, float dt)
         {
             if (item.Evaluated) return;
+            Vector3 pos = item.Transform.position;
 
-            // Rotation/flottement gérés par CollectibleView (nœud Visual).
-
-            // Aimant : attire les collectibles proches vers le joueur.
+            // Aimant (Zia / power-up) : pièces et cadeaux, pas les power-ups.
             if (player.HasMagnet && item.CollectibleType != CollectibleType.PowerUp &&
-                z > -1f && z < player.MagnetRadius)
+                pos.z > -1.5f && pos.z < player.MagnetRadius &&
+                Mathf.Abs(player.LaneX - pos.x) < 3.6f)
             {
-                Vector3 pos = item.Transform.position;
-                float dx = player.LaneX - pos.x;
-                if (Mathf.Abs(dx) < 3.4f)
+                item.Magnetized = true;
+                Vector3 target = new Vector3(player.LaneX,
+                    player.JumpHeight + 0.9f, 0f);
+                Vector3 next = Vector3.MoveTowards(pos, target, 30f * dt);
+                item.Transform.position = next;
+                if (Vector3.Distance(next, target) < 0.85f)
                 {
-                    item.Magnetized = true;
-                    Vector3 target = new Vector3(player.LaneX, 1.0f + player.JumpHeight * 0.7f, 0f);
-                    Vector3 next = Vector3.MoveTowards(pos, target, 27f * dt);
-                    item.Transform.position = next;
-                    z = next.z;
-                    if (Vector3.Distance(next, target) < 0.85f)
-                    {
-                        Collect(item);
-                        return;
-                    }
+                    Collect(item);
+                    return;
                 }
+                pos = next;
             }
 
-            if (item.PrevZ <= 0f || z > 0f) return;
+            if (item.PrevZ <= 0f || pos.z > 0f) return;
             item.Evaluated = true;
 
-            float laneDx = Mathf.Abs(player.LaneX - item.Transform.position.x);
-            if (laneDx >= 1.05f) return;
-
-            bool airItem = item.BaseY > 1.25f;
-            bool heightOk = airItem ? player.JumpHeight > 0.45f : player.JumpHeight < 1.5f;
-            if (heightOk) Collect(item);
+            if (Mathf.Abs(player.LaneX - pos.x) >= 1.05f) return;
+            float centerY = player.JumpHeight + (player.IsSliding ? 0.5f : 0.9f);
+            if (Mathf.Abs(centerY - item.BaseY) < 0.98f)
+                Collect(item);
         }
 
         private void Collect(TrackItem item)
         {
             item.Evaluated = true;
+            item.Collected = true;
+            Vector3 pos = item.Transform.position;
             if (item.CollectibleView != null)
-            {
-                // Animation de collecte sur place : détacher du segment qui
-                // continue de défiler, la vue se désactive toute seule.
-                item.Object.transform.SetParent(transform, true);
                 item.CollectibleView.PlayCollect();
-            }
             else
-            {
                 item.Object.SetActive(false);
+
+            PlayerController player = Player;
+            if (item.FrostPowerUp != FrostPowerUpType.None)
+            {
+                PowerUpManager.Ensure(transform).Activate(item.FrostPowerUp);
+                if (player != null)
+                {
+                    player.NotifyCollect(pos, true);
+                    player.AddAbilityCharge(0.05f);
+                }
             }
-            if (GM != null) GM.CollectItem(item.CollectibleType, item.PowerUp);
+            else if (GM != null)
+            {
+                GM.CollectItem(item.CollectibleType, item.PowerUp);
+                if (player != null)
+                    player.NotifyCollect(pos, item.CollectibleType != CollectibleType.Star);
+            }
         }
 
-        /// <summary>Grappin de Kai : collecte tous les trésors visibles (hors power-ups).</summary>
+        /// <summary>
+        /// Grappin de Kai : récompenses à COURTE distance (24 m), hors power-ups.
+        /// (Avant refonte : 65 m, trop généreux pour « courte distance ».)
+        /// </summary>
         public int CollectAllVisible()
         {
             int count = 0;
-            for (int i = _items.Count - 1; i >= 0; i--)
+            for (int i = 0; i < _items.Count; i++)
             {
                 TrackItem item = _items[i];
-                if (item.Kind != ItemKind.Collectible || item.Evaluated) continue;
+                if (item.Kind != ItemKind.Collectible || item.Evaluated || item.Collected) continue;
                 if (item.CollectibleType == CollectibleType.PowerUp) continue;
                 float z = item.Transform.position.z;
-                if (z < 0.5f || z > 65f) continue;
+                if (z < 0.5f || z > 24f) continue;
                 Collect(item);
                 count++;
             }
@@ -441,7 +554,9 @@ namespace PereNoelDash
                 TrackItem item = _items[i];
                 if (item.Kind != ItemKind.Obstacle) continue;
                 float z = item.Transform.position.z;
-                if (z > -2f && z < meters)
+                float frontZ = z - item.Length * 0.5f;
+                float backZ = z + item.Length * 0.5f;
+                if (backZ > -2f && frontZ < meters)
                 {
                     _items.RemoveAt(i);
                     ReturnItem(item);
@@ -451,9 +566,9 @@ namespace PereNoelDash
 
         // ================= Zones / mécaniques de circuit =================
 
-        private void UpdateZone(TrackItem item, PlayerController player, float z)
+        private void UpdateZone(TrackItem item, PlayerController player)
         {
-            // Annonces à l'approche : juste et prévisible, jamais en traître.
+            float z = item.Transform.position.z;
             if (!item.WarningShown)
             {
                 float warnDistance = item.Zone == ZoneKind.Wind ? 44f : 38f;
@@ -484,7 +599,6 @@ namespace PereNoelDash
             switch (item.Zone)
             {
                 case ZoneKind.Ice:
-                    // Les changements de voie glissent pendant quelques secondes.
                     player.SetIceSliding(2.8f);
                     PlaySfx("slide", 1.5f);
                     break;
@@ -500,8 +614,6 @@ namespace PereNoelDash
 
         private void ApplyWindGust(TrackItem item, PlayerController player)
         {
-            // Correction = le joueur a changé de voie contre le vent pendant
-            // l'alerte : il s'est préparé, la rafale ne le pousse pas.
             bool corrected = player.LastLaneChangeDirection == -item.WindDirection &&
                              item.WarningShown &&
                              player.LastLaneChangeTime >= item.WarningTime;
@@ -511,15 +623,12 @@ namespace PereNoelDash
                 GM.RegisterWindBraced();
                 return;
             }
-
-            // Équité : jamais de poussée si un obstacle arrive immédiatement.
             if (ObstacleWithin(0f, 7f))
             {
                 _pendingWindDirection = item.WindDirection;
                 _pendingWindTimer = 0.85f;
                 return;
             }
-
             EmitMechanic("wind_push");
             player.PushLane(item.WindDirection);
         }
@@ -563,16 +672,6 @@ namespace PereNoelDash
 
         private void HandleSegmentRecycled(SegmentSpawner.SegmentSlot slot)
         {
-            // Sécurité : retirer tout item encore parenté à ce slot.
-            for (int i = _items.Count - 1; i >= 0; i--)
-            {
-                if (_items[i].Slot == slot)
-                {
-                    TrackItem item = _items[i];
-                    _items.RemoveAt(i);
-                    ReturnItem(item);
-                }
-            }
             if (!IsPreview) FillSegment(slot);
         }
 
@@ -585,49 +684,51 @@ namespace PereNoelDash
 
         private void FillSegment(SegmentSpawner.SegmentSlot slot)
         {
-            float segStart = slot.CenterZ - TrackLayout.SegmentLength * 0.5f;
-            float segEnd = slot.CenterZ + TrackLayout.SegmentLength * 0.5f;
+            float segStartD = TrackDistance + slot.CenterZ - TrackLayout.SegmentLength * 0.5f;
+            float segEndD = segStartD + TrackLayout.SegmentLength;
 
-            // Rangées d'obstacles.
-            while (_nextRowZ < segEnd)
+            // Rangées d'obstacles (planificateur validé, route jamais vide).
+            while (_planner.NextBeatDistance < segEndD)
             {
-                if (_nextRowZ >= segStart)
-                    PlaceRow(slot, _nextRowZ - slot.CenterZ, _nextRowZ);
-                _nextRowZ += NextRowSpacing();
+                float beatDistance = _planner.NextBeatDistance;
+                PlannedBeat beat = _planner.GenerateNext(
+                    SpeedAtDistance(beatDistance), _beatBuffer);
+                _lastSafeLane = beat.SafeLane;
+                if (beatDistance < segStartD) continue;
+                SpawnBeat(beat);
             }
 
-            // Lignes de cadeaux / étoiles.
-            while (_nextGiftZ < segEnd)
+            // Pièces / cadeaux entre les rangées.
+            while (_nextCoinDistance < segEndD)
             {
-                if (_nextGiftZ >= segStart)
-                    PlaceGiftGroup(slot, _nextGiftZ - slot.CenterZ);
-                _nextGiftZ += UnityEngine.Random.Range(26f, 44f);
+                if (_nextCoinDistance >= segStartD)
+                    PlaceCoinPattern(_nextCoinDistance);
+                _nextCoinDistance += UnityEngine.Random.Range(13f, 20f);
             }
 
-            // Power-ups.
-            while (_nextPowerUpZ < segEnd)
+            // Power-ups fréquents mais pas banals.
+            while (_nextPowerUpDistance < segEndD)
             {
-                if (_nextPowerUpZ >= segStart)
-                    PlacePowerUp(slot, _nextPowerUpZ - slot.CenterZ);
-                _nextPowerUpZ += UnityEngine.Random.Range(240f, 340f);
+                if (_nextPowerUpDistance >= segStartD)
+                    PlacePowerUp(_nextPowerUpDistance);
+                _nextPowerUpDistance += UnityEngine.Random.Range(150f, 235f);
             }
 
             // Zones de mécanique de circuit.
-            while (_nextZoneZ < segEnd)
+            while (_nextZoneDistance < segEndD)
             {
-                if (_nextZoneZ < segStart)
+                if (_nextZoneDistance < segStartD)
                 {
-                    _nextZoneZ += ZoneInterval();
+                    _nextZoneDistance += ZoneInterval();
                     continue;
                 }
-                // Pas de zone collée à une rangée d'obstacles.
-                if (ObstacleNearZ(_nextZoneZ, 7f))
+                if (ObstacleNearDistance(_nextZoneDistance, 7f))
                 {
-                    _nextZoneZ += 13f;
+                    _nextZoneDistance += 13f;
                     continue;
                 }
-                PlaceZone(slot, _nextZoneZ - slot.CenterZ);
-                _nextZoneZ += ZoneInterval();
+                PlaceZone(_nextZoneDistance);
+                _nextZoneDistance += ZoneInterval();
             }
         }
 
@@ -635,67 +736,79 @@ namespace PereNoelDash
         {
             switch (CurrentTrack)
             {
-                case TrackId.IceKingdom: return UnityEngine.Random.Range(170f, 250f);
-                case TrackId.NeonCity: return UnityEngine.Random.Range(190f, 280f);
-                case TrackId.GoldenDesert: return UnityEngine.Random.Range(160f, 240f);
+                case TrackId.IceKingdom: return UnityEngine.Random.Range(180f, 260f);
+                case TrackId.NeonCity: return UnityEngine.Random.Range(200f, 290f);
+                case TrackId.GoldenDesert: return UnityEngine.Random.Range(170f, 250f);
                 default: return float.MaxValue;
             }
         }
 
-        private bool ObstacleNearZ(float worldZ, float margin)
+        private bool ObstacleNearDistance(float distance, float margin)
         {
             for (int i = 0; i < _items.Count; i++)
             {
                 TrackItem item = _items[i];
                 if (item.Kind != ItemKind.Obstacle) continue;
-                if (Mathf.Abs(item.Transform.position.z - worldZ) < margin) return true;
+                if (distance > item.FrontDistance - margin &&
+                    distance < item.BackDistance + margin) return true;
             }
             return false;
         }
 
-        private float SpeedAtDistance(float arrivalDistance)
+        /// <summary>Voie bloquée au sol à cette distance (train/wagon/bloc) ?</summary>
+        private bool LaneBlockedAt(int lane, float distance)
+        {
+            for (int i = 0; i < _items.Count; i++)
+            {
+                TrackItem item = _items[i];
+                if (item.Kind != ItemKind.Obstacle || item.Lane != lane || item.OnRoof) continue;
+                if (item.Action != ObstacleAction.Dodge) continue;
+                if (distance >= item.FrontDistance - 0.6f &&
+                    distance <= item.BackDistance + 0.6f) return true;
+            }
+            return false;
+        }
+
+        private float SpeedAtDistance(float courseDistance)
         {
             TrackDefinition def = GameCatalog.Track(CurrentTrack);
-            float t = 1f - Mathf.Exp(-arrivalDistance / 900f);
+            float t = 1f - Mathf.Exp(-Mathf.Max(0f, courseDistance) / 900f);
             return Mathf.Lerp(def.BaseSpeed, def.MaxSpeed, t);
         }
 
-        private float NextRowSpacing()
+        private void SpawnBeat(PlannedBeat beat)
         {
-            // Espacement selon la vitesse à l'arrivée : le temps de réaction
-            // reste juste (~0,9 s au début, ~0,56 s à vitesse max).
-            float arrival = Distance + _nextRowZ;
-            float speed = SpeedAtDistance(arrival);
-            float spacing = Mathf.Clamp(6.5f + speed * 0.32f, 10f, 15.5f);
-            if (_rowIndex <= 3) spacing = Mathf.Max(spacing, 16f); // tutoriel respirant
-            return spacing + UnityEngine.Random.Range(0f, 2.5f);
-        }
-
-        private void PlaceRow(SegmentSpawner.SegmentSlot slot, float localZ, float worldZ)
-        {
-            int[] row = GenerateRow(worldZ);
-
-            for (int laneIndex = 0; laneIndex < 3; laneIndex++)
+            for (int i = 0; i < _beatBuffer.Count; i++)
             {
-                int actionValue = row[laneIndex];
-                if (actionValue < 0) continue;
-                int lane = laneIndex - 1;
-                ObstacleAction action = (ObstacleAction)actionValue;
-                TrackItem item = SpawnObstacle(slot, lane, action, localZ, worldZ);
+                PlannedObstacle planned = _beatBuffer[i];
+                TrackItem item = SpawnObstacle(planned);
+                if (_planner.BeatIndex <= 3 && item != null)
+                    item.TutorialHint = TutorialHintFor(item.Action);
 
-                if (_rowIndex < 3)
-                    item.TutorialHint = TutorialHintFor(action);
-
-                // Arc d'étoiles au-dessus d'un obstacle à sauter : récompense le saut.
-                if (action == ObstacleAction.Jump && UnityEngine.Random.value < 0.4f)
-                    PlaceStarArc(slot, lane, localZ);
+                // Récompenses liées à l'obstacle.
+                if (planned.Kind == ObstacleKind.JumpBarrier ||
+                    planned.Kind == ObstacleKind.GiftCrates ||
+                    planned.Kind == ObstacleKind.FallenPine ||
+                    planned.Kind == ObstacleKind.IceBlocks)
+                {
+                    if (!planned.OnRoof && UnityEngine.Random.value < 0.42f)
+                        PlaceCoinArc(planned.Lane, planned.Distance, 0f);
+                }
+                else if (planned.Kind == ObstacleKind.SlideArch && !planned.OnRoof)
+                {
+                    if (UnityEngine.Random.value < 0.38f)
+                        PlaceCoinLine(planned.Lane, planned.Distance - 3.6f, 4,
+                            CollectibleType.Star, 0.55f);
+                }
+                else if (planned.Kind == ObstacleKind.ChristmasTrain && planned.HasRamp)
+                {
+                    // Ligne de pièces sur le toit : récompense la rampe.
+                    float roofY = TrackPlanner.TrainRoofHeight + 0.85f;
+                    int coins = Mathf.Min(9, Mathf.FloorToInt(planned.Length / 2.3f));
+                    PlaceCoinLine(planned.Lane,
+                        planned.FrontDistance + 2.2f, coins, CollectibleType.Star, roofY);
+                }
             }
-
-            _prevRow[0] = row[0];
-            _prevRow[1] = row[1];
-            _prevRow[2] = row[2];
-            _prevRowZ = worldZ;
-            _rowIndex++;
         }
 
         private string TutorialHintFor(ObstacleAction action)
@@ -709,275 +822,264 @@ namespace PereNoelDash
             }
         }
 
-        /// <summary>
-        /// Génère une rangée VALIDÉE : il existe toujours au moins une voie
-        /// franchissable, atteignable depuis la rangée précédente dans le temps
-        /// disponible, sans enchaînement vertical impossible (saut -> glissade
-        /// collés). Repli garanti si aucun candidat ne passe.
-        /// </summary>
-        private int[] GenerateRow(float worldZ)
-        {
-            float arrivalDistance = Distance + worldZ;
-            float spacing = Mathf.Max(6f, worldZ - _prevRowZ);
-            float timeAvailable = spacing / Mathf.Max(6f, SpeedAtDistance(arrivalDistance));
-
-            int[] candidate = new int[3];
-            for (int attempt = 0; attempt < 14; attempt++)
-            {
-                BuildCandidate(candidate, arrivalDistance);
-                if (IsRowFair(candidate, timeAvailable))
-                {
-                    RememberSafeLane(candidate);
-                    return candidate;
-                }
-            }
-
-            // Repli : un seul obstacle à sauter, hors de la voie sûre précédente.
-            candidate[0] = candidate[1] = candidate[2] = -1;
-            int lane = _lastSafeLane == 0 ? 1 : 0;
-            candidate[lane + 1] = (int)ObstacleAction.Jump;
-            RememberSafeLane(candidate);
-            return candidate;
-        }
-
-        private void BuildCandidate(int[] row, float arrivalDistance)
-        {
-            row[0] = row[1] = row[2] = -1;
-
-            // Tutoriel scripté : SAUTE, puis GLISSE, puis ESQUIVE, voie centrale.
-            if (_rowIndex == 0) { row[1] = (int)ObstacleAction.Jump; return; }
-            if (_rowIndex == 1) { row[1] = (int)ObstacleAction.Slide; return; }
-            if (_rowIndex == 2) { row[1] = (int)ObstacleAction.Dodge; return; }
-
-            float roll = UnityEngine.Random.value;
-            int obstacleCount;
-            if (arrivalDistance < 250f) obstacleCount = 1;
-            else if (arrivalDistance < 700f) obstacleCount = roll < 0.55f ? 1 : 2;
-            else obstacleCount = roll < 0.25f ? 1 : (roll < 0.8f ? 2 : 3);
-
-            if (obstacleCount == 3)
-            {
-                // Trois voies bloquées seulement si une seule action suffit.
-                ObstacleAction uniform = UnityEngine.Random.value < 0.5f
-                    ? ObstacleAction.Jump : ObstacleAction.Slide;
-                row[0] = row[1] = row[2] = (int)uniform;
-                return;
-            }
-
-            // Voies tirées sans doublon.
-            int first = UnityEngine.Random.Range(0, 3);
-            row[first] = (int)RandomAction();
-            if (obstacleCount == 2)
-            {
-                int second = (first + 1 + UnityEngine.Random.Range(0, 2)) % 3;
-                row[second] = (int)RandomAction();
-            }
-
-            // Tremplin occasionnel à la place d'un obstacle.
-            if (UnityEngine.Random.value < 0.09f)
-            {
-                for (int i = 0; i < 3; i++)
-                {
-                    if (row[i] >= 0 && row[i] != (int)ObstacleAction.Dodge)
-                    {
-                        row[i] = (int)ObstacleAction.Ramp;
-                        break;
-                    }
-                }
-            }
-        }
-
-        private ObstacleAction RandomAction()
-        {
-            float roll = UnityEngine.Random.value;
-            if (roll < 0.38f) return ObstacleAction.Jump;
-            if (roll < 0.72f) return ObstacleAction.Slide;
-            return ObstacleAction.Dodge;
-        }
-
-        private bool IsRowFair(int[] row, float timeAvailable)
-        {
-            int maxLaneChange = timeAvailable > 0.62f ? 2 : (timeAvailable > 0.34f ? 1 : 0);
-            int prevVerticalNeed = VerticalNeed(_prevRow); // 0 rien, 1 saut, 2 glissade
-
-            for (int laneIndex = 0; laneIndex < 3; laneIndex++)
-            {
-                int action = row[laneIndex];
-                if (action == (int)ObstacleAction.Dodge) continue; // voie infranchissable
-                int need = action == (int)ObstacleAction.Jump ? 1
-                    : action == (int)ObstacleAction.Slide ? 2 : 0;
-
-                // Enchaînement vertical opposé trop collé = impossible.
-                if (prevVerticalNeed != 0 && need != 0 && need != prevVerticalNeed &&
-                    timeAvailable < 0.8f)
-                    continue;
-
-                // Atteignable depuis une voie franchissable de la rangée précédente ?
-                for (int prevIndex = 0; prevIndex < 3; prevIndex++)
-                {
-                    if (_prevRow[prevIndex] == (int)ObstacleAction.Dodge) continue;
-                    if (Mathf.Abs(laneIndex - prevIndex) <= maxLaneChange)
-                        return true;
-                }
-            }
-            return false;
-        }
-
-        private int VerticalNeed(int[] row)
-        {
-            // Besoin vertical seulement si aucune voie libre / tremplin.
-            bool hasJump = false;
-            bool hasSlide = false;
-            for (int i = 0; i < 3; i++)
-            {
-                if (row[i] < 0 || row[i] == (int)ObstacleAction.Ramp) return 0;
-                if (row[i] == (int)ObstacleAction.Jump) hasJump = true;
-                if (row[i] == (int)ObstacleAction.Slide) hasSlide = true;
-            }
-            if (hasJump && !hasSlide) return 1;
-            if (hasSlide && !hasJump) return 2;
-            return 0;
-        }
-
-        private void RememberSafeLane(int[] row)
-        {
-            for (int i = 0; i < 3; i++)
-            {
-                if (row[i] < 0 || row[i] == (int)ObstacleAction.Ramp)
-                {
-                    _lastSafeLane = i - 1;
-                    return;
-                }
-            }
-            _lastSafeLane = 0;
-        }
-
         // ================= Placement d'items =================
 
-        private TrackItem SpawnObstacle(SegmentSpawner.SegmentSlot slot, int lane,
-            ObstacleAction action, float localZ, float worldZ)
+        private TrackItem SpawnObstacle(PlannedObstacle planned)
         {
-            GameObject obj = GetFromPool(_obstaclePool, ObstacleKey(action),
-                delegate { return ObstacleFactory.Create(CurrentTrack, action, lane); });
+            // Longueur bucketisée pour le pooling des trains/wagons.
+            float length = planned.Length;
+            if (planned.Kind == ObstacleKind.ChristmasTrain)
+                length = Mathf.Round(length / 2f) * 2f;
+            else if (planned.Kind == ObstacleKind.Wagon)
+                length = Mathf.Round(length);
+            int variant = planned.Variant % 3;
+            int key = (int)planned.Kind * 128 + Mathf.RoundToInt(length) * 4 + variant;
 
-            obj.transform.SetParent(slot.Root, false);
-            obj.transform.localPosition = new Vector3(TrackLayout.LaneX(lane), 0f, localZ);
-            obj.transform.localRotation = Quaternion.identity;
+            GameObject obj = PopFromPool(_obstaclePool, key);
+            if (obj == null)
+                obj = ObstacleFactory.CreateKind(CurrentTrack, planned.Kind,
+                    planned.Lane, length, variant, planned.HasRamp);
+
+            // Boule roulante : posée plus loin, son roulement l'amène
+            // approximativement à la distance planifiée (équité).
+            if (planned.Kind == ObstacleKind.GiantSnowball)
+                planned.Distance += 3.6f;
+            float baseY = planned.OnRoof ? TrackPlanner.TrainRoofHeight : 0f;
+            obj.transform.SetParent(transform, false);
+            obj.transform.position = new Vector3(
+                TrackLayout.LaneX(planned.Lane), baseY, planned.Distance - TrackDistance);
+            obj.transform.rotation = Quaternion.identity;
             obj.SetActive(true);
 
             ObstacleView view = obj.GetComponent<ObstacleView>();
-            if (view == null) view = obj.GetComponentInChildren<ObstacleView>(true);
             if (view != null)
             {
-                view.Lane = lane;
-                view.Action = action;
-                if (view.Badge != null)
-                    view.Badge.gameObject.SetActive(ShowObstacleBadges);
+                view.Lane = planned.Lane;
+                view.Action = TrackPlanner.ActionOf(planned.Kind);
+                view.Kind = planned.Kind;
+                view.Length = length;
+                view.HasRamp = planned.HasRamp;
+                view.OnRoof = planned.OnRoof;
+                view.SetBadgeVisible(ShowObstacleBadges);
                 if (view.BadgeLabel != null)
-                    view.BadgeLabel.text = BadgeText(action);
+                    view.BadgeLabel.text = BadgeText(planned.Kind, planned.HasRamp);
             }
 
             TrackItem item = RentItem();
             item.Kind = ItemKind.Obstacle;
             item.Object = obj;
             item.Transform = obj.transform;
-            item.Slot = slot;
-            item.Lane = lane;
-            item.Action = action;
+            item.Lane = planned.Lane;
+            item.Action = TrackPlanner.ActionOf(planned.Kind);
+            item.ObstacleKind = planned.Kind;
             item.ObstacleView = view;
-            item.PoolKey = ObstacleKey(action);
-            item.RowZ = worldZ;
-            item.PrevZ = worldZ;
+            item.Length = length;
+            item.BaseY = baseY;
+            item.TopY = view != null ? view.TopY : 0f;
+            item.HasRamp = planned.HasRamp;
+            item.OnRoof = planned.OnRoof;
+            item.PoolKey = key;
+            item.FrontDistance = planned.Distance - length * 0.5f;
+            item.BackDistance = planned.Distance + length * 0.5f;
+            item.PrevZ = obj.transform.position.z;
             _items.Add(item);
+
+            // Un long obstacle ne doit pas contenir de pièces au sol.
+            if (planned.IsLong) HideGroundCollectiblesInside(item);
             return item;
         }
 
-        private void PlaceGiftGroup(SegmentSpawner.SegmentSlot slot, float localZ)
+        private void HideGroundCollectiblesInside(TrackItem obstacle)
         {
-            // Souvent dans la voie sûre de la dernière rangée : guide le joueur.
-            int lane = UnityEngine.Random.value < 0.55f
-                ? _lastSafeLane
-                : UnityEngine.Random.Range(-1, 2);
-            CollectibleType type = UnityEngine.Random.value < 0.22f
-                ? CollectibleType.Star : CollectibleType.Gift;
-            bool air = UnityEngine.Random.value < 0.22f;
-            int count = UnityEngine.Random.Range(4, 7);
-            PlaceGiftLine(slot, lane, localZ, count, type, air);
-
-            // Cadeau doré rare en fin de ligne (plus fréquent en jungle).
-            float goldenChance = CurrentTrack == TrackId.Jungle ? 0.14f : 0.035f;
-            if (UnityEngine.Random.value < goldenChance)
+            for (int i = _items.Count - 1; i >= 0; i--)
             {
-                SpawnCollectible(slot, lane, CollectibleType.GoldenGift, PowerUpType.None,
-                    localZ + count * 2f, air ? 2.0f : 0.95f);
+                TrackItem item = _items[i];
+                if (item.Kind != ItemKind.Collectible || item.Collected) continue;
+                if (item.Lane != obstacle.Lane || item.BaseY > 1.6f) continue;
+                float d = (item.FrontDistance + item.BackDistance) * 0.5f;
+                if (d >= obstacle.FrontDistance && d <= obstacle.BackDistance)
+                {
+                    _items.RemoveAt(i);
+                    ReturnItem(item);
+                }
             }
         }
 
-        private void PlaceGiftLine(SegmentSpawner.SegmentSlot slot, int lane, float localZ,
-            int count, CollectibleType type, bool air)
+        private string BadgeText(ObstacleKind kind, bool hasRamp)
+        {
+            switch (TrackPlanner.ActionOf(kind))
+            {
+                case ObstacleAction.Jump: return French ? "↑ SAUTE" : "↑ JUMP";
+                case ObstacleAction.Slide: return French ? "↓ GLISSE" : "↓ SLIDE";
+                case ObstacleAction.Dodge:
+                    if (kind == ObstacleKind.ChristmasTrain && hasRamp)
+                        return French ? "↑ RAMPE / ESQUIVE" : "↑ RAMP / DODGE";
+                    return French ? "←→ ESQUIVE" : "←→ DODGE";
+                default: return French ? "RAMPE !" : "RAMP!";
+            }
+        }
+
+        // ---------- Pièces / cadeaux ----------
+
+        private void PlaceCoinPattern(float distance)
+        {
+            float roll = UnityEngine.Random.value;
+            int lane = UnityEngine.Random.value < 0.55f
+                ? _lastSafeLane : UnityEngine.Random.Range(-1, 2);
+            if (LaneBlockedAt(lane, distance))
+            {
+                lane = FreeLaneAt(distance);
+                if (lane < -1) return;
+            }
+            CollectibleType type = UnityEngine.Random.value < 0.78f
+                ? CollectibleType.Star : CollectibleType.Gift;
+
+            if (roll < 0.45f)
+            {
+                // Ligne droite (référence : pièces étoile dorées en file).
+                PlaceCoinLine(lane, distance, UnityEngine.Random.Range(5, 9), type, 0.85f);
+            }
+            else if (roll < 0.68f)
+            {
+                // Zigzag entre voies : oblige à bouger.
+                int count = 7;
+                int dir = lane >= 1 ? -1 : 1;
+                for (int i = 0; i < count; i++)
+                {
+                    int zigLane = Mathf.Clamp(lane + ((i / 2) % 2 == 0 ? 0 : dir), -1, 1);
+                    if (!LaneBlockedAt(zigLane, distance + i * 1.9f))
+                        SpawnCollectible(zigLane, type, FrostPowerUpType.None,
+                            distance + i * 1.9f, 0.85f);
+                }
+            }
+            else if (roll < 0.86f)
+            {
+                // Diagonale complète -1 -> +1 (ou inverse).
+                int dir = UnityEngine.Random.value < 0.5f ? 1 : -1;
+                for (int i = 0; i < 6; i++)
+                {
+                    int diagLane = Mathf.Clamp(-dir + Mathf.RoundToInt(i / 5f * 2f) * dir, -1, 1);
+                    if (!LaneBlockedAt(diagLane, distance + i * 2.1f))
+                        SpawnCollectible(diagLane, type, FrostPowerUpType.None,
+                            distance + i * 2.1f, 0.85f);
+                }
+            }
+            else
+            {
+                // Arc en l'air : récompense un saut libre.
+                PlaceCoinArc(lane, distance + 4f, 0f);
+            }
+
+            // Cadeau doré rare en fin de motif.
+            float goldenChance = CurrentTrack == TrackId.Jungle ? 0.10f : 0.03f;
+            if (UnityEngine.Random.value < goldenChance &&
+                !LaneBlockedAt(lane, distance + 12f))
+            {
+                SpawnCollectible(lane, CollectibleType.GoldenGift,
+                    FrostPowerUpType.None, distance + 12f, 0.95f);
+            }
+        }
+
+        private int FreeLaneAt(float distance)
+        {
+            for (int lane = -1; lane <= 1; lane++)
+                if (!LaneBlockedAt(lane, distance)) return lane;
+            return -2;
+        }
+
+        private void PlaceCoinLine(int lane, float startDistance, int count,
+            CollectibleType type, float y)
         {
             for (int i = 0; i < count; i++)
+                SpawnCollectible(lane, type, FrostPowerUpType.None,
+                    startDistance + i * 1.9f, y);
+        }
+
+        private void PlaceCoinArc(int lane, float centerDistance, float baseY)
+        {
+            SpawnCollectible(lane, CollectibleType.Star, FrostPowerUpType.None,
+                centerDistance - 2.4f, baseY + 1.45f);
+            SpawnCollectible(lane, CollectibleType.Star, FrostPowerUpType.None,
+                centerDistance - 1.2f, baseY + 1.95f);
+            SpawnCollectible(lane, CollectibleType.Star, FrostPowerUpType.None,
+                centerDistance, baseY + 2.10f);
+            SpawnCollectible(lane, CollectibleType.Star, FrostPowerUpType.None,
+                centerDistance + 1.2f, baseY + 1.95f);
+            SpawnCollectible(lane, CollectibleType.Star, FrostPowerUpType.None,
+                centerDistance + 2.4f, baseY + 1.45f);
+        }
+
+        // ---------- Power-ups ----------
+
+        private void PlacePowerUp(float distance)
+        {
+            int lane = UnityEngine.Random.value < 0.6f
+                ? _lastSafeLane : UnityEngine.Random.Range(-1, 2);
+            if (LaneBlockedAt(lane, distance))
             {
-                float y = air ? 1.65f + Mathf.Sin(i / (float)Mathf.Max(1, count - 1) * Mathf.PI) * 0.55f
-                              : 0.9f;
-                SpawnCollectible(slot, lane, type, PowerUpType.None, localZ + i * 2f, y);
+                lane = FreeLaneAt(distance);
+                if (lane < -1) return;
             }
+            float roll = UnityEngine.Random.value;
+            FrostPowerUpType type;
+            if (roll < 0.20f) type = FrostPowerUpType.Magnet;
+            else if (roll < 0.38f) type = FrostPowerUpType.IceShield;
+            else if (roll < 0.54f) type = FrostPowerUpType.SuperJump;
+            else if (roll < 0.70f) type = FrostPowerUpType.ScoreX2;
+            else if (roll < 0.82f) type = FrostPowerUpType.MysteryGift;
+            else if (roll < 0.92f) type = FrostPowerUpType.Invincibility;
+            else type = FrostPowerUpType.ChristmasRocket;
+            SpawnCollectible(lane, CollectibleType.PowerUp, type, distance, 1.05f);
         }
 
-        private void PlaceStarArc(SegmentSpawner.SegmentSlot slot, int lane, float localZ)
+        private void SpawnCollectible(int lane, CollectibleType type,
+            FrostPowerUpType frostPowerUp, float distance, float y)
         {
-            SpawnCollectible(slot, lane, CollectibleType.Star, PowerUpType.None, localZ - 2.2f, 1.55f);
-            SpawnCollectible(slot, lane, CollectibleType.Star, PowerUpType.None, localZ, 2.05f);
-            SpawnCollectible(slot, lane, CollectibleType.Star, PowerUpType.None, localZ + 2.2f, 1.55f);
-        }
-
-        private void PlacePowerUp(SegmentSpawner.SegmentSlot slot, float localZ)
-        {
-            int lane = UnityEngine.Random.Range(-1, 2);
-            PowerUpType[] types =
+            int key = frostPowerUp != FrostPowerUpType.None
+                ? 64 + (int)frostPowerUp
+                : (int)type;
+            GameObject obj = PopFromPool(_collectiblePool, key);
+            if (obj == null)
             {
-                PowerUpType.Boots, PowerUpType.ScoreX2,
-                PowerUpType.Shield, PowerUpType.Magnet,
-            };
-            PowerUpType type = types[UnityEngine.Random.Range(0, types.Length)];
-            SpawnCollectible(slot, lane, CollectibleType.PowerUp, type, localZ, 1.15f);
-        }
+                obj = frostPowerUp != FrostPowerUpType.None
+                    ? CollectibleFactory.CreateFrostPowerUp(frostPowerUp)
+                    : CollectibleFactory.CreateCollectible(type);
+            }
 
-        private void SpawnCollectible(SegmentSpawner.SegmentSlot slot, int lane,
-            CollectibleType type, PowerUpType powerUp, float localZ, float y)
-        {
-            GameObject obj = GetFromPool(_collectiblePool, CollectibleKey(type, powerUp),
-                delegate { return CollectibleFactory.Create(type, powerUp); });
-
-            obj.transform.SetParent(slot.Root, false);
-            obj.transform.localPosition = new Vector3(TrackLayout.LaneX(lane), y, localZ);
-            obj.transform.localRotation = Quaternion.identity;
+            obj.transform.SetParent(transform, false);
+            obj.transform.position = new Vector3(
+                TrackLayout.LaneX(lane), y, distance - TrackDistance);
+            obj.transform.rotation = Quaternion.identity;
             obj.SetActive(true);
 
             CollectibleView view = obj.GetComponent<CollectibleView>();
-            if (view == null) view = obj.GetComponentInChildren<CollectibleView>(true);
             if (view != null)
             {
                 view.Type = type;
-                view.PowerUp = powerUp;
+                view.FrostPowerUp = frostPowerUp;
+                view.PowerUp = PowerUpManager.ToLegacy(frostPowerUp);
             }
 
             TrackItem item = RentItem();
             item.Kind = ItemKind.Collectible;
             item.Object = obj;
             item.Transform = obj.transform;
-            item.Slot = slot;
             item.Lane = lane;
             item.CollectibleType = type;
-            item.PowerUp = powerUp;
+            item.FrostPowerUp = frostPowerUp;
+            item.PowerUp = PowerUpManager.ToLegacy(frostPowerUp);
             item.CollectibleView = view;
-            item.PoolKey = CollectibleKey(type, powerUp);
+            item.PoolKey = key;
             item.BaseY = y;
-            item.PrevZ = slot.CenterZ + localZ;
+            item.FrontDistance = distance;
+            item.BackDistance = distance;
+            item.PrevZ = obj.transform.position.z;
             _items.Add(item);
         }
 
-        private void PlaceZone(SegmentSpawner.SegmentSlot slot, float localZ)
+        // ---------- Zones ----------
+
+        private void PlaceZone(float distance)
         {
             ZoneKind kind;
             int windDirection = 0;
@@ -992,14 +1094,12 @@ namespace PereNoelDash
             }
 
             int key = (int)kind * 4 + (windDirection + 1);
-            ZoneKind capturedKind = kind;
-            int capturedDirection = windDirection;
-            GameObject obj = GetFromPool(_zonePool, key,
-                delegate { return BuildZoneMarker(capturedKind, capturedDirection); });
+            GameObject obj = PopFromPool(_zonePool, key);
+            if (obj == null) obj = BuildZoneMarker(kind, windDirection);
 
-            obj.transform.SetParent(slot.Root, false);
-            obj.transform.localPosition = new Vector3(0f, 0f, localZ);
-            obj.transform.localRotation = Quaternion.identity;
+            obj.transform.SetParent(transform, false);
+            obj.transform.position = new Vector3(0f, 0f, distance - TrackDistance);
+            obj.transform.rotation = Quaternion.identity;
             obj.SetActive(true);
             RefreshZoneLabel(obj, kind);
 
@@ -1007,43 +1107,13 @@ namespace PereNoelDash
             item.Kind = ItemKind.Zone;
             item.Object = obj;
             item.Transform = obj.transform;
-            item.Slot = slot;
             item.Zone = kind;
             item.WindDirection = windDirection;
             item.PoolKey = key;
-            item.PrevZ = slot.CenterZ + localZ;
+            item.FrontDistance = distance;
+            item.BackDistance = distance;
+            item.PrevZ = obj.transform.position.z;
             _items.Add(item);
-        }
-
-        // ================= Libellés de badges (factory DA) =================
-
-        private string BadgeText(ObstacleAction action)
-        {
-            switch (action)
-            {
-                case ObstacleAction.Jump: return French ? "\u2191 SAUTE" : "\u2191 JUMP";
-                case ObstacleAction.Slide: return French ? "\u2193 GLISSE" : "\u2193 SLIDE";
-                case ObstacleAction.Dodge: return French ? "\u2190\u2192 ESQUIVE" : "\u2190\u2192 DODGE";
-                default: return French ? "RAMPE !" : "RAMP!";
-            }
-        }
-
-        private static Font _badgeFont;
-        private static bool _badgeFontLoaded;
-
-        private static void ApplySignFont(TextMesh label)
-        {
-            if (!_badgeFontLoaded)
-            {
-                _badgeFontLoaded = true;
-                _badgeFont = Resources.Load<Font>("Fonts/Baloo2");
-            }
-            if (_badgeFont != null)
-            {
-                label.font = _badgeFont;
-                Renderer renderer = label.GetComponent<Renderer>();
-                if (renderer != null) renderer.sharedMaterial = _badgeFont.material;
-            }
         }
 
         // ================= Marqueurs de zones (procéduraux, URP) =================
@@ -1063,10 +1133,8 @@ namespace PereNoelDash
         private void BuildIceMarker(GameObject marker)
         {
             Color ice = DesignSystem.Hex(0x9FE8FF);
-            // Plaque translucide pleine largeur.
             AddBox(marker, new Vector3(0f, 0.04f, 4f), new Vector3(7.4f, 0.07f, 9f),
                 UrpMaterial(ice, 0.55f, ice, 0.5f));
-            // Chevrons d'alerte au début de la plaque.
             for (int i = 0; i < 3; i++)
             {
                 float x = (i - 1) * TrackLayout.LaneWidth;
@@ -1075,7 +1143,6 @@ namespace PereNoelDash
                 AddBox(marker, new Vector3(x + 0.32f, 0.10f, 0.4f), new Vector3(0.85f, 0.06f, 0.28f),
                     UrpMaterial(DesignSystem.CoralRed, 1f, DesignSystem.CoralRed, 0.4f), -35f);
             }
-            // Panneau latéral « GLACE ! ».
             AddSign(marker, new Vector3(4.1f, 0f, 0f), DesignSystem.ElectricCyan,
                 DesignSystem.MidnightNavy);
         }
@@ -1097,7 +1164,6 @@ namespace PereNoelDash
 
         private void BuildWindMarker(GameObject marker, int direction)
         {
-            // Grande flèche au-dessus de la piste, dans le sens de la rafale.
             Color gold = DesignSystem.PremiumGold;
             Material material = UrpMaterial(gold, 1f, gold, 0.7f);
             AddBox(marker, new Vector3(-direction * 0.7f, 3.1f, 0f),
@@ -1152,6 +1218,24 @@ namespace PereNoelDash
             else label.text = string.Empty;
         }
 
+        private static Font _badgeFont;
+        private static bool _badgeFontLoaded;
+
+        private static void ApplySignFont(TextMesh label)
+        {
+            if (!_badgeFontLoaded)
+            {
+                _badgeFontLoaded = true;
+                _badgeFont = Resources.Load<Font>("Fonts/Baloo2");
+            }
+            if (_badgeFont != null)
+            {
+                label.font = _badgeFont;
+                Renderer renderer = label.GetComponent<Renderer>();
+                if (renderer != null) renderer.sharedMaterial = _badgeFont.material;
+            }
+        }
+
         private static void AddBox(GameObject parent, Vector3 localPosition, Vector3 scale,
             Material material, float yawDegrees = 0f, float rollDegrees = 0f)
         {
@@ -1172,7 +1256,7 @@ namespace PereNoelDash
             float emissionIntensity)
         {
             Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-            if (shader == null) shader = Shader.Find("Standard"); // repli éditeur sans URP
+            if (shader == null) shader = Shader.Find("Standard");
             Material material = new Material(shader);
             Color baseColor = new Color(color.r, color.g, color.b, alpha);
             if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", baseColor);
@@ -1180,8 +1264,8 @@ namespace PereNoelDash
 
             if (alpha < 1f && material.HasProperty("_Surface"))
             {
-                material.SetFloat("_Surface", 1f); // transparent
-                material.SetFloat("_Blend", 0f);   // alpha blend
+                material.SetFloat("_Surface", 1f);
+                material.SetFloat("_Blend", 0f);
                 material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
                 material.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
                 material.SetFloat("_ZWrite", 0f);
@@ -1199,23 +1283,12 @@ namespace PereNoelDash
 
         // ================= Pools =================
 
-        private int ObstacleKey(ObstacleAction action)
-        {
-            return (int)CurrentTrack * 8 + (int)action;
-        }
-
-        private static int CollectibleKey(CollectibleType type, PowerUpType powerUp)
-        {
-            return (int)type * 8 + (int)powerUp;
-        }
-
-        private GameObject GetFromPool(Dictionary<int, Stack<GameObject>> pool, int key,
-            Func<GameObject> factory)
+        private static GameObject PopFromPool(Dictionary<int, Stack<GameObject>> pool, int key)
         {
             Stack<GameObject> stack;
             if (pool.TryGetValue(key, out stack) && stack.Count > 0)
                 return stack.Pop();
-            return factory.Invoke();
+            return null;
         }
 
         private void ReturnToPool(Dictionary<int, Stack<GameObject>> pool, int key, GameObject obj)
@@ -1236,12 +1309,20 @@ namespace PereNoelDash
         {
             TrackItem item = _itemPool.Count > 0 ? _itemPool.Pop() : new TrackItem();
             item.Evaluated = false;
+            item.Collected = false;
+            item.HitResolved = false;
             item.TutorialHint = null;
             item.HintShown = false;
             item.Magnetized = false;
             item.WarningShown = false;
             item.ObstacleView = null;
             item.CollectibleView = null;
+            item.FrostPowerUp = FrostPowerUpType.None;
+            item.OnRoof = false;
+            item.HasRamp = false;
+            item.TopY = 0f;
+            item.BaseY = 0f;
+            item.Length = 1f;
             return item;
         }
 
@@ -1261,10 +1342,8 @@ namespace PereNoelDash
             }
             item.Object = null;
             item.Transform = null;
-            item.Slot = null;
             _itemPool.Push(item);
         }
-
 
         private void ClearAllItems()
         {

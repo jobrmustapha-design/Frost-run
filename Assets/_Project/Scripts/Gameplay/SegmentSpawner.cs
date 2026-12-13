@@ -20,7 +20,9 @@ namespace PereNoelDash
     /// Pool de segments de décor recyclés. Chaque slot possède une racine vide
     /// persistante (position z = centre du segment) ; le décor thématique est
     /// un enfant échangé via pool quand le circuit ou la variante change.
-    /// TrackManager parenté aussi obstacles/collectibles à la racine du slot.
+    /// FROST RUN : obstacles/collectibles ne sont plus parentés aux slots
+    /// (trains plus longs qu'un segment) ; TrackManager les fait défiler et
+    /// utilise OnSegmentRecycled comme déclencheur de génération.
     ///
     /// API SUPPOSÉE de l'expert DA :
     ///  - TrackEnvironmentFactory.CreateSegment(TrackId, int variant) -> GameObject

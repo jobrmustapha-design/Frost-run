@@ -13,44 +13,78 @@ namespace PereNoelDash
     {
         public const float LaneWidth = 2.2f;
 
+        /// <summary>API historique : un obstacle par action (compatibilité).</summary>
         public static GameObject Create(TrackId track, ObstacleAction action, int lane)
         {
+            ObstacleKind kind;
+            switch (action)
+            {
+                case ObstacleAction.Jump: kind = ObstacleKind.JumpBarrier; break;
+                case ObstacleAction.Slide: kind = ObstacleKind.SlideArch; break;
+                case ObstacleAction.Dodge: kind = ObstacleKind.Snowman; break;
+                default: kind = ObstacleKind.TrainRamp; break;
+            }
+            return CreateKind(track, kind, lane, TrackPlanner.DefaultLength(kind), 0, false);
+        }
+
+        /// <summary>
+        /// Crée un obstacle FROST RUN par type. Origine au sol, centrée sur la
+        /// voie, face joueur = -Z. Pour train/wagon, l'origine est le CENTRE
+        /// du corps (longueur length en Z, front vers -Z, toit à TopY).
+        /// Aucun collider (collision logique TrackManager).
+        /// </summary>
+        public static GameObject CreateKind(TrackId track, ObstacleKind kind, int lane,
+            float length, int variant, bool hasRamp)
+        {
             lane = Mathf.Clamp(lane, -1, 1);
-            GameObject root = new GameObject("Obstacle_" + track + "_" + action);
+            ObstacleAction action = TrackPlanner.ActionOf(kind);
+            GameObject root = new GameObject("Obstacle_" + kind);
             root.transform.position = new Vector3(lane * LaneWidth, 0f, 0f);
             Transform t = root.transform;
 
-            // Ombre au sol douce (lisibilité + ancrage), en plus des vraies ombres.
-            float shadowRadius = action == ObstacleAction.Ramp ? 1.0f : 1.05f;
+            // Ombre au sol douce, proportionnée à l'emprise.
+            float shadowRadius = kind == ObstacleKind.TrainRamp ? 1.0f : 1.05f;
             GameObject shadow = PrimitiveBuilder.Disc(t, "GroundShadow", new Vector3(0f, 0.02f, 0f),
                 shadowRadius, 0.02f,
                 MaterialLibrary.GetTransparent(new Color(0.02f, 0.04f, 0.10f, 0.30f)));
-            if (action == ObstacleAction.Ramp)
-                shadow.transform.localScale = new Vector3(shadow.transform.localScale.x,
-                    shadow.transform.localScale.y, shadow.transform.localScale.z * 1.7f);
-            else
-                shadow.transform.localScale = new Vector3(shadow.transform.localScale.x,
-                    shadow.transform.localScale.y, shadow.transform.localScale.z * 0.62f);
-
-            switch (action)
-            {
-                case ObstacleAction.Jump: BuildJump(t, track); break;
-                case ObstacleAction.Slide: BuildSlide(t, track); break;
-                case ObstacleAction.Dodge: BuildDodge(t, track); break;
-                case ObstacleAction.Ramp: BuildRamp(t, track); break;
-            }
+            float shadowZ = kind == ObstacleKind.TrainRamp ? 1.7f
+                : (kind == ObstacleKind.Wagon || kind == ObstacleKind.ChristmasTrain)
+                    ? length * 0.48f : 0.62f;
+            shadow.transform.localScale = new Vector3(shadow.transform.localScale.x,
+                shadow.transform.localScale.y, shadow.transform.localScale.z * shadowZ);
 
             ObstacleView view = root.AddComponent<ObstacleView>();
             view.Lane = lane;
             view.Action = action;
-            view.CauseFr = "Collision avec : " + NameFr(track, action) + " !";
-            view.CauseEn = "You crashed into the " + NameEn(track, action) + "!";
-            BuildBadge(t, action, view);
+            view.Kind = kind;
+            view.Length = length;
+            view.HasRamp = hasRamp;
+
+            switch (kind)
+            {
+                case ObstacleKind.GiftCrates: BuildGiftCrates(t, variant); break;
+                case ObstacleKind.FallenPine: BuildFallenPine(t); break;
+                case ObstacleKind.IceBlocks: BuildIceBlocks(t, variant); break;
+                case ObstacleKind.GiantSnowball: BuildGiantSnowball(t, view); break;
+                case ObstacleKind.IceWall: BuildIceWall(t); break;
+                case ObstacleKind.Wagon: BuildWagon(t, length, variant, false); view.TopY = WagonRoofY; break;
+                case ObstacleKind.ChristmasTrain: BuildTrain(t, length, variant); view.TopY = TrackPlanner.TrainRoofHeight; break;
+                case ObstacleKind.JumpBarrier: BuildJump(t, track); break;
+                case ObstacleKind.SlideArch: BuildSlide(t, track); break;
+                case ObstacleKind.Snowman: BuildDodge(t, track); break;
+                default: BuildTrainRamp(t); break;
+            }
+
+            view.CauseFr = "Collision avec : " + NameFr(track, kind) + " !";
+            view.CauseEn = "You crashed into the " + NameEn(track, kind) + "!";
+            BuildBadge(t, action, kind, length, hasRamp, view);
             return root;
         }
 
+        public const float WagonRoofY = 2.35f;
+
         // ---------- badge de lisibilité ----------
-        private static void BuildBadge(Transform parent, ObstacleAction action, ObstacleView view)
+        private static void BuildBadge(Transform parent, ObstacleAction action, ObstacleKind kind, float length, bool hasRamp, ObstacleView view)
         {
             string text;
             Color color;
@@ -58,26 +92,30 @@ namespace PereNoelDash
             switch (action)
             {
                 case ObstacleAction.Jump:
-                    text = "↑ SAUTE"; color = DesignSystem.SuccessGreen; y = 1.66f; break;
+                    text = "↑ SAUTE"; color = DesignSystem.SuccessGreen; y = 1.52f; break;
                 case ObstacleAction.Slide:
-                    text = "↓ GLISSE"; color = PrimitiveBuilder.Hex(0xF97316); y = 2.34f; break;
+                    text = "↓ GLISSE"; color = PrimitiveBuilder.Hex(0xF97316); y = 2.22f; break;
                 case ObstacleAction.Dodge:
-                    text = "←→ ESQUIVE"; color = DesignSystem.CoralRed; y = 2.66f; break;
+                    text = "←→ ESQUIVE"; color = DesignSystem.CoralRed; y = 2.48f; break;
                 default:
                     text = "RAMPE !"; color = DesignSystem.PremiumGold; y = 2.00f; break;
             }
 
-            Transform badge = PrimitiveBuilder.Group(parent, "Badge", new Vector3(0f, y, 0f));
+            float badgeZ = 0f;
+            if (kind == ObstacleKind.ChristmasTrain) { y = 3.45f; badgeZ = -length * 0.5f + 0.6f; if (hasRamp) text = "↑ RAMPE / ESQUIVE"; }
+            else if (kind == ObstacleKind.Wagon) { y = 3.15f; badgeZ = -length * 0.5f + 0.6f; }
+            else if (kind == ObstacleKind.GiantSnowball) { y = 2.55f; }
+            Transform badge = PrimitiveBuilder.Group(parent, "Badge", new Vector3(0f, y, badgeZ));
             // Cadre couleur action (émissif léger) + panneau bleu nuit + texte Baloo2.
             PrimitiveBuilder.Box(badge, "BadgeBorder", new Vector3(0f, 0f, 0.02f),
-                new Vector3(2.34f, 0.74f, 0.05f), MaterialLibrary.Get(color, 0.45f), Vector3.zero, false);
+                new Vector3(1.78f, 0.56f, 0.05f), MaterialLibrary.Get(color, 0.45f), Vector3.zero, false);
             PrimitiveBuilder.Box(badge, "BadgePanel", new Vector3(0f, 0f, -0.015f),
-                new Vector3(2.20f, 0.60f, 0.06f), PrimitiveBuilder.Mat(DesignSystem.MidnightNavy),
+                new Vector3(1.66f, 0.45f, 0.06f), PrimitiveBuilder.Mat(DesignSystem.MidnightNavy),
                 Vector3.zero, false);
             TextMesh label = PrimitiveBuilder.Label(badge, "BadgeLabel", new Vector3(0f, 0.01f, -0.07f),
-                text, color, 0.42f);
+                text, color, 0.33f);
             // Petite pointe vers l'obstacle.
-            PrimitiveBuilder.Cone(badge, "BadgePointer", new Vector3(0f, -0.54f, 0f),
+            PrimitiveBuilder.Cone(badge, "BadgePointer", new Vector3(0f, -0.42f, 0f),
                 0.13f, 0.24f, MaterialLibrary.Get(color, 0.45f), new Vector3(0f, 0f, 180f), false);
 
             view.Badge = badge;
@@ -86,41 +124,39 @@ namespace PereNoelDash
         }
 
         // ---------- noms / causes ----------
-        private static string NameFr(TrackId track, ObstacleAction action)
+        private static string NameFr(TrackId track, ObstacleKind kind)
         {
-            switch (action)
+            switch (kind)
             {
-                case ObstacleAction.Jump:
-                    return track == TrackId.IceKingdom ? "barrière givrée" : track == TrackId.NeonCity ? "barrière laser"
-                        : track == TrackId.Jungle ? "tronc moussu" : "gros rocher";
-                case ObstacleAction.Slide:
-                    return track == TrackId.IceKingdom ? "branche givrée" : track == TrackId.NeonCity ? "panneau néon"
-                        : track == TrackId.Jungle ? "liane épaisse" : "arche de pierre";
-                case ObstacleAction.Dodge:
-                    return track == TrackId.IceKingdom ? "bonhomme de neige" : track == TrackId.NeonCity ? "drone de sécurité"
-                        : track == TrackId.Jungle ? "plante géante" : "chariot de marché";
-                default:
-                    return track == TrackId.IceKingdom ? "traîneau-rampe" : track == TrackId.NeonCity ? "rampe néon"
-                        : track == TrackId.Jungle ? "racine-rampe" : "dune-rampe";
+                case ObstacleKind.JumpBarrier: return track == TrackId.IceKingdom ? "barrière givrée" : "barrière";
+                case ObstacleKind.GiftCrates: return "caisses de cadeaux";
+                case ObstacleKind.FallenPine: return "sapin tombé";
+                case ObstacleKind.IceBlocks: return "blocs de glace";
+                case ObstacleKind.SlideArch: return track == TrackId.IceKingdom ? "branche givrée" : "arche suspendue";
+                case ObstacleKind.Snowman: return "bonhomme de neige";
+                case ObstacleKind.GiantSnowball: return "boule de neige géante";
+                case ObstacleKind.IceWall: return "mur de glace";
+                case ObstacleKind.Wagon: return "wagon de Noël";
+                case ObstacleKind.ChristmasTrain: return "train de Noël";
+                default: return "rampe";
             }
         }
 
-        private static string NameEn(TrackId track, ObstacleAction action)
+        private static string NameEn(TrackId track, ObstacleKind kind)
         {
-            switch (action)
+            switch (kind)
             {
-                case ObstacleAction.Jump:
-                    return track == TrackId.IceKingdom ? "frosty barrier" : track == TrackId.NeonCity ? "laser barrier"
-                        : track == TrackId.Jungle ? "mossy log" : "big rock";
-                case ObstacleAction.Slide:
-                    return track == TrackId.IceKingdom ? "frosty branch" : track == TrackId.NeonCity ? "neon sign"
-                        : track == TrackId.Jungle ? "thick vine" : "stone arch";
-                case ObstacleAction.Dodge:
-                    return track == TrackId.IceKingdom ? "snowman" : track == TrackId.NeonCity ? "security drone"
-                        : track == TrackId.Jungle ? "giant plant" : "market cart";
-                default:
-                    return track == TrackId.IceKingdom ? "sleigh ramp" : track == TrackId.NeonCity ? "neon ramp"
-                        : track == TrackId.Jungle ? "root ramp" : "dune ramp";
+                case ObstacleKind.JumpBarrier: return "frosty barrier";
+                case ObstacleKind.GiftCrates: return "gift crates";
+                case ObstacleKind.FallenPine: return "fallen pine";
+                case ObstacleKind.IceBlocks: return "ice blocks";
+                case ObstacleKind.SlideArch: return "frosty branch";
+                case ObstacleKind.Snowman: return "snowman";
+                case ObstacleKind.GiantSnowball: return "giant snowball";
+                case ObstacleKind.IceWall: return "ice wall";
+                case ObstacleKind.Wagon: return "Christmas wagon";
+                case ObstacleKind.ChristmasTrain: return "Christmas train";
+                default: return "ramp";
             }
         }
 
@@ -664,5 +700,351 @@ namespace PereNoelDash
                     MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
             }
         }
+        // ================= Nouveaux obstacles FROST RUN =================
+
+        // ---------- Caisses de cadeaux basses (SAUTE, hauteur ≈ 0,95) ----------
+        private static void BuildGiftCrates(Transform t, int variant)
+        {
+            int[] colors = { 0xD62839, 0x0E7490, 0x166534 };
+            Material wood = PrimitiveBuilder.MatHex(0x8B5E34);
+            // Deux caisses au sol + une cadeau dessus, décalées selon variante.
+            float shift = (variant - 1) * 0.22f;
+            PrimitiveBuilder.Box(t, "CrateL", new Vector3(-0.48f + shift, 0.30f, 0f),
+                new Vector3(0.88f, 0.60f, 0.80f), wood, new Vector3(0f, 6f, 0f));
+            PrimitiveBuilder.Box(t, "CrateR", new Vector3(0.50f + shift, 0.30f, 0.05f),
+                new Vector3(0.84f, 0.60f, 0.78f), PrimitiveBuilder.MatHex(colors[variant % 3]),
+                new Vector3(0f, -8f, 0f));
+            PrimitiveBuilder.Box(t, "CrateRibbon", new Vector3(0.50f + shift, 0.31f, 0.05f),
+                new Vector3(0.88f, 0.62f, 0.20f),
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.4f),
+                new Vector3(0f, -8f, 0f), false);
+            PrimitiveBuilder.Box(t, "GiftTop", new Vector3(shift, 0.78f, -0.05f),
+                new Vector3(0.56f, 0.38f, 0.56f), PrimitiveBuilder.MatHex(colors[(variant + 1) % 3]),
+                new Vector3(0f, 14f, 0f));
+            PrimitiveBuilder.Box(t, "GiftTopRibbon", new Vector3(shift, 0.79f, -0.05f),
+                new Vector3(0.60f, 0.40f, 0.16f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                new Vector3(0f, 14f, 0f), false);
+            PrimitiveBuilder.Sphere(t, "SnowCap", new Vector3(-0.48f + shift, 0.63f, 0f),
+                new Vector3(0.80f, 0.14f, 0.72f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                Vector3.zero, false);
+            PrimitiveBuilder.Star(t, "CrateStar", new Vector3(shift, 0.78f, -0.36f), 0.26f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.8f));
+        }
+
+        // ---------- Sapin tombé (SAUTE) ----------
+        private static void BuildFallenPine(Transform t)
+        {
+            Material bark = PrimitiveBuilder.MatHex(0x5C3D24);
+            Material pine = PrimitiveBuilder.MatHex(0x166534);
+            Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            // Tronc couché en travers de la voie.
+            PrimitiveBuilder.Cylinder(t, "Trunk", new Vector3(0f, 0.34f, 0.10f), 0.17f, 2.05f,
+                bark, new Vector3(0f, 0f, 90f));
+            PrimitiveBuilder.Disc(t, "TrunkCut", new Vector3(-1.04f, 0.34f, 0.10f), 0.15f, 0.05f,
+                PrimitiveBuilder.MatHex(0xD9B36A), new Vector3(0f, 0f, 90f));
+            // Étages de branches pointant vers le joueur (-Z) et le haut.
+            Color[] baubles = { DesignSystem.CoralRed, DesignSystem.PremiumGold, DesignSystem.ElectricCyan };
+            for (int i = 0; i < 5; i++)
+            {
+                float x = -0.80f + i * 0.40f;
+                float size = 0.62f - Mathf.Abs(i - 2) * 0.09f;
+                PrimitiveBuilder.Cone(t, "BranchCone", new Vector3(x, 0.52f, -0.12f),
+                    size * 0.55f, size, pine, new Vector3(-38f, 0f, 0f));
+                PrimitiveBuilder.Sphere(t, "BranchSnow", new Vector3(x, 0.72f, -0.20f),
+                    new Vector3(size * 0.7f, 0.16f, size * 0.55f), white, Vector3.zero, false);
+                PrimitiveBuilder.Sphere(t, "Bauble", new Vector3(x + 0.10f, 0.42f, -0.38f), 0.10f,
+                    MaterialLibrary.GetMetallic(baubles[i % 3], 0.8f), Vector3.zero, false);
+            }
+            PrimitiveBuilder.Star(t, "PineStar", new Vector3(0.92f, 0.62f, -0.10f), 0.30f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.0f));
+            PrimitiveBuilder.Sphere(t, "SnowMound", new Vector3(-0.85f, 0.06f, 0.30f),
+                new Vector3(0.60f, 0.22f, 0.50f), white, Vector3.zero, false);
+        }
+
+        // ---------- Blocs de glace (SAUTE) ----------
+        private static void BuildIceBlocks(Transform t, int variant)
+        {
+            Material ice = MaterialLibrary.GetIceTransparent(new Color(0.62f, 0.86f, 1f, 0.82f), 0.25f);
+            Material iceSolid = PrimitiveBuilder.MatHex(0x9FD8FF);
+            float shift = (variant - 1) * 0.18f;
+            PrimitiveBuilder.RoundedBox(t, "IceBlockL", new Vector3(-0.50f + shift, 0.34f, 0f),
+                new Vector3(0.92f, 0.68f, 0.82f), 0.10f, ice, new Vector3(0f, 7f, 0f));
+            PrimitiveBuilder.RoundedBox(t, "IceBlockR", new Vector3(0.52f + shift, 0.30f, 0.06f),
+                new Vector3(0.86f, 0.60f, 0.78f), 0.10f, ice, new Vector3(0f, -10f, 0f));
+            PrimitiveBuilder.RoundedBox(t, "IceBlockTop", new Vector3(shift, 0.82f, -0.04f),
+                new Vector3(0.62f, 0.42f, 0.62f), 0.09f, iceSolid, new Vector3(0f, 18f, 0f));
+            PrimitiveBuilder.Sphere(t, "SnowCap", new Vector3(shift, 1.05f, -0.04f),
+                new Vector3(0.58f, 0.14f, 0.54f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                Vector3.zero, false);
+            for (int i = 0; i < 4; i++)
+                PrimitiveBuilder.Cone(t, "IceSpike",
+                    new Vector3(-0.78f + i * 0.52f, 0.20f, -0.42f), 0.09f, 0.40f, iceSolid,
+                    new Vector3(-24f, 0f, 0f), false);
+            PrimitiveBuilder.Star(t, "IceStar", new Vector3(shift, 0.82f, -0.38f), 0.24f,
+                MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.4f));
+        }
+
+        // ---------- Boule de neige géante roulante (ESQUIVE) ----------
+        private static void BuildGiantSnowball(Transform t, ObstacleView view)
+        {
+            Transform ball = PrimitiveBuilder.Group(t, "RollingBall", new Vector3(0f, 0.95f, 0f));
+            view.RollingVisual = ball;
+            Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            PrimitiveBuilder.Sphere(ball, "BallCore", Vector3.zero, 1.90f, white);
+            // Bosses + écharpe + carotte plantée : elle roule, tout tourne.
+            PrimitiveBuilder.Sphere(ball, "BallLumpA", new Vector3(0.55f, 0.55f, -0.55f), 0.62f, white);
+            PrimitiveBuilder.Sphere(ball, "BallLumpB", new Vector3(-0.62f, -0.35f, -0.50f), 0.55f, white);
+            PrimitiveBuilder.Torus(ball, "BallScarf", new Vector3(0f, 0.15f, 0f), 0.92f, 0.13f,
+                PrimitiveBuilder.MatHex(0xD62839), new Vector3(78f, 0f, 18f));
+            PrimitiveBuilder.Cone(ball, "BallCarrot", new Vector3(0.25f, 0.55f, -0.95f), 0.11f, 0.55f,
+                PrimitiveBuilder.MatHex(0xF97316), new Vector3(-90f, 0f, 0f), false);
+            for (int side = -1; side <= 1; side += 2)
+                PrimitiveBuilder.Sphere(ball, "CoalEye", new Vector3(side * 0.30f, 0.62f, -0.82f),
+                    0.10f, PrimitiveBuilder.MatHex(0x1F2937), Vector3.zero, false);
+            PrimitiveBuilder.Star(ball, "BallStar", new Vector3(-0.45f, 0.78f, -0.62f), 0.30f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.9f));
+            // Traînée de neige au sol.
+            PrimitiveBuilder.Sphere(t, "SnowTrail", new Vector3(0f, 0.05f, 0.85f),
+                new Vector3(1.30f, 0.18f, 1.10f), white, Vector3.zero, false);
+        }
+
+        // ---------- Mur de glace plein (ESQUIVE) ----------
+        private static void BuildIceWall(Transform t)
+        {
+            Material ice = MaterialLibrary.GetIceTransparent(new Color(0.55f, 0.82f, 1f, 0.88f), 0.30f);
+            Material iceSolid = PrimitiveBuilder.MatHex(0x9FD8FF);
+            Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            PrimitiveBuilder.RoundedBox(t, "WallMain", new Vector3(0f, 1.02f, 0f),
+                new Vector3(1.98f, 2.04f, 0.62f), 0.12f, ice);
+            PrimitiveBuilder.Box(t, "WallSnowTop", new Vector3(0f, 2.10f, 0f),
+                new Vector3(2.04f, 0.18f, 0.70f), white, Vector3.zero, false);
+            for (int i = 0; i < 5; i++)
+            {
+                float x = -0.80f + i * 0.40f;
+                PrimitiveBuilder.Cone(t, "WallSpike", new Vector3(x, 2.34f, 0f),
+                    0.11f, 0.42f, iceSolid, Vector3.zero, false);
+                PrimitiveBuilder.Cone(t, "WallIcicle", new Vector3(x + 0.18f, 1.78f, -0.34f),
+                    0.05f, 0.34f, iceSolid, new Vector3(0f, 0f, 180f), false);
+            }
+            // Flocon gravé lumineux au centre (face joueur).
+            PrimitiveBuilder.Star(t, "WallStar", new Vector3(0f, 1.25f, -0.36f), 0.62f,
+                MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.5f));
+            PrimitiveBuilder.Torus(t, "WallRing", new Vector3(0f, 1.25f, -0.34f), 0.46f, 0.045f,
+                MaterialLibrary.Get(DesignSystem.SoftWhite, 0.9f), Vector3.zero, false);
+            for (int side = -1; side <= 1; side += 2)
+                PrimitiveBuilder.Sphere(t, "WallMound", new Vector3(side * 0.85f, 0.07f, -0.30f),
+                    new Vector3(0.62f, 0.26f, 0.52f), white, Vector3.zero, false);
+        }
+
+        // ---------- Wagon / train de Noël (ESQUIVE long, toit courable) ----------
+        // Référence Mustapha : train rouge, fenêtres chaudes, guirlandes.
+        private static void BuildWagon(Transform t, float length, int variant, bool partOfTrain)
+        {
+            BuildRailCar(t, 0f, length, variant, WagonRoofY, false);
+            if (!partOfTrain)
+            {
+                // Chargement de cadeaux visible sur les bords du toit.
+                int[] colors = { 0xD62839, 0x0E7490, 0x166534 };
+                for (int i = 0; i < 3; i++)
+                {
+                    float z = -length * 0.32f + i * length * 0.32f;
+                    float x = i % 2 == 0 ? -0.62f : 0.62f;
+                    PrimitiveBuilder.Box(t, "RoofGift", new Vector3(x, WagonRoofY + 0.20f, z),
+                        new Vector3(0.46f, 0.40f, 0.46f),
+                        PrimitiveBuilder.MatHex(colors[(variant + i) % 3]),
+                        new Vector3(0f, i * 17f, 0f));
+                }
+                PrimitiveBuilder.Star(t, "WagonStar", new Vector3(0f, 1.55f, -length * 0.5f - 0.06f),
+                    0.44f, MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.0f));
+            }
+        }
+
+        private static void BuildTrain(Transform t, float length, int variant)
+        {
+            float front = -length * 0.5f;
+            float locoLength = Mathf.Min(5.2f, length * 0.34f);
+            BuildLocomotive(t, front + locoLength * 0.5f, locoLength);
+            float remaining = length - locoLength;
+            int wagons = Mathf.Max(1, Mathf.RoundToInt(remaining / 5.6f));
+            float wagonLength = remaining / wagons;
+            for (int i = 0; i < wagons; i++)
+            {
+                float centerZ = front + locoLength + wagonLength * (i + 0.5f);
+                BuildRailCar(t, centerZ, wagonLength - 0.22f, variant + i,
+                    TrackPlanner.TrainRoofHeight, true);
+            }
+        }
+
+        private static void BuildLocomotive(Transform t, float centerZ, float length)
+        {
+            Material red = PrimitiveBuilder.MatHex(0xB91C2E);
+            Material darkRed = PrimitiveBuilder.MatHex(0x7F1D2D);
+            Material gold = MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.6f);
+            Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            float roofY = TrackPlanner.TrainRoofHeight;
+            // Corps + cabine + toit enneigé (toit courable à roofY).
+            PrimitiveBuilder.RoundedBox(t, "LocoBody", new Vector3(0f, 1.42f, centerZ),
+                new Vector3(1.95f, 1.86f, length), 0.14f, red);
+            PrimitiveBuilder.Box(t, "LocoStripe", new Vector3(0f, 0.78f, centerZ),
+                new Vector3(1.99f, 0.20f, length * 0.98f), gold, Vector3.zero, false);
+            PrimitiveBuilder.Box(t, "LocoRoof", new Vector3(0f, roofY - 0.07f, centerZ),
+                new Vector3(2.02f, 0.14f, length * 0.99f), darkRed);
+            PrimitiveBuilder.Box(t, "LocoSnow", new Vector3(0f, roofY + 0.015f, centerZ),
+                new Vector3(1.70f, 0.05f, length * 0.92f), white, Vector3.zero, false);
+            float frontZ = centerZ - length * 0.5f;
+            // Face avant : phare, couronne de houx, étoile, chasse-neige.
+            PrimitiveBuilder.Sphere(t, "Headlight", new Vector3(0f, 1.78f, frontZ - 0.10f), 0.42f,
+                MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFD9A0), 2.2f), Vector3.zero, false);
+            PrimitiveBuilder.Torus(t, "HeadlightRing", new Vector3(0f, 1.78f, frontZ - 0.16f),
+                0.30f, 0.06f, gold, Vector3.zero, false);
+            PrimitiveBuilder.Torus(t, "Wreath", new Vector3(0f, 1.05f, frontZ - 0.08f),
+                0.34f, 0.11f, PrimitiveBuilder.MatHex(0x166534), Vector3.zero, false);
+            PrimitiveBuilder.Sphere(t, "WreathBow", new Vector3(0f, 0.70f, frontZ - 0.14f), 0.16f,
+                PrimitiveBuilder.MatHex(0xD62839), Vector3.zero, false);
+            PrimitiveBuilder.Star(t, "LocoStar", new Vector3(0f, 2.28f, frontZ - 0.08f), 0.40f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
+            PrimitiveBuilder.Wedge(t, "SnowPlow", new Vector3(0f, 0.34f, frontZ - 0.28f),
+                new Vector3(1.90f, 0.68f, 0.70f), darkRed, new Vector3(0f, 180f, 0f));
+            // Cheminée + dôme doré sur l'avant du toit (hors trajectoire centrale arrière).
+            PrimitiveBuilder.Cylinder(t, "Chimney", new Vector3(0f, roofY + 0.30f, frontZ + 0.85f),
+                0.20f, 0.62f, PrimitiveBuilder.MatHex(0x1F2937));
+            PrimitiveBuilder.Sphere(t, "ChimneySnow", new Vector3(0f, roofY + 0.62f, frontZ + 0.85f),
+                new Vector3(0.48f, 0.18f, 0.48f), white, Vector3.zero, false);
+            PrimitiveBuilder.Sphere(t, "SteamDome", new Vector3(0f, roofY + 0.10f, frontZ + 1.85f),
+                new Vector3(0.52f, 0.34f, 0.52f), gold, Vector3.zero, false);
+            // Fenêtres cabine chaudes + guirlande latérale + roues.
+            BuildCarWindows(t, centerZ, length, 1.78f);
+            BuildGarland(t, centerZ, length, roofY - 0.22f);
+            BuildWheels(t, centerZ, length);
+        }
+
+        private static void BuildRailCar(Transform t, float centerZ, float length,
+            int variant, float roofY, bool partOfTrain)
+        {
+            int[] bodyColors = { 0xB91C2E, 0x0E7490, 0x166534 };
+            Material body = PrimitiveBuilder.MatHex(bodyColors[Mathf.Abs(variant) % 3]);
+            Material gold = MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.55f);
+            Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            float bodyHeight = roofY - 0.55f;
+            PrimitiveBuilder.RoundedBox(t, "CarBody", new Vector3(0f, 0.50f + bodyHeight * 0.5f, centerZ),
+                new Vector3(1.95f, bodyHeight, length), 0.13f, body);
+            PrimitiveBuilder.Box(t, "CarStripe", new Vector3(0f, 0.78f, centerZ),
+                new Vector3(1.99f, 0.18f, length * 0.98f), gold, Vector3.zero, false);
+            PrimitiveBuilder.Box(t, "CarRoof", new Vector3(0f, roofY - 0.07f, centerZ),
+                new Vector3(2.02f, 0.14f, length * 0.99f), PrimitiveBuilder.MatHex(0x374151));
+            // Neige sur les bords du toit seulement : centre libre pour courir.
+            for (int side = -1; side <= 1; side += 2)
+                PrimitiveBuilder.Box(t, "RoofSnowEdge",
+                    new Vector3(side * 0.78f, roofY + 0.02f, centerZ),
+                    new Vector3(0.42f, 0.06f, length * 0.94f), white, Vector3.zero, false);
+            BuildCarWindows(t, centerZ, length, roofY - 0.62f);
+            BuildGarland(t, centerZ, length, roofY - 0.24f);
+            BuildWheels(t, centerZ, length);
+            if (!partOfTrain)
+            {
+                // Face avant du wagon seul : porte + couronne.
+                float frontZ = centerZ - length * 0.5f;
+                PrimitiveBuilder.Box(t, "WagonDoor", new Vector3(0f, 1.30f, frontZ - 0.04f),
+                    new Vector3(0.92f, 1.55f, 0.08f), PrimitiveBuilder.MatHex(0x7F1D2D),
+                    Vector3.zero, false);
+                PrimitiveBuilder.Torus(t, "WagonWreath", new Vector3(0f, 1.72f, frontZ - 0.12f),
+                    0.26f, 0.09f, PrimitiveBuilder.MatHex(0x166534), Vector3.zero, false);
+            }
+        }
+
+        private static void BuildCarWindows(Transform t, float centerZ, float length, float y)
+        {
+            Material warm = MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFD9A0), 1.7f);
+            Material frame = PrimitiveBuilder.MatHex(0xFFF8EC);
+            int count = Mathf.Max(2, Mathf.RoundToInt(length / 1.55f));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    float z = centerZ - length * 0.5f + length * (i + 0.5f) / count;
+                    PrimitiveBuilder.Box(t, "WindowFrame", new Vector3(side * 0.985f, y, z),
+                        new Vector3(0.04f, 0.62f, 0.82f), frame, Vector3.zero, false);
+                    PrimitiveBuilder.Box(t, "WindowGlow", new Vector3(side * 1.005f, y, z),
+                        new Vector3(0.04f, 0.50f, 0.68f), warm, Vector3.zero, false);
+                }
+            }
+        }
+
+        private static void BuildGarland(Transform t, float centerZ, float length, float y)
+        {
+            Color[] bulbs = { DesignSystem.CoralRed, DesignSystem.PremiumGold, DesignSystem.ElectricCyan, DesignSystem.SuccessGreen };
+            int count = Mathf.Max(3, Mathf.RoundToInt(length / 1.15f));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    float z = centerZ - length * 0.5f + length * (i + 0.5f) / count;
+                    float sag = Mathf.Sin(i * 1.7f) * 0.05f;
+                    PrimitiveBuilder.Sphere(t, "GarlandBulb",
+                        new Vector3(side * 1.02f, y + sag, z), 0.10f,
+                        MaterialLibrary.Get(bulbs[i % bulbs.Length], 1.8f), Vector3.zero, false);
+                }
+            }
+        }
+
+        private static void BuildWheels(Transform t, float centerZ, float length)
+        {
+            Material dark = PrimitiveBuilder.MatHex(0x1F2937);
+            Material hub = MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.4f);
+            int pairs = length > 6.5f ? 3 : 2;
+            for (int i = 0; i < pairs; i++)
+            {
+                float z = centerZ - length * 0.5f + length * (i + 0.5f) / pairs;
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    PrimitiveBuilder.Cylinder(t, "Wheel", new Vector3(side * 0.88f, 0.34f, z),
+                        0.34f, 0.16f, dark, new Vector3(0f, 0f, 90f));
+                    PrimitiveBuilder.Cylinder(t, "WheelHub", new Vector3(side * 0.97f, 0.34f, z),
+                        0.13f, 0.05f, hub, new Vector3(0f, 0f, 90f), false);
+                }
+            }
+            PrimitiveBuilder.Box(t, "Undercarriage", new Vector3(0f, 0.42f, centerZ),
+                new Vector3(1.55f, 0.30f, length * 0.92f), dark);
+        }
+
+        // ---------- Rampe d'accès au toit du train (hauteur = toit) ----------
+        private static void BuildTrainRamp(Transform t)
+        {
+            float roofY = TrackPlanner.TrainRoofHeight;
+            float length = TrackPlanner.DefaultLength(ObstacleKind.TrainRamp);
+            Material surface = PrimitiveBuilder.MatHex(0xBFE9FF);
+            Material red = PrimitiveBuilder.MatHex(0xB91C2E);
+            Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            PrimitiveBuilder.Wedge(t, "TrainRampWedge", new Vector3(0f, roofY * 0.5f, 0f),
+                new Vector3(1.85f, roofY, length), surface);
+            float slopeAngle = Mathf.Atan2(roofY, length) * Mathf.Rad2Deg;
+            for (int i = 0; i < 4; i++)
+            {
+                float z = -length * 0.38f + i * length * 0.25f;
+                float y = (z + length * 0.5f) / length * roofY + 0.04f;
+                PrimitiveBuilder.Box(t, "RampChevron", new Vector3(0f, y, z),
+                    new Vector3(1.10f, 0.05f, 0.34f),
+                    MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.7f),
+                    new Vector3(-slopeAngle, 0f, 0f), false);
+            }
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.Box(t, "RampSide", new Vector3(side * 0.96f, roofY * 0.42f, 0.25f),
+                    new Vector3(0.09f, roofY * 0.72f, length * 0.82f), red,
+                    new Vector3(-slopeAngle * 0.55f, 0f, 0f));
+                PrimitiveBuilder.Cylinder(t, "RampPost", new Vector3(side * 0.96f, roofY * 0.5f, length * 0.44f),
+                    0.06f, roofY, PrimitiveBuilder.MatHex(0x8B5E34));
+                PrimitiveBuilder.Sphere(t, "RampBell", new Vector3(side * 0.96f, roofY + 0.10f, length * 0.44f),
+                    0.13f, MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.8f),
+                    Vector3.zero, false);
+                PrimitiveBuilder.Sphere(t, "RampSnow", new Vector3(side * 1.02f, 0.08f, -length * 0.38f),
+                    new Vector3(0.44f, 0.22f, 0.70f), white, Vector3.zero, false);
+            }
+            PrimitiveBuilder.Box(t, "RampLip", new Vector3(0f, roofY + 0.03f, length * 0.48f),
+                new Vector3(1.90f, 0.10f, 0.22f), white, Vector3.zero, false);
+            PrimitiveBuilder.Star(t, "RampStar", new Vector3(0f, roofY + 0.42f, length * 0.46f), 0.34f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
+        }
+
     }
 }
