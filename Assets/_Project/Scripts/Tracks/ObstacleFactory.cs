@@ -157,6 +157,31 @@ namespace PereNoelDash
                         0.11f, MaterialLibrary.Get(DesignSystem.CoralRed, 1.6f), Vector3.zero, false);
                     PrimitiveBuilder.Sphere(t, "SnowMound", new Vector3(side * 0.85f, 0.05f, 0.18f),
                         new Vector3(0.55f, 0.20f, 0.45f), white);
+                    // Pieds en coin + embout doré du poteau.
+                    PrimitiveBuilder.Wedge(t, "PostFoot", new Vector3(side * 0.92f, 0.07f, -0.10f),
+                        new Vector3(0.30f, 0.14f, 0.62f), PrimitiveBuilder.MatHex(0x8B5E34),
+                        new Vector3(0f, 180f, 0f));
+                    PrimitiveBuilder.Torus(t, "PostRing", new Vector3(side * 0.92f, 0.72f, 0f),
+                        0.10f, 0.032f, MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.5f),
+                        new Vector3(90f, 0f, 0f), false);
+                }
+                // Planches de bois : rainures + guirlande lumineuse sur le dessus.
+                Material groove = PrimitiveBuilder.MatHex(0xC9D6E8);
+                for (int i = 0; i < 3; i++)
+                    PrimitiveBuilder.Box(t, "PlankGroove", new Vector3(0f, 0.38f + i * 0.18f, -0.145f),
+                        new Vector3(1.86f, 0.035f, 0.02f), groove, Vector3.zero, false);
+                Color[] bulbs = { DesignSystem.CoralRed, DesignSystem.PremiumGold, DesignSystem.ElectricCyan };
+                for (int i = 0; i < 7; i++)
+                    PrimitiveBuilder.Sphere(t, "BarrierBulb",
+                        new Vector3(-0.78f + i * 0.26f, 0.97f, -0.10f), 0.085f,
+                        MaterialLibrary.Get(bulbs[i % 3], 1.8f), Vector3.zero, false);
+                // Mini-sapins givrés aux extrémités (silhouette cartoon).
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    PrimitiveBuilder.Cone(t, "SidePine", new Vector3(side * 1.02f, 0.42f, 0.22f),
+                        0.30f, 0.85f, PrimitiveBuilder.MatHex(0x166534));
+                    PrimitiveBuilder.Cone(t, "SidePineSnow", new Vector3(side * 1.02f, 0.72f, 0.22f),
+                        0.17f, 0.42f, white, Vector3.zero, false);
                 }
             }
             else if (track == TrackId.NeonCity)
@@ -248,6 +273,33 @@ namespace PereNoelDash
                     PrimitiveBuilder.Cone(t, "Icicle", new Vector3(x + 0.12f, 1.10f, 0.08f),
                         0.04f, 0.20f, MaterialLibrary.GetTransparent(new Color(0.75f, 0.92f, 1f, 0.75f)),
                         new Vector3(0f, 0f, 180f), false);
+                }
+                // Branche secondaire inclinée + pommes de pin + étoile pendante centrale.
+                PrimitiveBuilder.Cylinder(t, "BranchDiag", new Vector3(-0.35f, 1.62f, 0.10f),
+                    0.09f, 1.55f, bark, new Vector3(0f, 0f, 78f), false);
+                for (int i = 0; i < 4; i++)
+                {
+                    float x = -0.72f + i * 0.48f;
+                    PrimitiveBuilder.Cone(t, "PineCone", new Vector3(x, 1.16f, -0.18f),
+                        0.075f, 0.20f, PrimitiveBuilder.MatHex(0x7A4E2A),
+                        new Vector3(0f, 0f, 180f), false);
+                    PrimitiveBuilder.Sphere(t, "SlideBulb", new Vector3(x + 0.20f, 1.58f, -0.16f),
+                        0.075f, MaterialLibrary.Get(baubles[i % 3], 1.9f), Vector3.zero, false);
+                }
+                PrimitiveBuilder.Cylinder(t, "StarString", new Vector3(0f, 1.42f, -0.20f),
+                    0.018f, 0.22f, bark, Vector3.zero, false);
+                PrimitiveBuilder.Star(t, "HangingStar", new Vector3(0f, 1.24f, -0.20f), 0.30f,
+                    MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
+                // Racines + chapeaux de neige des troncs latéraux.
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    PrimitiveBuilder.Sphere(t, "TrunkSnowCap", new Vector3(side * 1.0f, 2.02f, 0f),
+                        new Vector3(0.42f, 0.18f, 0.42f), white, Vector3.zero, false);
+                    PrimitiveBuilder.Cylinder(t, "Root", new Vector3(side * 1.06f, 0.08f, -0.16f),
+                        0.055f, 0.42f, bark, new Vector3(62f, 0f, side * 24f), false);
+                    PrimitiveBuilder.Torus(t, "TrunkGarland", new Vector3(side * 1.0f, 0.95f, 0f),
+                        0.14f, 0.045f, PrimitiveBuilder.MatHex(0xD62839),
+                        new Vector3(90f, 0f, 0f), false);
                 }
             }
             else if (track == TrackId.NeonCity)
@@ -356,6 +408,54 @@ namespace PereNoelDash
                     new Vector3(0f, 0f, -8f));
                 PrimitiveBuilder.Cylinder(t, "HatBand", new Vector3(0.04f, 1.88f, 0f), 0.22f, 0.08f, red,
                     new Vector3(0f, 0f, -8f));
+                // Finitions cartoon : joues, sourire grognon, houx, franges d'écharpe.
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    PrimitiveBuilder.Sphere(t, "Cheek", new Vector3(side * 0.21f, 1.46f, -0.26f),
+                        new Vector3(0.14f, 0.10f, 0.05f),
+                        MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFF9FB2), 0.4f), Vector3.zero, false);
+                    PrimitiveBuilder.Sphere(t, "EyeGlint", new Vector3(side * 0.10f, 1.685f, -0.335f),
+                        0.022f, MaterialLibrary.Get(DesignSystem.SoftWhite, 1.2f), Vector3.zero, false);
+                    PrimitiveBuilder.Cylinder(t, "StickFinger2", new Vector3(side * 0.98f, 1.34f, 0f),
+                        0.022f, 0.26f, PrimitiveBuilder.MatHex(0x5C3D24),
+                        new Vector3(0f, 0f, side * 52f), false);
+                }
+                for (int i = 0; i < 4; i++)
+                    PrimitiveBuilder.Sphere(t, "GrumpyMouth",
+                        new Vector3(-0.12f + i * 0.08f, 1.36f + Mathf.Abs(i - 1.5f) * 0.035f, -0.305f),
+                        0.035f, black, Vector3.zero, false);
+                PrimitiveBuilder.Sphere(t, "HollyLeaf", new Vector3(0.24f, 1.92f, -0.16f),
+                    new Vector3(0.16f, 0.08f, 0.05f), PrimitiveBuilder.MatHex(0x166534),
+                    new Vector3(0f, 0f, 28f), false);
+                PrimitiveBuilder.Sphere(t, "HollyBerry", new Vector3(0.27f, 1.97f, -0.19f), 0.07f,
+                    MaterialLibrary.Get(DesignSystem.CoralRed, 0.7f), Vector3.zero, false);
+                for (int i = 0; i < 3; i++)
+                    PrimitiveBuilder.Box(t, "ScarfStripe", new Vector3(0.28f, 1.16f - i * 0.14f, -0.335f),
+                        new Vector3(0.17f, 0.045f, 0.02f), white, new Vector3(0f, 0f, -10f), false);
+                for (int i = 0; i < 3; i++)
+                    PrimitiveBuilder.Cylinder(t, "ScarfFringe",
+                        new Vector3(0.22f + i * 0.06f, 0.74f, -0.30f), 0.014f, 0.10f, red,
+                        Vector3.zero, false);
+                // Tas de cadeaux haut au pied + lanterne : bloque visuellement toute la voie.
+                PrimitiveBuilder.Box(t, "GiftBase", new Vector3(-0.62f, 0.24f, -0.28f),
+                    new Vector3(0.52f, 0.46f, 0.52f), PrimitiveBuilder.MatHex(0x0E7490),
+                    new Vector3(0f, 14f, 0f));
+                PrimitiveBuilder.Box(t, "GiftBaseRibbon", new Vector3(-0.62f, 0.24f, -0.28f),
+                    new Vector3(0.56f, 0.50f, 0.15f),
+                    MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.4f),
+                    new Vector3(0f, 14f, 0f), false);
+                PrimitiveBuilder.Box(t, "GiftTop", new Vector3(-0.58f, 0.63f, -0.30f),
+                    new Vector3(0.38f, 0.34f, 0.38f), red, new Vector3(0f, -10f, 0f));
+                PrimitiveBuilder.Torus(t, "GiftBow", new Vector3(-0.58f, 0.86f, -0.30f),
+                    0.10f, 0.035f, MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.5f),
+                    new Vector3(16f, 24f, 0f), false);
+                PrimitiveBuilder.Box(t, "SnowLantern", new Vector3(0.68f, 0.22f, -0.30f),
+                    new Vector3(0.24f, 0.34f, 0.24f),
+                    MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFD9A0), 1.9f), Vector3.zero, false);
+                PrimitiveBuilder.Cone(t, "SnowLanternCap", new Vector3(0.68f, 0.48f, -0.30f),
+                    0.24f, 0.22f, PrimitiveBuilder.MatHex(0x9A3412), Vector3.zero, false);
+                PrimitiveBuilder.Sphere(t, "SnowmanBase", new Vector3(0f, 0.03f, 0f),
+                    new Vector3(1.45f, 0.26f, 1.20f), white, Vector3.zero, false);
             }
             else if (track == TrackId.NeonCity)
             {
@@ -523,6 +623,45 @@ namespace PereNoelDash
                     PrimitiveBuilder.Sphere(t, "GarlandBulb", new Vector3(-0.84f + i * 0.28f, 1.16f, 1.50f),
                         0.09f, MaterialLibrary.Get(bulbs[i % 3], 1.5f), Vector3.zero, false);
                 }
+                // Lattes de bois du traîneau sur la pente (entre les chevrons dorés).
+                Material slat = PrimitiveBuilder.MatHex(0xA1622D);
+                for (int i = 0; i < 5; i++)
+                {
+                    float z = -1.28f + i * 0.64f;
+                    float y = (z + 1.5f) / 3f * 1.05f + 0.022f;
+                    PrimitiveBuilder.Box(t, "SleighSlat", new Vector3(0f, y, z),
+                        new Vector3(1.78f, 0.035f, 0.16f), slat, new Vector3(-slopeAngle, 0f, 0f), false);
+                }
+                // Panneaux latéraux rouges à liseré doré + patins recourbés à l'avant.
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    PrimitiveBuilder.Box(t, "SleighPanel", new Vector3(s * 0.97f, 0.42f, 0.55f),
+                        new Vector3(0.07f, 0.62f, 1.85f), PrimitiveBuilder.MatHex(0xB91C2E),
+                        new Vector3(-slopeAngle, 0f, 0f));
+                    PrimitiveBuilder.Box(t, "SleighPanelTrim", new Vector3(s * 1.01f, 0.62f, 0.55f),
+                        new Vector3(0.03f, 0.07f, 1.85f),
+                        MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.6f),
+                        new Vector3(-slopeAngle, 0f, 0f), false);
+                    PrimitiveBuilder.Torus(t, "RunnerCurl", new Vector3(s * 0.80f, 0.24f, -1.62f),
+                        0.19f, 0.045f, MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0xC0C8D8), 0.25f),
+                        new Vector3(0f, 90f, 0f), false);
+                    PrimitiveBuilder.Sphere(t, "SleighBell", new Vector3(s * 1.02f, 0.88f, 1.30f),
+                        0.11f, MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.8f),
+                        Vector3.zero, false);
+                    for (int i = 0; i < 3; i++)
+                    {
+                        float z = -0.85f + i * 0.85f;
+                        float y = (z + 1.5f) / 3f * 1.05f + 0.30f;
+                        PrimitiveBuilder.Sphere(t, "RailBulb", new Vector3(s * 1.04f, y, z), 0.075f,
+                            MaterialLibrary.Get(bulbs[i % 3], 1.7f), Vector3.zero, false);
+                    }
+                }
+                // Montants d'angle au sommet (trajectoire libre) + étoile centrale haute.
+                for (int s = -1; s <= 1; s += 2)
+                    PrimitiveBuilder.Cylinder(t, "SleighBackPost", new Vector3(s * 0.88f, 1.22f, 1.50f),
+                        0.05f, 0.52f, PrimitiveBuilder.MatHex(0x8B5E34), Vector3.zero, false);
+                PrimitiveBuilder.Star(t, "SleighStar", new Vector3(0f, 1.62f, 1.52f), 0.32f,
+                    MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
             }
         }
     }
