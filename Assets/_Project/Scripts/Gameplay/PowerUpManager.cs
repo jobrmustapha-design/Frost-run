@@ -22,7 +22,9 @@ namespace PereNoelDash
         ChristmasRocket = 4, // propulsion vitesse + invincibilité courte
         ScoreX2 = 5,         // multiplicateur x2
         MysteryGift = 6,     // récompense aléatoire instantanée
-        Invincibility = 7    // traverse tout quelques secondes
+        Invincibility = 7,   // traverse tout quelques secondes
+        Hoverboard = 8,      // trottinette volante : vitesse + protection 1 crash
+        JetpackPlane = 9     // mini-avion : vol + pièces en hauteur
     }
 
     /// <summary>Récompense tirée par un cadeau mystère (pour le toast HUD).</summary>
@@ -103,12 +105,13 @@ namespace PereNoelDash
             }
         }
 
-        private const int TypeCount = 8;
+        private const int TypeCount = 10;
         private static readonly FrostPowerUpType[] MysteryPool =
         {
             FrostPowerUpType.Magnet, FrostPowerUpType.IceShield,
             FrostPowerUpType.SuperJump, FrostPowerUpType.ScoreX2,
             FrostPowerUpType.Invincibility, FrostPowerUpType.ChristmasRocket,
+            FrostPowerUpType.Hoverboard, FrostPowerUpType.JetpackPlane,
         };
         private readonly float[] _remaining = new float[TypeCount];
         private readonly float[] _duration = new float[TypeCount];
@@ -152,6 +155,8 @@ namespace PereNoelDash
                 case FrostPowerUpType.ChristmasRocket: return 3.2f;
                 case FrostPowerUpType.ScoreX2: return 12f;
                 case FrostPowerUpType.Invincibility: return 6f;
+                case FrostPowerUpType.Hoverboard: return 10f;
+                case FrostPowerUpType.JetpackPlane: return 8f;
                 default: return 0f; // MysteryGift : instantané
             }
         }
@@ -186,6 +191,8 @@ namespace PereNoelDash
                 case FrostPowerUpType.ScoreX2: return "Score x2";
                 case FrostPowerUpType.MysteryGift: return "Cadeau mystère";
                 case FrostPowerUpType.Invincibility: return "Invincibilité";
+                case FrostPowerUpType.Hoverboard: return "Hoverboard turbo";
+                case FrostPowerUpType.JetpackPlane: return "Mini-avion jetpack";
                 default: return "";
             }
         }
@@ -201,6 +208,8 @@ namespace PereNoelDash
                 case FrostPowerUpType.ScoreX2: return "Score x2";
                 case FrostPowerUpType.MysteryGift: return "Mystery Gift";
                 case FrostPowerUpType.Invincibility: return "Invincibility";
+                case FrostPowerUpType.Hoverboard: return "Turbo Hoverboard";
+                case FrostPowerUpType.JetpackPlane: return "Jetpack Plane";
                 default: return "";
             }
         }
@@ -216,6 +225,8 @@ namespace PereNoelDash
                 case FrostPowerUpType.ScoreX2: return DesignSystem.PremiumGold;
                 case FrostPowerUpType.MysteryGift: return DesignSystem.Hex(0xA855F7);
                 case FrostPowerUpType.Invincibility: return DesignSystem.Hex(0xFFE3A3);
+                case FrostPowerUpType.Hoverboard: return DesignSystem.Hex(0x22D3EE);
+                case FrostPowerUpType.JetpackPlane: return DesignSystem.Hex(0xFF4FD8);
                 default: return DesignSystem.MutedBlue;
             }
         }
@@ -335,6 +346,9 @@ namespace PereNoelDash
             if (GM != null)
                 GM.EmitPhrase(GM.Language == "en" ? DisplayNameEn(type) + "!" : DisplayNameFr(type) + " !");
             if (OnPowerUpActivated != null) OnPowerUpActivated.Invoke(type, duration);
+            // Réaction visage + voix : le canal historique GameManager est
+            // aussi notifié pour les types sans équivalent legacy.
+            if (GM != null) GM.NotifyFrostPowerUpActivated(type);
         }
 
         /// <summary>
@@ -398,6 +412,16 @@ namespace PereNoelDash
         }
 
         /// <summary>Le bouclier a absorbé un choc : son timer s'arrête net.</summary>
+        /// <summary>L'hoverboard a absorbé un crash : il se brise et s'éteint.</summary>
+        public void NotifyHoverboardConsumed()
+        {
+            if (_remaining[(int)FrostPowerUpType.Hoverboard] <= 0f) return;
+            _remaining[(int)FrostPowerUpType.Hoverboard] = 0f;
+            PlayerController player = GM != null ? GM.Player : null;
+            if (player != null) player.OnPowerUpEffectExpired(FrostPowerUpType.Hoverboard);
+            if (OnPowerUpExpired != null) OnPowerUpExpired.Invoke(FrostPowerUpType.Hoverboard);
+        }
+
         public void NotifyShieldConsumed()
         {
             if (_remaining[(int)FrostPowerUpType.IceShield] <= 0f) return;
@@ -455,6 +479,12 @@ namespace PereNoelDash
                     break;
                 case FrostPowerUpType.IceShield:
                     GM.Audio.PlaySfx("powerup", 0.9f);
+                    break;
+                case FrostPowerUpType.Hoverboard:
+                    GM.Audio.PlaySfx("hoverboard", 1f);
+                    break;
+                case FrostPowerUpType.JetpackPlane:
+                    GM.Audio.PlaySfx("jetpack", 1f);
                     break;
                 default:
                     GM.Audio.PlaySfx("powerup", 1.1f);

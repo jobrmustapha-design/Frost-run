@@ -47,6 +47,7 @@ namespace PereNoelDash
             view.FrostPowerUp = FrostPowerUpType.None;
             view.Visual = visual;
             view.Halo = halo;
+            MergeVisual(visual);
             return root;
         }
 
@@ -66,6 +67,8 @@ namespace PereNoelDash
                 case FrostPowerUpType.ScoreX2: BuildScoreX2(visual); break;
                 case FrostPowerUpType.MysteryGift: BuildMysteryGift(visual); break;
                 case FrostPowerUpType.Invincibility: BuildInvincibilityBell(visual); break;
+                case FrostPowerUpType.Hoverboard: BuildHoverboardGift(visual); break;
+                case FrostPowerUpType.JetpackPlane: BuildJetpackPlaneGift(visual); break;
                 default: BuildStarCoin(visual); break;
             }
 
@@ -76,6 +79,7 @@ namespace PereNoelDash
             view.FrostPowerUp = type;
             view.Visual = visual;
             view.Halo = halo;
+            MergeVisual(visual);
             return root;
         }
 
@@ -91,13 +95,13 @@ namespace PereNoelDash
             PrimitiveBuilder.Torus(visual, "RingOuter", Vector3.zero, 0.95f, 0.09f,
                 MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.9f));
             PrimitiveBuilder.Torus(visual, "RingInner", new Vector3(0f, 0f, 0.05f),
-                0.78f, 0.045f, MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.0f));
+                0.78f, 0.045f, MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFD95E), 0.45f));
             for (int i = 0; i < 4; i++)
             {
                 float a = i * Mathf.PI * 0.5f + 0.4f;
                 PrimitiveBuilder.Star(visual, "RingStar",
                     new Vector3(Mathf.Cos(a) * 0.95f, Mathf.Sin(a) * 0.95f, -0.06f), 0.26f,
-                    MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
+                    MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFE066), 0.50f));
             }
             // Chevrons de vitesse au sol de l'anneau : « passe ici, accélère ».
             for (int i = 0; i < 2; i++)
@@ -119,6 +123,7 @@ namespace PereNoelDash
             view.SpinMode = CollectibleSpinMode.Ring;
             view.Visual = visual;
             view.Halo = halo;
+            MergeVisual(visual);
             return root;
         }
 
@@ -151,6 +156,7 @@ namespace PereNoelDash
             view.SpinMode = CollectibleSpinMode.Streak;
             view.Visual = visual;
             view.Halo = halo;
+            MergeVisual(visual);
             return root;
         }
 
@@ -167,13 +173,14 @@ namespace PereNoelDash
             for (int side = -1; side <= 1; side += 2)
                 PrimitiveBuilder.Torus(scaled, "CrownRing",
                     new Vector3(side * 0.30f, 0.38f, 0f), 0.13f, 0.035f,
-                    MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.0f),
+                    MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFD95E), 0.45f),
                     new Vector3(20f, side * 30f, 0f), false);
             Transform halo = BuildHalo(root.transform, DesignSystem.PremiumGold, 0.62f);
             CollectibleView view = root.AddComponent<CollectibleView>();
             view.Type = CollectibleType.GoldenGift;
             view.Visual = visual;
             view.Halo = halo;
+            MergeVisual(visual);
             return root;
         }
 
@@ -206,6 +213,7 @@ namespace PereNoelDash
             view.Type = golden ? CollectibleType.GoldenGift : CollectibleType.Gift;
             view.Visual = visual;
             view.Halo = halo;
+            MergeVisual(visual);
             return root;
         }
 
@@ -225,17 +233,23 @@ namespace PereNoelDash
         // ---------- Pièce étoile dorée ----------
         private static void BuildStarCoin(Transform visual)
         {
+            // Or V3 : jaune-or saturé, métal poli, émission subtile —
+            // reflets francs en rotation, jamais orange terne.
             PrimitiveBuilder.Disc(visual, "CoinBack", new Vector3(0f, 0f, 0.03f), 0.31f, 0.06f,
-                MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0xE8A020), 0.65f),
+                MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFB92E), 0.30f),
                 new Vector3(90f, 0f, 0f));
             PrimitiveBuilder.Torus(visual, "CoinRim", new Vector3(0f, 0f, 0.01f), 0.31f, 0.035f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.95f));
+                MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFD95E), 0.38f));
             PrimitiveBuilder.Star(visual, "StarMain", new Vector3(0f, 0f, -0.03f), 0.50f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.95f));
+                MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFC93C), 0.42f));
             PrimitiveBuilder.Star(visual, "StarInner", new Vector3(0f, 0f, -0.065f), 0.32f,
-                MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0xFFE3A3), 1.2f));
+                MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFE98A), 0.55f));
             PrimitiveBuilder.Sphere(visual, "StarCore", new Vector3(0f, 0f, -0.08f), 0.10f,
-                MaterialLibrary.Get(DesignSystem.SoftWhite, 1.3f), Vector3.zero, false);
+                MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFF7D6), 1.1f), Vector3.zero, false);
+            // Éclats d'étoile aux coins : l'œil accroche la pièce de loin.
+            Material glint = MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFF3B0), 1.6f);
+            PrimitiveBuilder.Star(visual, "CoinGlintA", new Vector3(0.30f, 0.26f, -0.04f), 0.13f, glint);
+            PrimitiveBuilder.Star(visual, "CoinGlintB", new Vector3(-0.31f, -0.22f, -0.04f), 0.10f, glint);
         }
 
         // ---------- Petit cadeau ----------
@@ -293,7 +307,7 @@ namespace PereNoelDash
                     new Vector3(side * 0.26f, -0.34f, 0f), 0.115f, 0.14f, silver);
             }
             PrimitiveBuilder.Star(visual, "MagnetSpark", new Vector3(0f, 0.42f, -0.05f), 0.18f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
+                MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFE066), 0.50f));
         }
 
         private static void BuildIceShield(Transform visual)
@@ -369,7 +383,7 @@ namespace PereNoelDash
                 MaterialLibrary.Get(DesignSystem.PremiumGold, 2.2f),
                 new Vector3(0f, 0f, 180f), false);
             PrimitiveBuilder.Star(visual, "RocketStar", new Vector3(0.34f, 0.34f, -0.05f), 0.18f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
+                MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFE066), 0.50f));
         }
 
         private static void BuildScoreX2(Transform visual)
@@ -420,6 +434,89 @@ namespace PereNoelDash
                     new Vector3(Mathf.Cos(a) * 0.44f, Mathf.Sin(a) * 0.40f, -0.05f), 0.15f,
                     MaterialLibrary.Get(DesignSystem.SoftWhite, 1.5f));
             }
+        }
+
+        private static void BuildHoverboardGift(Transform visual)
+        {
+            BuildGift(visual, PrimitiveBuilder.Hex(0x0E7490), DesignSystem.PremiumGold, 0.46f, false);
+            Transform board = PrimitiveBuilder.Group(visual, "MiniHoverboard",
+                new Vector3(0f, 0.43f, 0f), new Vector3(-10f, -24f, 7f));
+            PrimitiveBuilder.RoundedBox(board, "Deck", Vector3.zero,
+                new Vector3(0.42f, 0.09f, 0.98f), 0.04f,
+                MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0x123B8F), 0.65f));
+            PrimitiveBuilder.Box(board, "DeckStripe", new Vector3(0f, 0.055f, 0f),
+                new Vector3(0.16f, 0.025f, 0.86f),
+                MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.8f), Vector3.zero, false);
+            PrimitiveBuilder.Cone(board, "Nose", new Vector3(0f, 0.03f, 0.58f), 0.20f, 0.34f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.8f),
+                new Vector3(90f, 0f, 0f), false);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.Torus(board, "HoverPad",
+                    new Vector3(side * 0.17f, -0.10f, 0.28f), 0.11f, 0.035f,
+                    MaterialLibrary.Get(DesignSystem.ElectricCyan, 2.0f),
+                    new Vector3(90f, 0f, 0f), false);
+                PrimitiveBuilder.Torus(board, "HoverPad",
+                    new Vector3(side * 0.17f, -0.10f, -0.30f), 0.11f, 0.035f,
+                    MaterialLibrary.Get(DesignSystem.Hex(0xFF4FD8), 1.8f),
+                    new Vector3(90f, 0f, 0f), false);
+                PrimitiveBuilder.Cone(board, "Trail",
+                    new Vector3(side * 0.14f, -0.02f, -0.72f), 0.07f, 0.48f,
+                    MaterialLibrary.GetTransparent(new Color(0.25f, 0.85f, 1f, 0.55f), 1.5f),
+                    new Vector3(-90f, 0f, 0f), false);
+            }
+            PrimitiveBuilder.Star(visual, "HoverStar", new Vector3(0.38f, 0.48f, -0.08f), 0.20f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.3f));
+        }
+
+        private static void BuildJetpackPlaneGift(Transform visual)
+        {
+            BuildGift(visual, PrimitiveBuilder.Hex(0x9D174D), DesignSystem.PremiumGold, 0.46f, false);
+            Transform plane = PrimitiveBuilder.Group(visual, "MiniJetpackPlane",
+                new Vector3(0f, 0.48f, 0f), new Vector3(-8f, -28f, 8f));
+            PrimitiveBuilder.Cylinder(plane, "Fuselage", Vector3.zero, 0.16f, 0.92f,
+                MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0xE11D48), 0.55f),
+                new Vector3(90f, 0f, 0f));
+            PrimitiveBuilder.Sphere(plane, "Cockpit", new Vector3(0f, 0.14f, 0.08f),
+                new Vector3(0.30f, 0.24f, 0.42f),
+                MaterialLibrary.GetIceTransparent(new Color(0.55f, 0.90f, 1f, 0.82f), 0.7f),
+                Vector3.zero, false);
+            PrimitiveBuilder.Box(plane, "Wing", new Vector3(0f, -0.02f, 0.02f),
+                new Vector3(1.08f, 0.055f, 0.34f),
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.65f));
+            PrimitiveBuilder.Box(plane, "TailWing", new Vector3(0f, 0.05f, -0.48f),
+                new Vector3(0.58f, 0.045f, 0.20f),
+                MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0x2563EB), 0.6f));
+            PrimitiveBuilder.Box(plane, "TailFin", new Vector3(0f, 0.20f, -0.48f),
+                new Vector3(0.045f, 0.34f, 0.22f),
+                MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0x2563EB), 0.6f));
+            PrimitiveBuilder.Torus(plane, "PropRing", new Vector3(0f, 0f, 0.52f), 0.24f, 0.035f,
+                MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.7f), Vector3.zero, false);
+            PrimitiveBuilder.Box(plane, "PropBlade", new Vector3(0f, 0f, 0.54f),
+                new Vector3(0.07f, 0.48f, 0.035f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                new Vector3(0f, 0f, 28f), false);
+            PrimitiveBuilder.Box(plane, "PropBlade", new Vector3(0f, 0f, 0.54f),
+                new Vector3(0.48f, 0.07f, 0.035f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                new Vector3(0f, 0f, 28f), false);
+            for (int side = -1; side <= 1; side += 2)
+                PrimitiveBuilder.Cone(plane, "JetFlame",
+                    new Vector3(side * 0.14f, -0.03f, -0.72f), 0.075f, 0.42f,
+                    MaterialLibrary.GetTransparent(new Color(1f, 0.55f, 0.15f, 0.72f), 1.8f),
+                    new Vector3(-90f, 0f, 0f), false);
+            PrimitiveBuilder.Star(visual, "JetStar", new Vector3(-0.40f, 0.52f, -0.08f), 0.20f,
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.3f));
+        }
+
+        /// <summary>Fusion statique du visuel (1.3.0) : les pièces du
+        /// groupe Visual tournent/flottent ensemble, elles sont donc
+        /// combinées par matériau quantifié sur la palette partagée
+        /// (les dorés voisins retombent sur 2-3 buckets). Le halo reste
+        /// séparé (pulse d'échelle propre).</summary>
+        private static void MergeVisual(Transform visual)
+        {
+            if (visual == null) return;
+            EnvironmentMeshMerger.MergeStaticDecor(visual.gameObject,
+                MergeOptions.Decor);
         }
     }
 }

@@ -91,6 +91,11 @@ namespace PereNoelDash
             // Zone
             public ZoneKind Zone;
             public int WindDirection;
+            // Culling distance (1.3.0) : renderers cachés par objet poolé.
+            public Renderer[] Renderers;
+            public Renderer[] BadgeRenderers;
+            public bool RenderersVisible = true;
+            public bool BadgeVisible = true;
             public bool WarningShown;
             public float WarningTime;
         }
@@ -112,6 +117,7 @@ namespace PereNoelDash
         private float _extraScroll;
         private float _nextCoinDistance;
         private float _nextPowerUpDistance;
+        private float _nextFlightCoinDistance;
         private float _nextZoneDistance;
         private int _lastSafeLane;
         private float _lastNearMissDistance = -100f;
@@ -164,14 +170,19 @@ namespace PereNoelDash
             _planner.Reset(UnityEngine.Random.Range(1, int.MaxValue));
             _nextCoinDistance = 12f;      // pièces dès les premières secondes
             _nextPowerUpDistance = 135f;  // premier power-up tôt
+            _nextFlightCoinDistance = 0f;
             _lastSafeLane = 0;
             _lastNearMissDistance = -100f;
+            // Chaque circuit a sa mécanique de zone (voir PlaceZone).
             switch (CurrentTrack)
             {
-                case TrackId.IceKingdom: _nextZoneDistance = 210f; break;
-                case TrackId.NeonCity: _nextZoneDistance = 200f; break;
-                case TrackId.GoldenDesert: _nextZoneDistance = 220f; break;
-                default: _nextZoneDistance = float.MaxValue; break;
+                case TrackId.VolcanoKingdom: _nextZoneDistance = 190f; break;
+                case TrackId.NeonCity:
+                case TrackId.TropicalIsland: _nextZoneDistance = 200f; break;
+                case TrackId.IceKingdom:
+                case TrackId.ChristmasVillage:
+                case TrackId.EnchantedForest: _nextZoneDistance = 210f; break;
+                default: _nextZoneDistance = 220f; break; // désert, jungle, montagnes
             }
             PowerUpManager powerUps = PowerUpManager.Instance;
             if (powerUps != null) powerUps.ResetForRun();
@@ -209,6 +220,7 @@ namespace PereNoelDash
             if (state == GameState.Playing)
             {
                 float dz = CurrentSpeed * dt;
+                SpawnFlightCoinsIfNeeded();
                 _spawner.Move(dz);
                 UpdateSupportHeight();
                 UpdateItems(dt, dz, true);
@@ -311,6 +323,7 @@ namespace PereNoelDash
                     pos = item.Transform.position;
                 }
 
+                ApplyItemCulling(item, pos.z);
                 float backZ = pos.z + (item.Kind == ItemKind.Obstacle ? item.Length * 0.5f : 0f);
                 if (backZ < -15f)
                 {
@@ -580,7 +593,9 @@ namespace PereNoelDash
                     {
                         EmitMechanic("ice");
                         if (GM != null)
-                            GM.EmitPhrase(French ? "Plaque de glace !" : "Ice patch ahead!");
+                            GM.EmitPhrase(CurrentTrack == TrackId.EnchantedForest
+                            ? (French ? "Mousse glissante !" : "Slippery moss!")
+                            : (French ? "Plaque de glace !" : "Ice patch ahead!"));
                     }
                     else if (item.Zone == ZoneKind.Wind)
                     {
@@ -736,10 +751,13 @@ namespace PereNoelDash
         {
             switch (CurrentTrack)
             {
-                case TrackId.IceKingdom: return UnityEngine.Random.Range(180f, 260f);
-                case TrackId.NeonCity: return UnityEngine.Random.Range(200f, 290f);
-                case TrackId.GoldenDesert: return UnityEngine.Random.Range(170f, 250f);
-                default: return float.MaxValue;
+                case TrackId.VolcanoKingdom: return UnityEngine.Random.Range(165f, 235f);
+                case TrackId.GoldenDesert:
+                case TrackId.FantasyMountains: return UnityEngine.Random.Range(170f, 250f);
+                case TrackId.NeonCity:
+                case TrackId.TropicalIsland:
+                case TrackId.Jungle: return UnityEngine.Random.Range(200f, 290f);
+                default: return UnityEngine.Random.Range(180f, 260f); // glace, village, forêt
             }
         }
 
@@ -773,7 +791,8 @@ namespace PereNoelDash
         {
             TrackDefinition def = GameCatalog.Track(CurrentTrack);
             float t = 1f - Mathf.Exp(-Mathf.Max(0f, courseDistance) / 900f);
-            return Mathf.Lerp(def.BaseSpeed, def.MaxSpeed, t);
+            return Mathf.Lerp(def.BaseSpeed, def.MaxSpeed, t)
+                * CircuitCatalog.EffectiveDifficultyMultiplier(CurrentTrack);
         }
 
         private void SpawnBeat(PlannedBeat beat)
@@ -833,7 +852,8 @@ namespace PereNoelDash
             else if (planned.Kind == ObstacleKind.Wagon)
                 length = Mathf.Round(length);
             int variant = planned.Variant % 3;
-            int key = (int)planned.Kind * 128 + Mathf.RoundToInt(length) * 4 + variant;
+            int key = ((int)CurrentTrack * 16 + (int)planned.Kind) * 128
+                + Mathf.RoundToInt(length) * 4 + variant;
 
             GameObject obj = PopFromPool(_obstaclePool, key);
             if (obj == null)
@@ -882,6 +902,8 @@ namespace PereNoelDash
             item.FrontDistance = planned.Distance - length * 0.5f;
             item.BackDistance = planned.Distance + length * 0.5f;
             item.PrevZ = obj.transform.position.z;
+            PrepareItemCulling(item);
+            ApplyItemCulling(item, obj.transform.position.z);
             _items.Add(item);
 
             // Un long obstacle ne doit pas contenir de pièces au sol.
@@ -971,7 +993,12 @@ namespace PereNoelDash
             }
 
             // Cadeau doré rare en fin de motif.
-            float goldenChance = CurrentTrack == TrackId.Jungle ? 0.10f : 0.03f;
+            float goldenChance = CurrentTrack == TrackId.Jungle ? 0.10f
+                : CurrentTrack == TrackId.EnchantedForest
+                    || CurrentTrack == TrackId.TropicalIsland ? 0.07f
+                : CurrentTrack == TrackId.VolcanoKingdom
+                    || CurrentTrack == TrackId.FantasyMountains ? 0.06f
+                : 0.03f;
             if (UnityEngine.Random.value < goldenChance &&
                 !LaneBlockedAt(lane, distance + 12f))
             {
@@ -1022,14 +1049,45 @@ namespace PereNoelDash
             }
             float roll = UnityEngine.Random.value;
             FrostPowerUpType type;
-            if (roll < 0.20f) type = FrostPowerUpType.Magnet;
-            else if (roll < 0.38f) type = FrostPowerUpType.IceShield;
-            else if (roll < 0.54f) type = FrostPowerUpType.SuperJump;
-            else if (roll < 0.70f) type = FrostPowerUpType.ScoreX2;
-            else if (roll < 0.82f) type = FrostPowerUpType.MysteryGift;
-            else if (roll < 0.92f) type = FrostPowerUpType.Invincibility;
-            else type = FrostPowerUpType.ChristmasRocket;
+            if (roll < 0.16f) type = FrostPowerUpType.Magnet;
+            else if (roll < 0.30f) type = FrostPowerUpType.IceShield;
+            else if (roll < 0.43f) type = FrostPowerUpType.SuperJump;
+            else if (roll < 0.56f) type = FrostPowerUpType.ScoreX2;
+            else if (roll < 0.66f) type = FrostPowerUpType.MysteryGift;
+            else if (roll < 0.74f) type = FrostPowerUpType.Invincibility;
+            else if (roll < 0.80f) type = FrostPowerUpType.ChristmasRocket;
+            else if (roll < 0.90f) type = FrostPowerUpType.Hoverboard;
+            else type = FrostPowerUpType.JetpackPlane;
             SpawnCollectible(lane, CollectibleType.PowerUp, type, distance, 1.05f);
+        }
+
+        /// <summary>Pièces en hauteur pendant le vol mini-avion : lignes et
+        /// arcs atteignables, générés assez loin pour être lus, assez tôt
+        /// pour être collectés avant l'atterrissage.</summary>
+        private void SpawnFlightCoinsIfNeeded()
+        {
+            PlayerController player = Player;
+            if (player == null || !player.IsJetFlying) return;
+            if (player.JetpackRemaining < 3.1f) return;
+            if (_nextFlightCoinDistance < TrackDistance + 34f)
+                _nextFlightCoinDistance = TrackDistance + 42f;
+            if (_nextFlightCoinDistance > TrackDistance + 58f) return;
+
+            int lane = UnityEngine.Random.Range(-1, 2);
+            float start = _nextFlightCoinDistance;
+            bool arc = UnityEngine.Random.value < 0.45f;
+            for (int i = 0; i < 6; i++)
+            {
+                float y = arc
+                    ? 4.95f + Mathf.Sin(i / 5f * Mathf.PI) * 0.55f
+                    : 5.25f;
+                int coinLane = arc && i >= 3
+                    ? Mathf.Clamp(lane + (lane >= 1 ? -1 : 1), -1, 1)
+                    : lane;
+                SpawnCollectible(coinLane, CollectibleType.Star,
+                    FrostPowerUpType.None, start + i * 2.15f, y);
+            }
+            _nextFlightCoinDistance = start + 17f;
         }
 
         private void SpawnCollectible(int lane, CollectibleType type,
@@ -1074,6 +1132,8 @@ namespace PereNoelDash
             item.FrontDistance = distance;
             item.BackDistance = distance;
             item.PrevZ = obj.transform.position.z;
+            PrepareItemCulling(item);
+            ApplyItemCulling(item, obj.transform.position.z);
             _items.Add(item);
         }
 
@@ -1085,17 +1145,25 @@ namespace PereNoelDash
             int windDirection = 0;
             switch (CurrentTrack)
             {
-                case TrackId.NeonCity: kind = ZoneKind.Boost; break;
+                // Boost : néons, élan de plage, ponts de lave, trésors jungle.
+                case TrackId.NeonCity:
+                case TrackId.TropicalIsland:
+                case TrackId.VolcanoKingdom:
+                case TrackId.Jungle:
+                    kind = ZoneKind.Boost; break;
+                // Vent : rafales du désert et des sommets.
                 case TrackId.GoldenDesert:
+                case TrackId.FantasyMountains:
                     kind = ZoneKind.Wind;
                     windDirection = UnityEngine.Random.value < 0.5f ? -1 : 1;
                     break;
+                // Glissant : glace, rue gelée du village, mousse enchantée.
                 default: kind = ZoneKind.Ice; break;
             }
 
-            int key = (int)kind * 4 + (windDirection + 1);
+            int key = ((int)CurrentTrack * 4 + (int)kind) * 4 + (windDirection + 1);
             GameObject obj = PopFromPool(_zonePool, key);
-            if (obj == null) obj = BuildZoneMarker(kind, windDirection);
+            if (obj == null) obj = BuildZoneMarker(kind, windDirection, CurrentTrack);
 
             obj.transform.SetParent(transform, false);
             obj.transform.position = new Vector3(0f, 0f, distance - TrackDistance);
@@ -1113,26 +1181,30 @@ namespace PereNoelDash
             item.FrontDistance = distance;
             item.BackDistance = distance;
             item.PrevZ = obj.transform.position.z;
+            PrepareItemCulling(item);
+            ApplyItemCulling(item, obj.transform.position.z);
             _items.Add(item);
         }
 
         // ================= Marqueurs de zones (procéduraux, URP) =================
 
-        private GameObject BuildZoneMarker(ZoneKind kind, int windDirection)
+        private GameObject BuildZoneMarker(ZoneKind kind, int windDirection, TrackId track)
         {
-            GameObject marker = new GameObject("Zone_" + kind);
+            GameObject marker = new GameObject("Zone_" + track + "_" + kind);
             switch (kind)
             {
-                case ZoneKind.Ice: BuildIceMarker(marker); break;
-                case ZoneKind.Boost: BuildBoostMarker(marker); break;
+                case ZoneKind.Ice: BuildIceMarker(marker, track); break;
+                case ZoneKind.Boost: BuildBoostMarker(marker, track); break;
                 case ZoneKind.Wind: BuildWindMarker(marker, windDirection); break;
             }
             return marker;
         }
 
-        private void BuildIceMarker(GameObject marker)
+        private void BuildIceMarker(GameObject marker, TrackId track)
         {
-            Color ice = DesignSystem.Hex(0x9FE8FF);
+            // Plaque glissante : glace cyan, mousse verte en forêt enchantée.
+            Color ice = track == TrackId.EnchantedForest
+                ? DesignSystem.Hex(0x5FE8A8) : DesignSystem.Hex(0x9FE8FF);
             AddBox(marker, new Vector3(0f, 0.04f, 4f), new Vector3(7.4f, 0.07f, 9f),
                 UrpMaterial(ice, 0.55f, ice, 0.5f));
             for (int i = 0; i < 3; i++)
@@ -1143,13 +1215,15 @@ namespace PereNoelDash
                 AddBox(marker, new Vector3(x + 0.32f, 0.10f, 0.4f), new Vector3(0.85f, 0.06f, 0.28f),
                     UrpMaterial(DesignSystem.CoralRed, 1f, DesignSystem.CoralRed, 0.4f), -35f);
             }
-            AddSign(marker, new Vector3(4.1f, 0f, 0f), DesignSystem.ElectricCyan,
+            AddSign(marker, new Vector3(4.1f, 0f, 0f),
+                track == TrackId.EnchantedForest
+                    ? DesignSystem.Hex(0x37D995) : DesignSystem.ElectricCyan,
                 DesignSystem.MidnightNavy);
         }
 
-        private void BuildBoostMarker(GameObject marker)
+        private void BuildBoostMarker(GameObject marker, TrackId track)
         {
-            Color neon = DesignSystem.Hex(0xFF4FD8);
+            Color neon = CircuitCatalog.Get(track).AccentColor;
             AddBox(marker, new Vector3(0f, 0.04f, 1.5f), new Vector3(7.4f, 0.07f, 4f),
                 UrpMaterial(neon, 0.6f, neon, 1.2f));
             for (int i = 0; i < 3; i++)
@@ -1160,6 +1234,7 @@ namespace PereNoelDash
                 AddBox(marker, new Vector3(x + 0.32f, 0.10f, 1.5f), new Vector3(0.85f, 0.06f, 0.28f),
                     UrpMaterial(DesignSystem.ElectricCyan, 1f, DesignSystem.ElectricCyan, 1.2f), -35f);
             }
+            AddSign(marker, new Vector3(4.1f, 0f, 0f), neon, DesignSystem.MidnightNavy);
         }
 
         private void BuildWindMarker(GameObject marker, int direction)
@@ -1213,9 +1288,14 @@ namespace PereNoelDash
         {
             TextMesh label = marker.GetComponentInChildren<TextMesh>(true);
             if (label == null) return;
-            if (kind == ZoneKind.Ice) label.text = French ? "GLACE !" : "ICE!";
+            if (kind == ZoneKind.Ice)
+                label.text = CurrentTrack == TrackId.EnchantedForest
+                    ? (French ? "MOUSSE !" : "MOSS!")
+                    : (French ? "GLACE !" : "ICE!");
             else if (kind == ZoneKind.Wind) label.text = French ? "VENT !" : "WIND!";
-            else label.text = string.Empty;
+            else label.text = CurrentTrack == TrackId.VolcanoKingdom
+                ? (French ? "LAVE !" : "LAVA!")
+                : "BOOST !";
         }
 
         private static Font _badgeFont;
@@ -1226,7 +1306,8 @@ namespace PereNoelDash
             if (!_badgeFontLoaded)
             {
                 _badgeFontLoaded = true;
-                _badgeFont = Resources.Load<Font>("Fonts/Baloo2");
+                _badgeFont = Resources.Load<Font>("Fonts/Baloo2-ExtraBold")
+                    ?? Resources.Load<Font>("Fonts/Baloo2"); // 3.0.0 ExtraBold
             }
             if (_badgeFont != null)
             {
@@ -1251,10 +1332,27 @@ namespace PereNoelDash
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
-        /// <summary>Matériau URP/Lit (transparent si alpha &lt; 1, émissif optionnel).</summary>
+        private static readonly Dictionary<string, Material> UrpMaterialCache =
+            new Dictionary<string, Material>();
+
+        /// <summary>Matériau URP/Lit partagé (transparent si alpha &lt; 1,
+        /// émissif optionnel). Caché par paramètres quantifiés : les
+        /// marqueurs de zone poolés ne créent plus un matériau par pièce.</summary>
         internal static Material UrpMaterial(Color color, float alpha, Color emission,
             float emissionIntensity)
         {
+            string key = Mathf.RoundToInt(color.r * 255f) + "," +
+                         Mathf.RoundToInt(color.g * 255f) + "," +
+                         Mathf.RoundToInt(color.b * 255f) + "," +
+                         Mathf.RoundToInt(alpha * 100f) + "|" +
+                         Mathf.RoundToInt(emission.r * 255f) + "," +
+                         Mathf.RoundToInt(emission.g * 255f) + "," +
+                         Mathf.RoundToInt(emission.b * 255f) + "|" +
+                         Mathf.RoundToInt(emissionIntensity * 20f);
+            Material cached;
+            if (UrpMaterialCache.TryGetValue(key, out cached) && cached != null)
+                return cached;
+
             Shader shader = Shader.Find("Universal Render Pipeline/Lit");
             if (shader == null) shader = Shader.Find("Standard");
             Material material = new Material(shader);
@@ -1278,6 +1376,9 @@ namespace PereNoelDash
                 material.SetColor("_EmissionColor", emission * emissionIntensity);
                 material.EnableKeyword("_EMISSION");
             }
+            material.name = "PND_TrackMarker_" + key;
+            material.hideFlags = HideFlags.DontSave;
+            UrpMaterialCache[key] = material;
             return material;
         }
 
@@ -1303,6 +1404,68 @@ namespace PereNoelDash
                 pool[key] = stack;
             }
             stack.Push(obj);
+        }
+
+        private static readonly Dictionary<int, Renderer[]> ItemRendererCache =
+            new Dictionary<int, Renderer[]>();
+
+        private static void PrepareItemCulling(TrackItem item)
+        {
+            int id = item.Object.GetInstanceID();
+            Renderer[] renderers;
+            if (!ItemRendererCache.TryGetValue(id, out renderers))
+            {
+                renderers = item.Object.GetComponentsInChildren<Renderer>(true);
+                ItemRendererCache[id] = renderers;
+            }
+            item.Renderers = renderers;
+            item.RenderersVisible = true;
+            item.BadgeVisible = true;
+            for (int i = 0; i < renderers.Length; i++)
+                if (renderers[i] != null) renderers[i].enabled = true;
+            // Sous-ensemble badge (panneau SAUTE/GLISSE) : masqué au loin,
+            // illisible au-delà de ~58 m de toute façon.
+            item.BadgeRenderers = null;
+            if (item.Kind == ItemKind.Obstacle && item.ObstacleView != null &&
+                item.ObstacleView.Badge != null)
+            {
+                item.BadgeRenderers =
+                    item.ObstacleView.Badge.GetComponentsInChildren<Renderer>(true);
+            }
+        }
+
+        /// <summary>Masque les items encore dans le brouillard opaque
+        /// (spawn à l'horizon ~110-120 m) : ils ne coûtent aucun draw
+        /// call tant qu'ils sont invisibles. Seuil = fog + marge,
+        /// plafonné par la qualité adaptative.</summary>
+        private static void ApplyItemCulling(TrackItem item, float z)
+        {
+            if (item.Renderers == null || item.Collected) return;
+            float frontZ = z - (item.Kind == ItemKind.Obstacle
+                ? item.Length * 0.5f : 0f);
+            float fogEnd = RenderSettings.fog
+                ? RenderSettings.fogEndDistance : 120f;
+            float limit = Mathf.Min(fogEnd, AdaptiveQuality.CullDistance);
+            bool visible = frontZ < limit;
+            if (visible != item.RenderersVisible)
+            {
+                item.RenderersVisible = visible;
+                for (int i = 0; i < item.Renderers.Length; i++)
+                    if (item.Renderers[i] != null)
+                        item.Renderers[i].enabled = visible;
+                item.BadgeVisible = visible;
+            }
+            if (visible && item.BadgeRenderers != null)
+            {
+                bool badgeVisible = frontZ < 58f;
+                if (badgeVisible != item.BadgeVisible)
+                {
+                    item.BadgeVisible = badgeVisible;
+                    for (int i = 0; i < item.BadgeRenderers.Length; i++)
+                        if (item.BadgeRenderers[i] != null)
+                            item.BadgeRenderers[i].enabled = badgeVisible;
+                }
+            }
         }
 
         private TrackItem RentItem()

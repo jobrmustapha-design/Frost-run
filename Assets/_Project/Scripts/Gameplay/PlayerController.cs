@@ -57,6 +57,10 @@ namespace PereNoelDash
             get { return IsSprinting || IsRocketing || HasInvincibility || _graceRemaining > 0f; }
         }
         public bool HasMagnet { get { return _magnetRemaining > 0f; } }
+        public bool IsHoverboarding { get { return _hoverRemaining > 0f; } }
+        public bool IsJetFlying { get { return _jetRemaining > 0f; } }
+        public float HoverboardRemaining { get { return _hoverRemaining; } }
+        public float JetpackRemaining { get { return _jetRemaining; } }
         public float MagnetRadius { get { return _magnetRadius; } }
         public bool IsDead { get { return _dead; } }
 
@@ -73,6 +77,8 @@ namespace PereNoelDash
         public float MagnetRemaining { get { return Mathf.Max(_magnetRemaining, PowerUps.GetRemaining(FrostPowerUpType.Magnet)); } }
         public float SprintRemaining { get { return _sprintRemaining; } }
         public float RocketRemaining { get { return _rocketRemaining; } }
+        public float HoverRemaining { get { return _hoverRemaining; } }
+        public float JetRemaining { get { return _jetRemaining; } }
         public float InvincibilityRemaining { get { return _invincibleRemaining; } }
         public bool IceSliding { get { return _iceRemaining > 0f; } }
         /// <summary>Séquence d'anneaux boost en cours (FOV + grâce).</summary>
@@ -152,6 +158,9 @@ namespace PereNoelDash
         private float _invincibleRemaining;
         private float _abilityActiveRemaining;
         private float _boostKickRemaining;
+        private float _hoverRemaining;
+        private float _jetRemaining;
+        private float _jetDuration;
         private bool _slideOnLand;
         private float _bufferedJumpUntil = -1f;
         private float _bufferedSlideUntil = -1f;
@@ -163,6 +172,11 @@ namespace PereNoelDash
         private GameObject _shieldBubble;
         private GameObject _magnetRing;
         private GameObject _rocketFlames;
+        private GameObject _hoverboard;
+        private GameObject _jetPlane;
+        private Transform _jetPropeller;
+        private Transform _hoverTrail;
+        private Transform _jetFlames;
         private float _visualTime;
 
         private GameManager GM { get { return GameManager.Instance; } }
@@ -252,6 +266,9 @@ namespace PereNoelDash
             _invincibleRemaining = 0f;
             _abilityActiveRemaining = 0f;
             _boostKickRemaining = 0f;
+            _hoverRemaining = 0f;
+            _jetRemaining = 0f;
+            _jetDuration = 0f;
             AbilityCharge = 0f;
             AbilityCooldownRemaining = 0f;
             _slideOnLand = false;
@@ -276,6 +293,9 @@ namespace PereNoelDash
             _grounded = true;
             _supportHeight = 0f;
             _slideRemaining = 0f;
+            _hoverRemaining = 0f;
+            _jetRemaining = 0f;
+            _jetDuration = 0f;
             _graceRemaining = GraceAfterReviveSeconds;
             _errorTimes.Clear();
             transform.position = new Vector3(0f, 0f, 0f);
@@ -290,6 +310,9 @@ namespace PereNoelDash
             if (GM != null) GM.SetSprintBoost(false);
             _sprintRemaining = 0f;
             _rocketRemaining = 0f;
+            _hoverRemaining = 0f;
+            _jetRemaining = 0f;
+            _jetDuration = 0f;
             PlayAnim("crash", true);
             UpdatePowerVisuals(0f);
         }
@@ -353,7 +376,7 @@ namespace PereNoelDash
 
         public void Jump()
         {
-            if (!CanAct) return;
+            if (!CanAct || IsJetFlying) return;
             if (_grounded || Time.time <= _coyoteUntil) DoJump();
             else if (_extraJumpsUsed < ExtraJumpsAvailable())
             {
@@ -380,7 +403,7 @@ namespace PereNoelDash
             _coyoteUntil = -1f;
             _verticalVelocity = BootsRemaining > 0f ? BootsJumpVelocity : JumpVelocity;
             _peakHeight = transform.position.y;
-            PlayAnim("jump", true);
+            if (!IsHoverboarding) PlayAnim("jump", true);
             PlaySfx("jump");
             if (GM != null) GM.RegisterJump();
             if (OnJump != null) OnJump.Invoke();
@@ -388,7 +411,7 @@ namespace PereNoelDash
 
         public void Slide()
         {
-            if (!CanAct) return;
+            if (!CanAct || IsJetFlying || IsHoverboarding) return;
             if (!_grounded)
             {
                 // Chute rapide + glissade à l'atterrissage (bufferisée).
@@ -473,6 +496,23 @@ namespace PereNoelDash
                 return HitOutcome.Smashed;
             if (_graceRemaining > 0f)
                 return HitOutcome.PassedGrace;
+            if (IsJetFlying && transform.position.y > 2.35f)
+                return HitOutcome.PassedGrace; // vol au-dessus des obstacles
+            if (IsHoverboarding)
+            {
+                // Protection crash : la planche absorbe un choc puis se brise.
+                PowerUps.NotifyHoverboardConsumed();
+                _graceRemaining = Mathf.Max(_graceRemaining, GraceAfterShieldSeconds);
+                RegisterStumbleVisual();
+                if (_animator != null) _animator.PlayShieldBreak();
+                PlaySfx("shieldbreak", 0.9f);
+                Haptics.Thud();
+                if (GM != null)
+                    GM.EmitPhrase(GM.Language == "en"
+                        ? "Hoverboard saved you!" : "L'hoverboard t'a sauvé !");
+                UpdatePowerVisuals(0f);
+                return HitOutcome.ShieldAbsorbed;
+            }
             if (ConsumeShield())
                 return HitOutcome.ShieldAbsorbed;
 
@@ -591,6 +631,37 @@ namespace PereNoelDash
                 case FrostPowerUpType.Invincibility:
                     _invincibleRemaining = Mathf.Max(_invincibleRemaining, duration);
                     break;
+                case FrostPowerUpType.Hoverboard:
+                    _hoverRemaining = Mathf.Max(_hoverRemaining, duration);
+                    _slideRemaining = 0f;
+                    _slideOnLand = false;
+                    if (_grounded)
+                        transform.position = new Vector3(transform.position.x,
+                            _supportHeight + HoverOffset, 0f);
+                    RefreshSpeedBoost();
+                    Haptics.Tick();
+                    if (_animator != null)
+                    {
+                        _animator.SetExpression(HeroExpression.Joy, 1.6f);
+                        _animator.PlayCollectBurst(transform.position + Vector3.up * 0.7f);
+                    }
+                    PlayAnim("hover", true);
+                    break;
+                case FrostPowerUpType.JetpackPlane:
+                    _jetRemaining = duration;
+                    _jetDuration = Mathf.Max(0.1f, duration);
+                    _slideRemaining = 0f;
+                    _slideOnLand = false;
+                    _grounded = false;
+                    RefreshSpeedBoost();
+                    Haptics.Tick();
+                    if (_animator != null)
+                    {
+                        _animator.SetExpression(HeroExpression.Joy, 1.8f);
+                        _animator.PlayCollectBurst(transform.position + Vector3.up * 0.9f);
+                    }
+                    PlayAnim("jet", true);
+                    break;
             }
             UpdatePowerVisuals(0f);
         }
@@ -602,9 +673,42 @@ namespace PereNoelDash
             {
                 _rocketRemaining = 0f;
                 _graceRemaining = Mathf.Max(_graceRemaining, GraceAfterRocketSeconds);
-                if (GM != null && !IsSprinting) GM.SetSprintBoost(false);
             }
+            else if (type == FrostPowerUpType.Hoverboard && _hoverRemaining > 0f)
+            {
+                _hoverRemaining = 0f;
+                _graceRemaining = Mathf.Max(_graceRemaining, 0.9f);
+                if (_grounded)
+                    transform.position = new Vector3(transform.position.x,
+                        _supportHeight, 0f);
+                PlayAnim("run", true);
+            }
+            else if (type == FrostPowerUpType.JetpackPlane && _jetRemaining > 0f)
+            {
+                _jetRemaining = 0f;
+                _jetDuration = 0f;
+                _grounded = transform.position.y <= _supportHeight + 0.08f;
+                if (_grounded)
+                    transform.position = new Vector3(transform.position.x,
+                        _supportHeight, 0f);
+                _verticalVelocity = 0f;
+                _graceRemaining = Mathf.Max(_graceRemaining, 1.15f);
+                PlaySfx("land", 0.9f);
+                if (_animator != null) _animator.PlayLandBurst(0.8f);
+                PlayAnim("run", true);
+            }
+            RefreshSpeedBoost();
             UpdatePowerVisuals(0f);
+        }
+
+        private const float HoverOffset = 0.30f;
+        private const float JetCruiseHeight = 4.35f;
+
+        private void RefreshSpeedBoost()
+        {
+            if (GM != null)
+                GM.SetSprintBoost(IsSprinting || IsRocketing ||
+                                  IsHoverboarding || IsJetFlying);
         }
 
         /// <summary>Consomme le bouclier sur un choc. True si le choc est absorbé.</summary>
@@ -664,7 +768,9 @@ namespace PereNoelDash
             {
                 _animator.SetSpeedFactor(CurrentSpeedFactor());
                 _animator.SetGroundHeight(_supportHeight);
-                if (_grounded && !IsSliding && Time.time >= _stumbleUntil) PlayAnim("run");
+                if (IsJetFlying) PlayAnim("jet");
+                else if (IsHoverboarding) PlayAnim("hover");
+                else if (_grounded && !IsSliding && Time.time >= _stumbleUntil) PlayAnim("run");
             }
             UpdatePowerVisuals(dt);
             UpdateCameraFov(dt);
@@ -681,6 +787,8 @@ namespace PereNoelDash
             _magnetRemaining = Mathf.Max(0f, _magnetRemaining - dt);
             _invincibleRemaining = Mathf.Max(0f, _invincibleRemaining - dt);
             _boostKickRemaining = Mathf.Max(0f, _boostKickRemaining - dt);
+            _hoverRemaining = Mathf.Max(0f, _hoverRemaining - dt);
+            _jetRemaining = Mathf.Max(0f, _jetRemaining - dt);
             AbilityCooldownRemaining = Mathf.Max(0f, AbilityCooldownRemaining - dt);
             _abilityActiveRemaining = Mathf.Max(0f, _abilityActiveRemaining - dt);
 
@@ -691,7 +799,7 @@ namespace PereNoelDash
                 {
                     _sprintRemaining = 0f;
                     _graceRemaining = Mathf.Max(_graceRemaining, 0.8f);
-                    if (GM != null && !IsRocketing) GM.SetSprintBoost(false);
+                    RefreshSpeedBoost();
                 }
             }
             if (_rocketRemaining > 0f)
@@ -701,7 +809,7 @@ namespace PereNoelDash
                 {
                     _rocketRemaining = 0f;
                     _graceRemaining = Mathf.Max(_graceRemaining, GraceAfterRocketSeconds);
-                    if (GM != null && !IsSprinting) GM.SetSprintBoost(false);
+                    RefreshSpeedBoost();
                 }
             }
         }
@@ -724,19 +832,38 @@ namespace PereNoelDash
         {
             Vector3 pos = transform.position;
 
+            if (IsJetFlying)
+            {
+                float elapsed = Mathf.Max(0f, _jetDuration - _jetRemaining);
+                float takeoff = Mathf.SmoothStep(0f, 1f,
+                    Mathf.Clamp01(elapsed / 0.85f));
+                float landing = Mathf.SmoothStep(0f, 1f,
+                    Mathf.Clamp01(_jetRemaining / 1.25f));
+                float factor = Mathf.Min(takeoff, landing);
+                float bob = Mathf.Sin(_visualTime * 5.6f) * 0.10f * factor;
+                float targetY = Mathf.Lerp(_supportHeight,
+                    Mathf.Max(JetCruiseHeight, _supportHeight + 2.2f), factor) + bob;
+                _verticalVelocity = dt > 0f ? (targetY - pos.y) / dt : 0f;
+                pos.y = targetY;
+                _grounded = factor <= 0.01f && _jetRemaining < 0.2f;
+                transform.position = pos;
+                return;
+            }
+
+            float groundY = _supportHeight + (IsHoverboarding ? HoverOffset : 0f);
             if (_grounded)
             {
-                if (_supportHeight >= pos.y - 0.02f)
+                if (groundY >= pos.y - 0.02f)
                 {
                     // Rampe / toit : on suit le support en montant.
-                    pos.y = _supportHeight;
+                    pos.y = groundY;
                     transform.position = pos;
                     TryBufferedActions();
                     return;
                 }
-                if (pos.y - _supportHeight <= 0.35f)
+                if (pos.y - groundY <= 0.35f)
                 {
-                    pos.y = _supportHeight; // petite marche descendante
+                    pos.y = groundY; // petite marche descendante
                     transform.position = pos;
                     TryBufferedActions();
                     return;
@@ -753,10 +880,10 @@ namespace PereNoelDash
             float y = pos.y + _verticalVelocity * dt;
             _peakHeight = Mathf.Max(_peakHeight, y);
 
-            if (y <= _supportHeight && _verticalVelocity <= 0f)
+            if (y <= groundY && _verticalVelocity <= 0f)
             {
                 float fallSpeed = -_verticalVelocity;
-                y = _supportHeight;
+                y = groundY;
                 _verticalVelocity = 0f;
                 _grounded = true;
                 _extraJumpsUsed = 0;
@@ -801,7 +928,17 @@ namespace PereNoelDash
         {
             float roll = Mathf.Clamp(-_laneVelocityX * 2.2f, -20f, 20f);
             float pitch = 0f;
-            if (!_grounded)
+            if (IsJetFlying)
+            {
+                roll = Mathf.Clamp(-_laneVelocityX * 3.2f, -28f, 28f);
+                pitch = Mathf.Clamp(-_verticalVelocity * 2.4f, -14f, 12f);
+            }
+            else if (IsHoverboarding)
+            {
+                roll = Mathf.Clamp(-_laneVelocityX * 2.8f, -24f, 24f);
+                pitch = _grounded ? 4f : (_verticalVelocity > 0f ? -8f : 7f);
+            }
+            else if (!_grounded)
                 pitch = _verticalVelocity > 0f ? -7f : 9f;
             Quaternion target = Quaternion.Euler(pitch, 0f, roll);
             transform.rotation = Quaternion.Slerp(transform.rotation, target, 1f - Mathf.Exp(-11f * dt));
@@ -822,7 +959,8 @@ namespace PereNoelDash
             float speed01 = GM != null
                 ? Mathf.Clamp01((GM.EffectiveSpeed - 11f) / 16f) : 0f;
             float target = BaseCameraFov + speed01 * 5f;
-            if (IsSprinting || IsRocketing || IsBoostKicking) target = BoostCameraFov;
+            if (IsSprinting || IsRocketing || IsBoostKicking ||
+                IsHoverboarding || IsJetFlying) target = BoostCameraFov;
             if (IsStumbling) target -= 4f;
             _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, target, 1f - Mathf.Exp(-4.5f * dt));
         }
@@ -876,6 +1014,171 @@ namespace PereNoelDash
             {
                 _rocketFlames.SetActive(false);
             }
+
+            if (IsHoverboarding && !_dead)
+            {
+                if (_hoverboard == null) _hoverboard = BuildHoverboard();
+                _hoverboard.SetActive(true);
+                float bob = Mathf.Sin(_visualTime * 7.5f) * 0.035f;
+                _hoverboard.transform.localPosition = new Vector3(0f, -0.16f + bob, 0.03f);
+                _hoverboard.transform.localRotation = Quaternion.Euler(
+                    _grounded ? 3f : (_verticalVelocity > 0f ? -9f : 8f),
+                    Mathf.Clamp(_laneVelocityX * 2.0f, -14f, 14f),
+                    Mathf.Clamp(-_laneVelocityX * 3.0f, -22f, 22f));
+                if (_hoverTrail != null)
+                {
+                    float flicker = 1f + Mathf.Sin(_visualTime * 26f) * 0.16f;
+                    _hoverTrail.localScale = new Vector3(1f, 1f, flicker);
+                }
+            }
+            else if (_hoverboard != null) _hoverboard.SetActive(false);
+
+            if (IsJetFlying && !_dead)
+            {
+                if (_jetPlane == null) _jetPlane = BuildJetPlane();
+                _jetPlane.SetActive(true);
+                float bob = Mathf.Sin(_visualTime * 5.6f) * 0.045f;
+                _jetPlane.transform.localPosition = new Vector3(0f, -0.18f + bob, 0.02f);
+                _jetPlane.transform.localRotation = Quaternion.Euler(
+                    Mathf.Clamp(-_verticalVelocity * 1.8f, -12f, 10f),
+                    Mathf.Clamp(_laneVelocityX * 1.6f, -12f, 12f),
+                    Mathf.Clamp(-_laneVelocityX * 3.4f, -26f, 26f));
+                if (_jetPropeller != null)
+                    _jetPropeller.Rotate(0f, 0f, -1450f * dt, Space.Self);
+                if (_jetFlames != null)
+                {
+                    float flicker = 1f + Mathf.Sin(_visualTime * 31f) * 0.20f;
+                    _jetFlames.localScale = new Vector3(1f, 1f, flicker);
+                }
+            }
+            else if (_jetPlane != null) _jetPlane.SetActive(false);
+        }
+
+        private GameObject BuildHoverboard()
+        {
+            Transform board = PrimitiveBuilder.Group(transform, "Hoverboard",
+                new Vector3(0f, -0.16f, 0.03f));
+            Material body = MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0x123B8F), 0.55f);
+            Material gold = MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.75f);
+            Material cyan = MaterialLibrary.Get(DesignSystem.ElectricCyan, 2.0f);
+            Material pink = MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFF4FD8), 1.8f);
+            PrimitiveBuilder.RoundedBox(board, "Deck", Vector3.zero,
+                new Vector3(0.66f, 0.13f, 1.72f), 0.06f, body);
+            PrimitiveBuilder.Box(board, "DeckStripe", new Vector3(0f, 0.075f, 0f),
+                new Vector3(0.22f, 0.03f, 1.48f), cyan, Vector3.zero, false);
+            PrimitiveBuilder.Cone(board, "Nose", new Vector3(0f, 0.02f, 0.98f),
+                0.31f, 0.52f, gold, new Vector3(90f, 0f, 0f), false);
+            PrimitiveBuilder.Box(board, "TailFin", new Vector3(0f, 0.16f, -0.78f),
+                new Vector3(0.07f, 0.34f, 0.34f), pink, new Vector3(-12f, 0f, 0f), false);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.Box(board, "SideRail",
+                    new Vector3(side * 0.36f, 0.04f, 0f),
+                    new Vector3(0.07f, 0.10f, 1.42f), gold, Vector3.zero, false);
+                PrimitiveBuilder.Box(board, "FootPad",
+                    new Vector3(side * 0.17f, 0.085f, side < 0 ? 0.34f : -0.34f),
+                    new Vector3(0.26f, 0.025f, 0.42f),
+                    PrimitiveBuilder.MatHex(0x0B1226), Vector3.zero, false);
+                PrimitiveBuilder.Torus(board, "HoverPadFront",
+                    new Vector3(side * 0.24f, -0.13f, 0.52f), 0.16f, 0.045f,
+                    cyan, new Vector3(90f, 0f, 0f), false);
+                PrimitiveBuilder.Torus(board, "HoverPadRear",
+                    new Vector3(side * 0.24f, -0.13f, -0.52f), 0.16f, 0.045f,
+                    pink, new Vector3(90f, 0f, 0f), false);
+                PrimitiveBuilder.Sphere(board, "PadCore",
+                    new Vector3(side * 0.24f, -0.13f, 0.52f), 0.13f,
+                    MaterialLibrary.Get(DesignSystem.SoftWhite, 1.6f), Vector3.zero, false);
+                PrimitiveBuilder.Sphere(board, "PadCore",
+                    new Vector3(side * 0.24f, -0.13f, -0.52f), 0.13f,
+                    MaterialLibrary.Get(DesignSystem.SoftWhite, 1.6f), Vector3.zero, false);
+            }
+            _hoverTrail = PrimitiveBuilder.Group(board, "LightTrail",
+                new Vector3(0f, -0.05f, -0.92f));
+            for (int side = -1; side <= 1; side += 2)
+                PrimitiveBuilder.Cone(_hoverTrail, "TrailBeam",
+                    new Vector3(side * 0.20f, 0f, -0.62f), 0.11f, 1.35f,
+                    MaterialLibrary.GetTransparent(
+                        side < 0 ? new Color(0.20f, 0.85f, 1f, 0.58f)
+                                 : new Color(1f, 0.30f, 0.85f, 0.52f), 1.7f),
+                    new Vector3(-90f, 0f, 0f), false);
+            PrimitiveBuilder.Star(board, "DeckStar", new Vector3(0f, 0.11f, 0.62f),
+                0.24f, gold, new Vector3(-90f, 0f, 0f), false);
+            return board.gameObject;
+        }
+
+        private GameObject BuildJetPlane()
+        {
+            Transform plane = PrimitiveBuilder.Group(transform, "JetpackPlane",
+                new Vector3(0f, -0.18f, 0.02f));
+            Material red = MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0xE11D48), 0.55f);
+            Material blue = MaterialLibrary.GetMetallic(PrimitiveBuilder.Hex(0x2563EB), 0.60f);
+            Material gold = MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.75f);
+            Material cyan = MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.9f);
+            PrimitiveBuilder.Cylinder(plane, "Fuselage", new Vector3(0f, 0f, 0f),
+                0.27f, 1.72f, red, new Vector3(90f, 0f, 0f));
+            PrimitiveBuilder.Sphere(plane, "Nose", new Vector3(0f, 0f, 0.88f),
+                new Vector3(0.52f, 0.52f, 0.62f), gold, Vector3.zero, false);
+            PrimitiveBuilder.Sphere(plane, "Cockpit", new Vector3(0f, 0.22f, 0.18f),
+                new Vector3(0.46f, 0.34f, 0.68f),
+                MaterialLibrary.GetIceTransparent(new Color(0.55f, 0.90f, 1f, 0.82f), 0.7f),
+                Vector3.zero, false);
+            PrimitiveBuilder.Box(plane, "MainWing", new Vector3(0f, -0.04f, 0.05f),
+                new Vector3(2.05f, 0.09f, 0.58f), gold);
+            PrimitiveBuilder.Box(plane, "WingStripe", new Vector3(0f, 0.02f, 0.05f),
+                new Vector3(1.92f, 0.035f, 0.16f), cyan, Vector3.zero, false);
+            PrimitiveBuilder.Box(plane, "TailWing", new Vector3(0f, 0.06f, -0.86f),
+                new Vector3(1.02f, 0.07f, 0.34f), blue);
+            PrimitiveBuilder.Box(plane, "TailFin", new Vector3(0f, 0.34f, -0.86f),
+                new Vector3(0.08f, 0.58f, 0.38f), blue);
+            PrimitiveBuilder.Star(plane, "TailStar", new Vector3(0f, 0.42f, -1.06f),
+                0.30f, gold, Vector3.zero, false);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.Cylinder(plane, "Engine",
+                    new Vector3(side * 0.62f, -0.12f, -0.08f), 0.17f, 0.72f,
+                    blue, new Vector3(90f, 0f, 0f), false);
+                PrimitiveBuilder.Torus(plane, "EngineRing",
+                    new Vector3(side * 0.62f, -0.12f, 0.30f), 0.17f, 0.04f,
+                    cyan, Vector3.zero, false);
+                PrimitiveBuilder.Sphere(plane, "WingLight",
+                    new Vector3(side * 1.04f, 0.02f, 0.05f), 0.16f,
+                    MaterialLibrary.Get(side < 0 ? DesignSystem.CoralRed
+                        : DesignSystem.SuccessGreen, 2.0f), Vector3.zero, false);
+                PrimitiveBuilder.Box(plane, "FootRest",
+                    new Vector3(side * 0.34f, 0.16f, -0.18f),
+                    new Vector3(0.34f, 0.05f, 0.52f),
+                    PrimitiveBuilder.MatHex(0x0B1226), Vector3.zero, false);
+            }
+            _jetPropeller = PrimitiveBuilder.Group(plane, "Propeller",
+                new Vector3(0f, 0f, 1.22f));
+            PrimitiveBuilder.Torus(_jetPropeller, "PropRing", Vector3.zero,
+                0.42f, 0.045f, cyan, Vector3.zero, false);
+            PrimitiveBuilder.Box(_jetPropeller, "PropBlade", Vector3.zero,
+                new Vector3(0.10f, 0.82f, 0.045f),
+                PrimitiveBuilder.Mat(DesignSystem.SoftWhite), Vector3.zero, false);
+            PrimitiveBuilder.Box(_jetPropeller, "PropBlade", Vector3.zero,
+                new Vector3(0.82f, 0.10f, 0.045f),
+                PrimitiveBuilder.Mat(DesignSystem.SoftWhite), Vector3.zero, false);
+            PrimitiveBuilder.Sphere(_jetPropeller, "PropHub", Vector3.zero, 0.20f,
+                gold, Vector3.zero, false);
+            _jetFlames = PrimitiveBuilder.Group(plane, "JetFlames",
+                new Vector3(0f, -0.10f, -0.92f));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.Cone(_jetFlames, "FlameOuter",
+                    new Vector3(side * 0.62f, -0.02f, -0.48f), 0.16f, 1.05f,
+                    MaterialLibrary.GetTransparent(new Color(1f, 0.45f, 0.10f, 0.68f), 1.9f),
+                    new Vector3(-90f, 0f, 0f), false);
+                PrimitiveBuilder.Cone(_jetFlames, "FlameCore",
+                    new Vector3(side * 0.62f, -0.02f, -0.38f), 0.09f, 0.78f,
+                    MaterialLibrary.GetTransparent(new Color(1f, 0.85f, 0.25f, 0.82f), 2.1f),
+                    new Vector3(-90f, 0f, 0f), false);
+            }
+            PrimitiveBuilder.Cone(_jetFlames, "CenterFlame",
+                new Vector3(0f, 0.02f, -0.42f), 0.13f, 0.92f,
+                MaterialLibrary.GetTransparent(new Color(0.30f, 0.85f, 1f, 0.62f), 1.8f),
+                new Vector3(-90f, 0f, 0f), false);
+            return plane.gameObject;
         }
 
         private GameObject BuildShieldBubble()
@@ -951,6 +1254,8 @@ namespace PereNoelDash
                 case "stumble": _animator.PlayStumble(); break;
                 case "crash": _animator.PlayCrash(); break;
                 case "celebrate": _animator.PlayCelebrate(); break;
+                case "hover": _animator.PlayHoverRide(); break;
+                case "jet": _animator.PlayJetFly(); break;
                 default: _animator.PlayIdle(); break;
             }
         }
