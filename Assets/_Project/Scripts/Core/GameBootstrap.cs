@@ -29,16 +29,18 @@ namespace PereNoelDash
             SaveManager.Load();
             BuildCameraAndLights();
 
-            var root = new GameObject("Managers");
-            _game = root.AddComponent<GameManager>();
-            _game.Player = root.AddComponent<PlayerController>();
-            _game.Track = root.AddComponent<TrackManager>();
-            _game.Characters = root.AddComponent<CharacterManager>();
-            _game.Input = root.AddComponent<InputManager>();
+            // Chaque manager a SON GameObject : le joueur bouge (voies/saut),
+            // le monde défile sous TrackManager — les partager déplacerait
+            // tout le décor avec le joueur.
+            _game = new GameObject("GameManager").AddComponent<GameManager>();
+            _game.Player = new GameObject("Player").AddComponent<PlayerController>();
+            _game.Track = new GameObject("Track").AddComponent<TrackManager>();
+            _game.Characters = new GameObject("Characters").AddComponent<CharacterManager>();
+            _game.Input = new GameObject("Input").AddComponent<InputManager>();
             _game.Audio = AudioManager.Instance;
             _game.Economy = EconomyManager.Instance;
             _game.Missions = MissionManager.Instance;
-            _game.UI = root.AddComponent<UIManager>();
+            _game.UI = new GameObject("UI").AddComponent<UIManager>();
             _game.Language = SaveManager.Data.Language;
 
             _game.OnStateChanged += OnStateChanged;
