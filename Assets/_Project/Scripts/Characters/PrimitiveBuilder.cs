@@ -134,6 +134,43 @@ namespace PereNoelDash
                 Vector3.one, mat, euler, castShadow);
         }
 
+        /// <summary>
+        /// Flocon de neige stylisé dans le plan XY (face +Z, comme Star) :
+        /// 6 branches principales + ramifications, FUSIONNÉES en un seul
+        /// renderer (MergedCapsules) + cœur sphérique. size = diamètre total.
+        /// Signature de l'écharpe de Niko, lisible de dos comme de face.
+        /// </summary>
+        public static GameObject Snowflake(Transform parent, string name, Vector3 pos, float size,
+            Material mat, Vector3 euler = default(Vector3), bool castShadow = false)
+        {
+            Transform group = Group(parent, name, pos, euler);
+            float r = size * 0.5f;
+            // 6 bras + 2 ramifications par bras = 18 capsules fusionnées.
+            Vector3[] from = new Vector3[18];
+            Vector3[] to = new Vector3[18];
+            int index = 0;
+            for (int arm = 0; arm < 6; arm++)
+            {
+                float angle = arm * Mathf.PI / 3f + Mathf.PI * 0.5f;
+                Vector3 dir = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f);
+                from[index] = dir * (r * 0.10f);
+                to[index] = dir * r;
+                index++;
+                Vector3 branchBase = dir * (r * 0.58f);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float branchAngle = angle + side * 0.72f;
+                    Vector3 branchDir = new Vector3(Mathf.Cos(branchAngle), Mathf.Sin(branchAngle), 0f);
+                    from[index] = branchBase;
+                    to[index] = branchBase + branchDir * (r * 0.36f);
+                    index++;
+                }
+            }
+            MergedCapsules(group, "FlakeArms", from, to, size * 0.085f, mat, castShadow);
+            Sphere(group, "FlakeCore", Vector3.zero, size * 0.20f, mat, Vector3.zero, castShadow);
+            return group.gameObject;
+        }
+
         // ================================================================
         //  NOUVELLE FABRIQUE CARTOON PREMIUM (ajouts uniquement)
         // ================================================================

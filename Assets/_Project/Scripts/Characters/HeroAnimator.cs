@@ -3,7 +3,15 @@ using UnityEngine;
 
 namespace PereNoelDash
 {
-    public enum HeroAnimState { Idle, Run, Jump, Slide, Stumble, Crash, Celebrate }
+    /// <summary>
+    /// États d'animation. Les 7 premières valeurs sont historiques (ne pas
+    /// réordonner) ; FastRun..Present sont les ajouts refonte FROST RUN.
+    /// </summary>
+    public enum HeroAnimState
+    {
+        Idle, Run, Jump, Slide, Stumble, Crash, Celebrate,
+        FastRun, Land, Roll, Fear, Collect, Victory, Captured, Present
+    }
 
     /// <summary>
     /// Animation 100 % procédurale sur la hiérarchie nommée de HeroFactory.
@@ -43,10 +51,20 @@ namespace PereNoelDash
     {
         public HeroAnimState State { get; private set; }
         public float SpeedFactor { get; private set; }
+        /// <summary>Personnage courant (profil de démarche + poses signatures).</summary>
+        public CharacterId Character { get; private set; }
+
+        private CharacterAnimProfile _profile;
+        private bool _signature;          // pose signature en cours (victoire/présentation)
+        private float _transientDuration; // durée des états temporaires (Land/Roll/Fear/Collect)
+        private float _presentAngle;      // rotation de présentation sélection (degrés)
 
         private Transform _hips, _head, _armL, _armR, _forearmL, _forearmR;
         private Transform _legL, _legR, _shinL, _shinR, _accessory;
         private Transform _beard, _hat, _pompon, _hotte;
+        private Transform _hairTail, _backpack, _browL, _browR, _mouth;
+        private bool _accessoryIsScarf;
+        private Vector3 _browLBasePos, _browRBasePos, _mouthBaseScale = Vector3.one;
         private Transform _stars, _shadow, _shieldRing, _flash;
         private Renderer _shadowRenderer, _ringRenderer, _flashRenderer;
         private Vector3 _hipsBasePos, _headBasePos, _shadowBaseScale;
@@ -96,6 +114,7 @@ namespace PereNoelDash
         }
 
         private Spring _scarfSpring, _beardSpring, _hatSpring, _hotteSpring;
+        private Spring _hairSpring, _backpackSpring;
         private Vector3 _pomponOffset, _pomponVelocity;
         private float _squash = 1f, _squashVelocity;
 
@@ -116,14 +135,27 @@ namespace PereNoelDash
             public float HipsY, HipsX;
             public float Squash; // 1 neutre, < 1 écrasé, > 1 étiré
             public Vector3 Hips, Head, ArmL, ArmR, ForearmL, ForearmR, LegL, LegR, ShinL, ShinR;
-            public Vector3 Accessory, Beard, Hat, Hotte;
+            public Vector3 Accessory, Beard, Hat, Hotte, HairTail, Backpack;
         }
 
         private void Awake()
         {
             SpeedFactor = 1f;
             State = HeroAnimState.Idle;
+            Character = CharacterId.Niko;
+            _profile = CharacterCatalog.Get(Character).Anim;
             EnsureRefs();
+        }
+
+        /// <summary>
+        /// Bascule le profil de démarche et les poses signatures sur un
+        /// personnage. Appelé par HeroFactory à la création ; peut aussi
+        /// être appelé par l'UI si un même modèle change de personnage.
+        /// </summary>
+        public void SetCharacter(CharacterId character)
+        {
+            Character = character;
+            _profile = CharacterCatalog.Get(character).Anim;
         }
 
         private void OnEnable()
@@ -146,7 +178,7 @@ namespace PereNoelDash
         public void PlayJump() { SetState(HeroAnimState.Jump); }
         public void PlaySlide() { SetState(HeroAnimState.Slide); }
         public void PlayCrash() { SetState(HeroAnimState.Crash); }
-        public void PlayCelebrate() { SetState(HeroAnimState.Celebrate); }
+        public void PlayCelebrate() { _signature = false; SetState(HeroAnimState.Celebrate); }
 
         /// <summary>Trébuche 0,65 s puis revient à l'état précédent (course ou idle).</summary>
         public void PlayStumble()
@@ -159,6 +191,98 @@ namespace PereNoelDash
         public void SetSpeedFactor(float factor)
         {
             SpeedFactor = Mathf.Clamp(factor, 0f, 2f);
+        }
+
+        // ---------- nouveaux états refonte FROST RUN ----------
+
+        /// <summary>Course rapide : buste penché, foulée ample, bras en piston.</summary>
+        public void PlayFastRun() { SetState(HeroAnimState.FastRun); }
+
+        /// <summary>
+        /// Atterrissage : écrasement + neige, puis retour automatique à la
+        /// course (ou idle). strength ~0,5 (petit saut) à 1,5 (chute/rampe).
+        /// </summary>
+        public void PlayLand(float strength = 1f)
+        {
+            _returnState = State == HeroAnimState.Run || State == HeroAnimState.FastRun
+                ? HeroAnimState.Run : HeroAnimState.Idle;
+            _transientDuration = 0.30f;
+            SetState(HeroAnimState.Land);
+            PlayLandBurst(strength);
+        }
+
+        /// <summary>Roulade avant complète (0,55 s) puis retour course/idle.</summary>
+        public void PlayRoll()
+        {
+            _returnState = State == HeroAnimState.Run || State == HeroAnimState.FastRun
+                ? HeroAnimState.Run : HeroAnimState.Idle;
+            _transientDuration = 0.55f;
+            SetState(HeroAnimState.Roll);
+        }
+
+        /// <summary>
+        /// Peur : tremblement, bras levés, yeux écarquillés, regard vers le
+        /// poursuivant. À déclencher quand le poursuivant se rapproche ou
+        /// après un frôlement. Retour automatique après duration.
+        /// </summary>
+        public void PlayFear(float duration = 0.85f)
+        {
+            if (State == HeroAnimState.Crash || State == HeroAnimState.Captured) return;
+            _returnState = State == HeroAnimState.Run || State == HeroAnimState.FastRun
+                ? HeroAnimState.Run : HeroAnimState.Idle;
+            _transientDuration = Mathf.Clamp(duration, 0.2f, 3f);
+            SetState(HeroAnimState.Fear);
+        }
+
+        /// <summary>
+        /// Collecte : petit saut de joie bras levés + étincelles, retour
+        /// automatique. Différent de PlayCollectBurst (effet seul, sans pose).
+        /// </summary>
+        public void PlayCollect()
+        {
+            if (State == HeroAnimState.Crash || State == HeroAnimState.Captured) return;
+            _returnState = State == HeroAnimState.Run || State == HeroAnimState.FastRun
+                ? HeroAnimState.Run : HeroAnimState.Idle;
+            _transientDuration = 0.45f;
+            SetState(HeroAnimState.Collect);
+            PlayCollectBurst();
+        }
+
+        /// <summary>Victoire : pose signature du personnage en boucle.</summary>
+        public void PlayVictory()
+        {
+            _signature = true;
+            SetState(HeroAnimState.Victory);
+        }
+
+        /// <summary>
+        /// Animation signature du personnage (sélection/victoire) :
+        /// Niko petit saut de victoire, Zia danse acrobatique, Kai observe
+        /// les environs jumelles en main, Amira pose de championne,
+        /// Santa rire ventre qui tremble.
+        /// </summary>
+        public void PlaySignature()
+        {
+            _signature = true;
+            SetState(HeroAnimState.Victory);
+        }
+
+        /// <summary>
+        /// Capture par le poursuivant : mains en l'air, tremblement,
+        /// regard en arrière, puis affaissement. État terminal (comme Crash)
+        /// jusqu'au prochain PlayIdle/PlayRun.
+        /// </summary>
+        public void PlayCaptured() { SetState(HeroAnimState.Captured); }
+
+        /// <summary>
+        /// Présentation sélection : le modèle tourne lentement sur lui-même
+        /// (tour complet ~7 s) avec la pose signature du personnage.
+        /// PlayIdle() arrête et remet la rotation à zéro.
+        /// </summary>
+        public void PlayPresent()
+        {
+            _signature = true;
+            SetState(HeroAnimState.Present);
         }
 
         // ---------- hooks d'effets (nouveaux, optionnels) ----------
@@ -226,6 +350,8 @@ namespace PereNoelDash
             _hotteSpring.Velocity.z += direction * 42f;
             _beardSpring.Velocity.z += direction * 34f;
             _hatSpring.Velocity.z -= direction * 26f;
+            _hairSpring.Velocity.z += direction * 58f;
+            _backpackSpring.Velocity.z += direction * 40f;
             Vector3 feet = transform.position + new Vector3(0f, 0.08f, -0.10f);
             EmitSnow(feet, 10, new Vector3(-direction * 1.6f, 0.8f, -1.2f));
         }
@@ -256,12 +382,23 @@ namespace PereNoelDash
             EnsureRefs();
             // Appels répétés du même état continu : ne pas relancer le cycle.
             if (state == State && (state == HeroAnimState.Run || state == HeroAnimState.Idle
-                || state == HeroAnimState.Celebrate || state == HeroAnimState.Crash))
+                || state == HeroAnimState.Celebrate || state == HeroAnimState.Crash
+                || state == HeroAnimState.FastRun || state == HeroAnimState.Victory
+                || state == HeroAnimState.Present || state == HeroAnimState.Captured))
                 return;
             HeroAnimState previous = State;
             State = state;
             _stateTime = 0f;
-            if (_stars != null) _stars.gameObject.SetActive(state == HeroAnimState.Crash);
+            // La présentation fait tourner le modèle : toujours repartir de
+            // face et rendre la rotation neutre en sortant de l'état.
+            if (previous == HeroAnimState.Present || state == HeroAnimState.Present)
+            {
+                _presentAngle = 0f;
+                transform.localRotation = Quaternion.identity;
+            }
+            if (_stars != null)
+                _stars.gameObject.SetActive(state == HeroAnimState.Crash
+                    || state == HeroAnimState.Captured);
 
             // Réceptions et impacts : écrasement + neige + secousse accessoires.
             if (previous == HeroAnimState.Jump && (state == HeroAnimState.Run || state == HeroAnimState.Idle))
@@ -306,9 +443,26 @@ namespace PereNoelDash
                     KickSprings(48f);
                     break;
                 case HeroAnimState.Celebrate:
+                case HeroAnimState.Victory:
+                case HeroAnimState.Present:
                     _celebrateFxTimer = 0.24f;
                     EmitSparkles(transform.TransformPoint(new Vector3(0f, 1.45f, 0f)), 16,
                         new Color(1.9f, 1.35f, 0.40f, 1f));
+                    break;
+                case HeroAnimState.Roll:
+                    EmitSnow(GroundPoint(), 16, new Vector3(0f, 0.6f, -1.4f));
+                    KickSprings(20f);
+                    break;
+                case HeroAnimState.Fear:
+                    KickSprings(18f);
+                    break;
+                case HeroAnimState.Captured:
+                    EmitSnow(GroundPoint() + new Vector3(0f, 0f, 0.20f), 30,
+                        new Vector3(0f, 0.9f, 1.0f));
+                    KickSprings(40f);
+                    break;
+                case HeroAnimState.Collect:
+                    _squashVelocity += 1.4f;
                     break;
             }
             UpdateSnowEmitter();
@@ -329,14 +483,32 @@ namespace PereNoelDash
 
             if (State == HeroAnimState.Stumble && _stateTime > 0.65f)
                 SetState(_returnState);
-            if (State == HeroAnimState.Run)
-                _runPhase += dt * 9.2f * SpeedFactor;
+            else if ((State == HeroAnimState.Land || State == HeroAnimState.Roll
+                || State == HeroAnimState.Fear || State == HeroAnimState.Collect)
+                && _stateTime > _transientDuration)
+                SetState(_returnState);
+            if (State == HeroAnimState.Run || State == HeroAnimState.FastRun
+                || State == HeroAnimState.Fear || State == HeroAnimState.Collect)
+            {
+                float freq = _profile.RunFrequency > 0.1f ? _profile.RunFrequency : 9.2f;
+                if (State == HeroAnimState.FastRun) freq *= 1.28f;
+                _runPhase += dt * freq * Mathf.Max(SpeedFactor, 0.35f);
+            }
+            if (State == HeroAnimState.Present)
+            {
+                // Tour complet lent, easing aux extrémités du cycle.
+                _presentAngle += dt * 52f;
+                if (_presentAngle >= 360f) _presentAngle -= 360f;
+                transform.localRotation = Quaternion.Euler(0f, _presentAngle, 0f);
+            }
 
             Pose pose = ComputePose();
             ApplyLean(ref pose, springDt);
 
             float blendSpeed = State == HeroAnimState.Run || State == HeroAnimState.Slide
-                || State == HeroAnimState.Crash ? 17f : 11f;
+                || State == HeroAnimState.Crash || State == HeroAnimState.FastRun
+                || State == HeroAnimState.Roll || State == HeroAnimState.Land
+                || State == HeroAnimState.Captured ? 17f : 11f;
             float k = 1f - Mathf.Exp(-dt * blendSpeed);
 
             Vector3 hipsPos = _hipsBasePos;
@@ -358,9 +530,10 @@ namespace PereNoelDash
             if (_head != null)
             {
                 float headLag = 0f;
-                if (State == HeroAnimState.Run)
+                if (State == HeroAnimState.Run || State == HeroAnimState.FastRun)
                     headLag = Mathf.Sin(_runPhase * 2f - 0.8f) * 0.016f;
-                else if (State == HeroAnimState.Celebrate)
+                else if (State == HeroAnimState.Celebrate || State == HeroAnimState.Victory
+                    || State == HeroAnimState.Present)
                     headLag = Mathf.Sin(_stateTime * 13f - 0.8f) * 0.012f;
                 Vector3 hp = _headBasePos;
                 hp.y += headLag;
@@ -369,10 +542,15 @@ namespace PereNoelDash
 
             // Follow-through : chaque accessoire poursuit sa cible avec son
             // propre retard (écharpe souple, barbe lourde, bonnet vif, hotte massive).
-            ApplySpring(_accessory, _accessoryBaseRot, ref _scarfSpring, pose.Accessory, 55f, 7.5f, springDt);
+            // Écharpe = grand débattement ; accessoire porté (jumelles,
+            // casque, sacoche) = balancement atténué pour rester solidaire.
+            Vector3 accessoryTarget = _accessoryIsScarf ? pose.Accessory : pose.Accessory * 0.35f;
+            ApplySpring(_accessory, _accessoryBaseRot, ref _scarfSpring, accessoryTarget, 55f, 7.5f, springDt);
             ApplySpring(_beard, _beardBaseRot, ref _beardSpring, pose.Beard, 70f, 8.5f, springDt);
             ApplySpring(_hat, _hatBaseRot, ref _hatSpring, pose.Hat, 95f, 9f, springDt);
             ApplySpring(_hotte, _hotteBaseRot, ref _hotteSpring, pose.Hotte, 42f, 7f, springDt);
+            ApplySpring(_hairTail, Quaternion.identity, ref _hairSpring, pose.HairTail, 48f, 6.8f, springDt);
+            ApplySpring(_backpack, Quaternion.identity, ref _backpackSpring, pose.Backpack, 44f, 7.2f, springDt);
             if (_pompon != null)
             {
                 // Le pompon est au bout du bonnet : il traîne en position et
@@ -392,7 +570,7 @@ namespace PereNoelDash
             if (_hotte != null)
             {
                 // Rebond vertical de la hotte, déphasé par rapport aux hanches.
-                float bob = State == HeroAnimState.Run
+                float bob = State == HeroAnimState.Run || State == HeroAnimState.FastRun
                     ? Mathf.Sin(_runPhase * 2f - 0.9f) * 0.018f * SpeedFactor : 0f;
                 Vector3 hp = _hotteBasePos;
                 hp.y += bob;
@@ -401,11 +579,13 @@ namespace PereNoelDash
 
             // Squash & stretch élastique : ressort sous-amorti vers la cible,
             // volume conservé (XZ compense Y), tête en version atténuée.
-            float squashTarget = pose.Squash - _landSquash * 0.16f;
+            float squashAmount = _profile.SquashAmount > 0.1f ? _profile.SquashAmount : 1f;
+            float squashTarget = 1f + (pose.Squash - 1f) * squashAmount - _landSquash * 0.16f;
             float squashAccel = (squashTarget - _squash) * 150f - _squashVelocity * 11f;
             _squashVelocity += squashAccel * springDt;
             _squash = Mathf.Clamp(_squash + _squashVelocity * springDt, 0.72f, 1.30f);
-            float breathe = (State == HeroAnimState.Idle || State == HeroAnimState.Celebrate)
+            float breathe = (State == HeroAnimState.Idle || State == HeroAnimState.Celebrate
+                || State == HeroAnimState.Victory || State == HeroAnimState.Present)
                 ? 1f + Mathf.Sin(_globalTime * 2.4f) * 0.025f : 1f;
             for (int i = 0; i < _squashParts.Count; i++)
             {
@@ -427,12 +607,14 @@ namespace PereNoelDash
             }
 
             UpdateBlinkAndLook(dt);
+            UpdateExpression(dt);
             UpdateShadow();
             UpdateSnowRate();
             UpdateRingAndFlash(dt);
 
             // Célébration : étincelles à chaque sommet de saut, neige à la retombée.
-            if (State == HeroAnimState.Celebrate)
+            if (State == HeroAnimState.Celebrate || State == HeroAnimState.Victory
+                || State == HeroAnimState.Present)
             {
                 _celebrateFxTimer -= dt;
                 if (_celebrateFxTimer <= 0f)
@@ -487,7 +669,8 @@ namespace PereNoelDash
         private void ApplyLean(ref Pose pose, float dt)
         {
             bool dodging = State == HeroAnimState.Run || State == HeroAnimState.Jump
-                || State == HeroAnimState.Slide;
+                || State == HeroAnimState.Slide || State == HeroAnimState.FastRun
+                || State == HeroAnimState.Roll;
             // Se pencher DANS le déplacement (rotation Z négative = haut vers +X).
             float target = dodging ? Mathf.Clamp(-_lateralVel * 3.4f, -17f, 17f) : 0f;
             float accel = (target - _lean) * 95f - _leanVelocity * 11.5f;
@@ -507,6 +690,8 @@ namespace PereNoelDash
             pose.Beard.z -= _lean * 0.55f;
             pose.Hat.z -= _lean * 0.70f;
             pose.Hotte.z -= _lean * 0.85f;
+            pose.HairTail.z -= _lean * 1.05f;
+            pose.Backpack.z -= _lean * 0.80f;
         }
 
         private void KickSprings(float strength)
@@ -518,6 +703,10 @@ namespace PereNoelDash
             _hatSpring.Velocity.z -= strength * 0.6f;
             _hotteSpring.Velocity.x += strength * 0.9f;
             _hotteSpring.Velocity.z += strength * 0.5f;
+            _hairSpring.Velocity.x += strength * 1.5f;
+            _hairSpring.Velocity.z += strength * 0.8f;
+            _backpackSpring.Velocity.x += strength * 0.9f;
+            _backpackSpring.Velocity.z += strength * 0.5f;
         }
 
         private static void Apply(Transform joint, Vector3 euler, float k)
@@ -538,12 +727,70 @@ namespace PereNoelDash
             joint.localRotation = baseRot * Quaternion.Euler(spring.Angle);
         }
 
+        /// <summary>
+        /// Expression faciale par état : sourcils relevés en peur, froncés
+        /// en course rapide, bouche grande en victoire, petite en capture.
+        /// Zéro allocation (positions/échelles de structs uniquement).
+        /// </summary>
+        private void UpdateExpression(float dt)
+        {
+            float browY = 0f, browTilt = 0f, mouthScale = 1f;
+            switch (State)
+            {
+                case HeroAnimState.Fear:
+                case HeroAnimState.Captured:
+                    browY = 0.028f; browTilt = -14f; mouthScale = 0.62f; break;
+                case HeroAnimState.Stumble:
+                    browY = 0.022f; browTilt = -10f; mouthScale = 0.78f; break;
+                case HeroAnimState.Crash:
+                    browY = -0.012f; browTilt = 10f; mouthScale = 0.70f; break;
+                case HeroAnimState.FastRun:
+                    browY = -0.016f; browTilt = 16f; mouthScale = 1.08f; break;
+                case HeroAnimState.Collect:
+                case HeroAnimState.Celebrate:
+                case HeroAnimState.Victory:
+                case HeroAnimState.Present:
+                    browY = 0.014f; mouthScale = 1.22f; break;
+                case HeroAnimState.Jump:
+                case HeroAnimState.Roll:
+                    browY = 0.010f; mouthScale = 1.12f; break;
+                case HeroAnimState.Slide:
+                    browTilt = 8f; mouthScale = 1.05f; break;
+            }
+            float k = 1f - Mathf.Exp(-dt * 12f);
+            if (_browL != null)
+            {
+                Vector3 p = _browLBasePos; p.y += browY;
+                _browL.localPosition = Vector3.Lerp(_browL.localPosition, p, k);
+                _browL.localRotation = Quaternion.Slerp(_browL.localRotation,
+                    Quaternion.Euler(0f, 0f, browTilt), k);
+            }
+            if (_browR != null)
+            {
+                Vector3 p = _browRBasePos; p.y += browY;
+                _browR.localPosition = Vector3.Lerp(_browR.localPosition, p, k);
+                _browR.localRotation = Quaternion.Slerp(_browR.localRotation,
+                    Quaternion.Euler(0f, 0f, -browTilt), k);
+            }
+            if (_mouth != null)
+            {
+                Vector3 target = new Vector3(
+                    _mouthBaseScale.x * (2f - mouthScale) * 0.5f + _mouthBaseScale.x * 0.5f,
+                    _mouthBaseScale.y * mouthScale,
+                    _mouthBaseScale.z);
+                _mouth.localScale = Vector3.Lerp(_mouth.localScale, target, k);
+            }
+        }
+
         private void UpdateBlinkAndLook(float dt)
         {
             // Clignement (yeux fermés en crash, écarquillés en trébuchement).
             float scaleY = 1f;
-            if (State == HeroAnimState.Crash) scaleY = 0.14f;
+            if (State == HeroAnimState.Crash || State == HeroAnimState.Captured) scaleY = 0.16f;
+            else if (State == HeroAnimState.Fear) scaleY = 1.28f;
             else if (State == HeroAnimState.Stumble) scaleY = 1.18f;
+            else if (State == HeroAnimState.Collect || State == HeroAnimState.Victory
+                || State == HeroAnimState.Present) scaleY = 0.72f; // yeux joyeux
             else if (_blinkPhase >= 0f)
             {
                 _blinkPhase += dt / 0.16f; // clignement de 0,16 s
@@ -572,7 +819,8 @@ namespace PereNoelDash
             }
 
             // Regard : balade en idle/menu, droit devant en course, en l'air au saut.
-            if (State == HeroAnimState.Idle || State == HeroAnimState.Celebrate)
+            if (State == HeroAnimState.Idle || State == HeroAnimState.Celebrate
+                || State == HeroAnimState.Victory || State == HeroAnimState.Present)
             {
                 _lookTimer -= dt;
                 if (_lookTimer <= 0f)
@@ -583,8 +831,12 @@ namespace PereNoelDash
                         Mathf.Sin(_globalTime * 5.3f) * 0.45f);
                 }
             }
-            else if (State == HeroAnimState.Jump) _lookTarget = new Vector2(0f, 0.8f);
-            else if (State == HeroAnimState.Slide) _lookTarget = new Vector2(0f, 0.55f);
+            else if (State == HeroAnimState.Fear || State == HeroAnimState.Captured)
+                _lookTarget = new Vector2(Mathf.Sin(_globalTime * 9f) * 0.9f, 0.5f);
+            else if (State == HeroAnimState.Jump || State == HeroAnimState.Collect)
+                _lookTarget = new Vector2(0f, 0.8f);
+            else if (State == HeroAnimState.Slide || State == HeroAnimState.Roll)
+                _lookTarget = new Vector2(0f, 0.55f);
             else _lookTarget = new Vector2(Mathf.Clamp(_lateralVel * 0.22f, -0.8f, 0.8f), -0.15f);
             _lookCurrent = Vector2.Lerp(_lookCurrent, _lookTarget, 1f - Mathf.Exp(-dt * 7f));
             for (int i = 0; i < _lookParts.Count; i++)
@@ -615,8 +867,8 @@ namespace PereNoelDash
             float shrink = Mathf.Clamp(1f - height * 0.17f, 0.52f, 1f);
             float alpha = 0.40f * Mathf.Clamp(1f - height * 0.34f, 0.32f, 1f);
             float stretchZ = 1f;
-            if (State == HeroAnimState.Slide) { stretchZ = 1.45f; shrink *= 1.06f; }
-            else if (State == HeroAnimState.Crash) { stretchZ = 1.30f; shrink *= 1.10f; }
+            if (State == HeroAnimState.Slide || State == HeroAnimState.Roll) { stretchZ = 1.45f; shrink *= 1.06f; }
+            else if (State == HeroAnimState.Crash || State == HeroAnimState.Captured) { stretchZ = 1.30f; shrink *= 1.10f; }
             shrink *= 1f + _landSquash * 0.14f; // l'ombre s'étale à la réception
             Vector3 pos = transform.position;
             _shadow.position = new Vector3(pos.x, _groundY + 0.02f, pos.z - 0.02f);
@@ -641,8 +893,9 @@ namespace PereNoelDash
             {
                 if (State == HeroAnimState.Run && SpeedFactor > 0.05f)
                     rate = 30f * Mathf.Clamp(SpeedFactor, 0.4f, 1.7f);
-                else if (State == HeroAnimState.Slide) rate = 72f;
-                else if (State == HeroAnimState.Stumble) rate = 24f;
+                else if (State == HeroAnimState.FastRun) rate = 52f;
+                else if (State == HeroAnimState.Slide || State == HeroAnimState.Roll) rate = 72f;
+                else if (State == HeroAnimState.Stumble || State == HeroAnimState.Fear) rate = 24f;
             }
             if (Mathf.Abs(rate - _snowRate) < 0.5f) return;
             _snowRate = rate;
@@ -770,38 +1023,51 @@ namespace PereNoelDash
             switch (State)
             {
                 case HeroAnimState.Run:
+                case HeroAnimState.FastRun:
                 {
+                    bool fast = State == HeroAnimState.FastRun;
+                    float profileBounce = _profile.Bounce > 0.1f ? _profile.Bounce : 1f;
+                    float profileArm = _profile.ArmSwing > 0.1f ? _profile.ArmSwing : 1f;
+                    float profileLeg = _profile.LegSwing > 0.1f ? _profile.LegSwing : 1f;
+                    float profileLean = _profile.ForwardLean > 0.1f ? _profile.ForwardLean : 1f;
+                    float profileHead = _profile.HeadBob > 0.1f ? _profile.HeadBob : 1f;
                     float swing = Mathf.Sin(_runPhase);
                     float swingOpp = Mathf.Sin(_runPhase + Mathf.PI);
                     // Bras en léger retard sur les jambes (phase décalée).
                     float armSwing = Mathf.Sin(_runPhase - 0.35f);
                     float armSwingOpp = Mathf.Sin(_runPhase + Mathf.PI - 0.35f);
-                    float amp = 42f * (0.85f + 0.15f * SpeedFactor);
+                    float amp = 42f * (0.85f + 0.15f * SpeedFactor) * (fast ? 1.22f : 1f);
                     // Rebond double : un appui par pas, écrasement à l'appui.
                     float bounce = Mathf.Abs(Mathf.Cos(_runPhase));
                     float plant = Mathf.Pow(1f - bounce, 2f);
-                    p.HipsY += bounce * 0.078f - 0.028f;
+                    p.HipsY += (bounce * 0.078f - 0.028f) * profileBounce * (fast ? 0.82f : 1f);
                     p.HipsX = swing * 0.032f; // transfert de poids latéral
                     p.Squash = 1f + (bounce - 0.55f) * 0.085f - plant * 0.035f;
-                    // Torsion buste/bassin + inclinaison avant selon la vitesse.
-                    p.Hips = new Vector3(11f + 5f * SpeedFactor, swing * 9f, swing * 3.5f);
-                    p.Head = new Vector3(-7f - bounce * 3f, swingOpp * 6f, swingOpp * 2f);
+                    // Torsion buste/bassin + inclinaison avant selon la vitesse
+                    // et le personnage (Amira athlétique penchée, Santa droit).
+                    p.Hips = new Vector3((11f + 5f * SpeedFactor + (fast ? 13f : 0f)) * profileLean,
+                        swing * 9f, swing * 3.5f);
+                    p.Head = new Vector3(-7f - bounce * 3f - (fast ? 5f : 0f),
+                        swingOpp * 6f * profileHead, swingOpp * 2f * profileHead);
                     // Pompage des bras, avant-bras qui se replient en remontant.
-                    p.ArmL = new Vector3(armSwingOpp * amp, 0f, -11f - Mathf.Max(0f, armSwingOpp) * 6f);
-                    p.ArmR = new Vector3(armSwing * amp, 0f, 11f + Mathf.Max(0f, armSwing) * 6f);
+                    p.ArmL = new Vector3(armSwingOpp * amp * profileArm, 0f, -11f - Mathf.Max(0f, armSwingOpp) * 6f);
+                    p.ArmR = new Vector3(armSwing * amp * profileArm, 0f, 11f + Mathf.Max(0f, armSwing) * 6f);
                     p.ForearmL = new Vector3(-52f - Mathf.Max(0f, armSwingOpp) * 34f, 0f, 0f);
                     p.ForearmR = new Vector3(-52f - Mathf.Max(0f, armSwing) * 34f, 0f, 0f);
-                    p.LegL = new Vector3(swing * amp * 1.18f, 0f, -3f);
-                    p.LegR = new Vector3(swingOpp * amp * 1.18f, 0f, 3f);
+                    p.LegL = new Vector3(swing * amp * 1.18f * profileLeg, 0f, -3f);
+                    p.LegR = new Vector3(swingOpp * amp * 1.18f * profileLeg, 0f, 3f);
                     // Talon qui remonte derrière, coup de fouet à la poussée.
                     p.ShinL = new Vector3(Mathf.Pow(Mathf.Max(0f, swing), 1.4f) * 88f + 9f, 0f, 0f);
                     p.ShinR = new Vector3(Mathf.Pow(Mathf.Max(0f, swingOpp), 1.4f) * 88f + 9f, 0f, 0f);
                     // Écharpe qui flotte au vent, barbe qui traîne, bonnet qui danse,
                     // hotte qui balance en retard : les ressorts font le reste.
-                    p.Accessory = new Vector3(20f + Mathf.Sin(_runPhase * 2f) * 11f, swing * 6f, swing * 9f);
-                    p.Beard = new Vector3(13f + Mathf.Sin(_runPhase * 2f - 0.6f) * 6f, 0f, swing * 4f);
+                    float wind = fast ? 16f : 0f; // écharpe/cheveux plaqués par la vitesse
+                    p.Accessory = new Vector3(20f + wind + Mathf.Sin(_runPhase * 2f) * 11f, swing * 6f, swing * 9f);
+                    p.Beard = new Vector3(13f + wind * 0.6f + Mathf.Sin(_runPhase * 2f - 0.6f) * 6f, 0f, swing * 4f);
                     p.Hat = new Vector3(-7f + Mathf.Sin(_runPhase * 2f - 0.4f) * 5f, 0f, swing * 6f);
                     p.Hotte = new Vector3(-4f + Mathf.Sin(_runPhase * 2f - 0.9f) * 4f, swingOpp * 4f, swingOpp * 5f);
+                    p.HairTail = new Vector3(16f + wind + Mathf.Sin(_runPhase * 2f - 0.5f) * 10f, swing * 5f, swing * 11f);
+                    p.Backpack = new Vector3(-3f + Mathf.Sin(_runPhase * 2f - 0.9f) * 4f, swingOpp * 4f, swingOpp * 5f);
                     break;
                 }
                 case HeroAnimState.Jump:
@@ -842,12 +1108,15 @@ namespace PereNoelDash
                     // arrière, léger roulis, bras traînants qui raclent la neige.
                     float entry = Mathf.Clamp01(t / 0.18f);
                     float wobble = Mathf.Sin(_globalTime * 9f);
-                    p.HipsY = Mathf.Lerp(_hipsBasePos.y, 0.40f, entry);
+                    // Niko : glissade spectaculaire (plus couchée, bras écartés).
+                    float drama = _profile.SlideDrama > 0.1f ? _profile.SlideDrama : 1f;
+                    p.HipsY = Mathf.Lerp(_hipsBasePos.y, 0.40f - (drama - 1f) * 0.05f, entry);
                     p.Squash = 1f + (1f - entry) * 0.08f - entry * 0.07f;
-                    p.Hips = new Vector3(-52f * entry, wobble * 3f, wobble * 2.5f);
+                    p.Hips = new Vector3(-52f * entry * (0.78f + drama * 0.22f),
+                        wobble * 3f * drama, wobble * 2.5f * drama);
                     p.Head = new Vector3(38f * entry, Mathf.Sin(_globalTime * 7f) * 3f, wobble * 2f);
-                    p.ArmL = new Vector3(42f, 0f, -44f - wobble * 5f);
-                    p.ArmR = new Vector3(42f, 0f, 44f - wobble * 5f);
+                    p.ArmL = new Vector3(42f, 0f, -44f * drama - wobble * 5f);
+                    p.ArmR = new Vector3(42f, 0f, 44f * drama - wobble * 5f);
                     p.ForearmL = new Vector3(-12f, 0f, 0f);
                     p.ForearmR = new Vector3(-12f, 0f, 0f);
                     // Ciseaux léger : une jambe tendue, l'autre semi-repliée.
@@ -911,13 +1180,20 @@ namespace PereNoelDash
                     break;
                 }
                 case HeroAnimState.Celebrate:
+                case HeroAnimState.Victory:
+                case HeroAnimState.Present:
                 {
                     // Anticipation accroupie -> saut étiré -> réception écrasée, en boucle.
+                    // En signature (victoire/présentation), chaque personnage
+                    // joue SA figure : Niko saut de victoire, Zia danse
+                    // acrobatique, Kai observation, Amira pose championne,
+                    // Santa rire ventre tremblant.
+                    float hopScale = _profile.CelebrateHop > 0.1f ? _profile.CelebrateHop : 1f;
                     float cycle = t * 6.5f;
                     float hop = Mathf.Abs(Mathf.Sin(cycle));
                     float crouch = Mathf.Pow(Mathf.Max(0f, -Mathf.Cos(cycle)), 2f);
                     float wave = Mathf.Sin(t * 13f);
-                    p.HipsY += hop * 0.21f - crouch * 0.05f;
+                    p.HipsY += hop * 0.21f * hopScale - crouch * 0.05f;
                     p.Squash = 1f + hop * 0.10f - crouch * 0.13f;
                     p.Hips = new Vector3(-4f + crouch * 9f, wave * 7f, wave * 4f);
                     p.Head = new Vector3(-13f + crouch * 8f, 0f, wave * 6f);
@@ -933,12 +1209,209 @@ namespace PereNoelDash
                     p.Beard = new Vector3(-8f + hop * 14f, 0f, wave * 5f);
                     p.Hat = new Vector3(-6f - hop * 8f, 0f, wave * 7f);
                     p.Hotte = new Vector3(-6f + hop * 7f, 0f, wave * 6f);
+                    p.HairTail = new Vector3(-14f + wave * 13f, 0f, wave * 14f);
+                    p.Backpack = new Vector3(-6f + hop * 7f, 0f, wave * 6f);
+
+                    if (_signature || State != HeroAnimState.Celebrate)
+                    {
+                        float dance = Mathf.Sin(t * 9.5f);
+                        switch (Character)
+                        {
+                            case CharacterId.Zia:
+                                // Danse acrobatique : hanches qui roulent,
+                                // bras en vague opposée, petit twist.
+                                p.Hips = new Vector3(-2f + crouch * 6f, dance * 26f, dance * 10f);
+                                p.HipsX = dance * 0.055f;
+                                p.ArmL = new Vector3(dance * 40f, 0f, -128f + dance * 34f);
+                                p.ArmR = new Vector3(-dance * 40f, 0f, 128f + dance * 34f);
+                                p.Head = new Vector3(-8f, dance * 18f, dance * 9f);
+                                p.LegL = new Vector3(-24f * hop - crouch * 18f, 0f, -12f);
+                                p.LegR = new Vector3(18f * hop - crouch * 18f, 0f, 12f);
+                                break;
+                            case CharacterId.Kai:
+                                // Observation : main en visière, tête qui
+                                // balaye l'horizon, sauts contenus.
+                                p.HipsY = _hipsBasePos.y + hop * 0.07f;
+                                p.ArmR = new Vector3(-118f, 0f, 38f);
+                                p.ForearmR = new Vector3(-96f, 0f, -18f);
+                                p.ArmL = new Vector3(12f, 0f, -26f - wave * 6f);
+                                p.Head = new Vector3(-6f, Mathf.Sin(t * 1.7f) * 34f, 0f);
+                                p.Hips = new Vector3(2f, Mathf.Sin(t * 1.7f) * 12f, 0f);
+                                break;
+                            case CharacterId.Amira:
+                                // Pose championne : un poing au ciel, l'autre
+                                // sur la hanche, menton haut entre les sauts.
+                                p.ArmR = new Vector3(0f, 0f, 168f - crouch * 30f);
+                                p.ForearmR = new Vector3(-8f, 0f, -10f);
+                                p.ArmL = new Vector3(18f, 0f, -58f);
+                                p.ForearmL = new Vector3(-78f, 0f, 24f);
+                                p.Head = new Vector3(-16f + crouch * 6f, wave * 5f, wave * 3f);
+                                p.LegL = new Vector3(-10f - crouch * 16f, 0f, -11f);
+                                p.LegR = new Vector3(8f - crouch * 16f, 0f, 11f);
+                                break;
+                            case CharacterId.Santa:
+                                // Rire « ho ho ho » : mains sur le ventre,
+                                // buste qui secoue, barbe qui tremble.
+                                float laugh = Mathf.Sin(t * 15f);
+                                p.HipsY = _hipsBasePos.y + hop * 0.09f;
+                                p.Squash = 1f + laugh * 0.045f + hop * 0.05f;
+                                p.Hips = new Vector3(-7f + laugh * 4f, wave * 5f, wave * 3f);
+                                p.Head = new Vector3(-15f + laugh * 5f, 0f, wave * 4f);
+                                p.ArmL = new Vector3(-38f + laugh * 7f, 0f, -34f);
+                                p.ArmR = new Vector3(-38f - laugh * 7f, 0f, 34f);
+                                p.ForearmL = new Vector3(-62f, 0f, 16f);
+                                p.ForearmR = new Vector3(-62f, 0f, -16f);
+                                p.Beard = new Vector3(-6f + laugh * 9f, 0f, wave * 5f);
+                                break;
+                            default: // Niko : petit saut de victoire, bras en V.
+                                p.ArmL = new Vector3(-14f + crouch * 30f, 0f, -142f + wave * 12f);
+                                p.ArmR = new Vector3(-14f + crouch * 30f, 0f, 142f - wave * 12f);
+                                p.LegL = new Vector3(-34f * hop - crouch * 24f, 0f, -9f);
+                                p.ShinL = new Vector3(52f * hop + crouch * 36f, 0f, 0f);
+                                break;
+                        }
+                    }
+                    break;
+                }
+                case HeroAnimState.Land:
+                {
+                    // Réception : accroupi écrasé, bras balanciers, puis
+                    // remontée élastique (le ressort squash fait le reste).
+                    float f = Mathf.Clamp01(t / 0.30f);
+                    float dip = Mathf.Sin(f * Mathf.PI);
+                    p.HipsY -= dip * 0.13f;
+                    p.Squash = 1f - dip * 0.15f + f * f * 0.05f;
+                    p.Hips = new Vector3(20f * dip, 0f, 0f);
+                    p.Head = new Vector3(-10f * dip, 0f, 0f);
+                    p.ArmL = new Vector3(28f * dip, 0f, -52f * dip - 10f);
+                    p.ArmR = new Vector3(28f * dip, 0f, 52f * dip + 10f);
+                    p.ForearmL = new Vector3(-30f * dip, 0f, 0f);
+                    p.ForearmR = new Vector3(-30f * dip, 0f, 0f);
+                    p.LegL = new Vector3(-26f * dip, 0f, -6f);
+                    p.LegR = new Vector3(-20f * dip, 0f, 6f);
+                    p.ShinL = new Vector3(48f * dip, 0f, 0f);
+                    p.ShinR = new Vector3(42f * dip, 0f, 0f);
+                    p.Accessory = new Vector3(-18f * dip, 0f, 0f);
+                    p.Beard = new Vector3(-14f * dip, 0f, 0f);
+                    p.Hat = new Vector3(10f * dip, 0f, 0f);
+                    p.Hotte = new Vector3(12f * dip, 0f, 0f);
+                    p.HairTail = new Vector3(-20f * dip, 0f, 0f);
+                    p.Backpack = new Vector3(12f * dip, 0f, 0f);
+                    break;
+                }
+                case HeroAnimState.Roll:
+                {
+                    // Roulade avant : hanches qui pivotent de 360°, corps
+                    // regroupé en boule, accessoires en retard.
+                    float f = Mathf.Clamp01(t / 0.55f);
+                    float tuck = Mathf.Sin(f * Mathf.PI);
+                    p.HipsY = Mathf.Lerp(_hipsBasePos.y, 0.42f, tuck);
+                    p.Squash = 1f - tuck * 0.10f;
+                    p.Hips = new Vector3(f * 360f, 0f, 0f);
+                    p.Head = new Vector3(34f * tuck, 0f, 0f);
+                    p.ArmL = new Vector3(-72f * tuck, 0f, -18f * tuck);
+                    p.ArmR = new Vector3(-72f * tuck, 0f, 18f * tuck);
+                    p.ForearmL = new Vector3(-88f * tuck, 0f, 0f);
+                    p.ForearmR = new Vector3(-88f * tuck, 0f, 0f);
+                    p.LegL = new Vector3(-88f * tuck, 0f, -6f);
+                    p.LegR = new Vector3(-82f * tuck, 0f, 6f);
+                    p.ShinL = new Vector3(112f * tuck, 0f, 0f);
+                    p.ShinR = new Vector3(106f * tuck, 0f, 0f);
+                    p.Accessory = new Vector3(34f * tuck, 0f, 8f * tuck);
+                    p.Beard = new Vector3(22f * tuck, 0f, 0f);
+                    p.Hat = new Vector3(-18f * tuck, 0f, 0f);
+                    p.Hotte = new Vector3(-14f * tuck, 0f, 0f);
+                    p.HairTail = new Vector3(38f * tuck, 0f, 10f * tuck);
+                    p.Backpack = new Vector3(-14f * tuck, 0f, 0f);
+                    break;
+                }
+                case HeroAnimState.Fear:
+                {
+                    // Peur en course : tremblement rapide, bras levés en
+                    // garde, tête tournée vers le poursuivant (arrière).
+                    float tremble = Mathf.Sin(_globalTime * 46f);
+                    float swing = Mathf.Sin(_runPhase);
+                    float swingOpp = Mathf.Sin(_runPhase + Mathf.PI);
+                    p.HipsY += Mathf.Abs(Mathf.Cos(_runPhase)) * 0.06f;
+                    p.HipsX = tremble * 0.014f;
+                    p.Squash = 0.96f + tremble * 0.015f;
+                    p.Hips = new Vector3(18f, swing * 7f, tremble * 2.5f);
+                    p.Head = new Vector3(-4f, -52f + tremble * 7f, tremble * 4f);
+                    p.ArmL = new Vector3(-64f + tremble * 14f, 0f, -58f);
+                    p.ArmR = new Vector3(-64f - tremble * 14f, 0f, 58f);
+                    p.ForearmL = new Vector3(-72f, 0f, 0f);
+                    p.ForearmR = new Vector3(-72f, 0f, 0f);
+                    p.LegL = new Vector3(swing * 52f, 0f, -4f);
+                    p.LegR = new Vector3(swingOpp * 52f, 0f, 4f);
+                    p.ShinL = new Vector3(Mathf.Max(0f, swing) * 80f + 10f, 0f, 0f);
+                    p.ShinR = new Vector3(Mathf.Max(0f, swingOpp) * 80f + 10f, 0f, 0f);
+                    p.Accessory = new Vector3(24f, 0f, tremble * 9f);
+                    p.Beard = new Vector3(12f, 0f, tremble * 6f);
+                    p.Hat = new Vector3(-8f, 0f, tremble * 7f);
+                    p.Hotte = new Vector3(-4f, 0f, tremble * 5f);
+                    p.HairTail = new Vector3(22f, 0f, tremble * 11f);
+                    p.Backpack = new Vector3(-3f, 0f, tremble * 5f);
+                    break;
+                }
+                case HeroAnimState.Collect:
+                {
+                    // Collecte : petit bond bras vers le cadeau, puis retour.
+                    float f = Mathf.Clamp01(t / 0.45f);
+                    float pop = Mathf.Sin(f * Mathf.PI);
+                    float swing = Mathf.Sin(_runPhase);
+                    float swingOpp = Mathf.Sin(_runPhase + Mathf.PI);
+                    p.HipsY += pop * 0.10f + Mathf.Abs(Mathf.Cos(_runPhase)) * 0.04f;
+                    p.Squash = 1f + pop * 0.07f;
+                    p.Hips = new Vector3(8f - pop * 8f, swing * 6f, swing * 3f);
+                    p.Head = new Vector3(-12f * pop, 0f, swing * 4f);
+                    p.ArmL = new Vector3(-96f * pop + swingOpp * 24f, 0f, -34f * pop - 10f);
+                    p.ArmR = new Vector3(-96f * pop + swing * 24f, 0f, 34f * pop + 10f);
+                    p.ForearmL = new Vector3(-24f * pop, 0f, 0f);
+                    p.ForearmR = new Vector3(-24f * pop, 0f, 0f);
+                    p.LegL = new Vector3(swing * 44f - pop * 14f, 0f, -4f);
+                    p.LegR = new Vector3(swingOpp * 44f + pop * 8f, 0f, 4f);
+                    p.ShinL = new Vector3(Mathf.Max(0f, swing) * 70f + pop * 26f, 0f, 0f);
+                    p.ShinR = new Vector3(Mathf.Max(0f, swingOpp) * 70f + 8f, 0f, 0f);
+                    p.Accessory = new Vector3(18f + pop * 12f, 0f, swing * 8f);
+                    p.Beard = new Vector3(10f + pop * 8f, 0f, swing * 4f);
+                    p.Hat = new Vector3(-8f - pop * 6f, 0f, swing * 5f);
+                    p.Hotte = new Vector3(-5f, 0f, swing * 5f);
+                    p.HairTail = new Vector3(16f + pop * 12f, 0f, swing * 10f);
+                    p.Backpack = new Vector3(-4f, 0f, swing * 5f);
+                    break;
+                }
+                case HeroAnimState.Captured:
+                {
+                    // Capture : mains en l'air qui tremblent, regard arrière,
+                    // puis affaissement résigné.
+                    float settle = Mathf.Clamp01((t - 0.55f) * 2.2f);
+                    float tremble = Mathf.Sin(_globalTime * 40f) * (1f - settle * 0.7f);
+                    p.HipsY = Mathf.Lerp(_hipsBasePos.y, 0.62f, settle);
+                    p.Squash = 1f - settle * 0.08f + tremble * 0.012f;
+                    p.Hips = new Vector3(Mathf.Lerp(-6f, 22f, settle), tremble * 3f, tremble * 2f);
+                    p.Head = new Vector3(Mathf.Lerp(-8f, 20f, settle),
+                        Mathf.Lerp(-58f, 0f, settle) + tremble * 6f, tremble * 4f);
+                    p.ArmL = new Vector3(tremble * 12f, 0f, Mathf.Lerp(-152f, -64f, settle));
+                    p.ArmR = new Vector3(-tremble * 12f, 0f, Mathf.Lerp(152f, 64f, settle));
+                    p.ForearmL = new Vector3(-14f - settle * 30f, 0f, tremble * 10f);
+                    p.ForearmR = new Vector3(-14f - settle * 30f, 0f, -tremble * 10f);
+                    p.LegL = new Vector3(-8f - settle * 18f, 0f, -8f);
+                    p.LegR = new Vector3(6f - settle * 12f, 0f, 8f);
+                    p.ShinL = new Vector3(10f + settle * 38f, 0f, 0f);
+                    p.ShinR = new Vector3(8f + settle * 30f, 0f, 0f);
+                    p.Accessory = new Vector3(16f, 0f, tremble * 8f);
+                    p.Beard = new Vector3(-6f - settle * 12f, 0f, tremble * 5f);
+                    p.Hat = new Vector3(8f * settle, 0f, -12f * settle + tremble * 5f);
+                    p.Hotte = new Vector3(10f * settle, 0f, tremble * 4f);
+                    p.HairTail = new Vector3(14f, 0f, tremble * 10f);
+                    p.Backpack = new Vector3(8f * settle, 0f, tremble * 4f);
                     break;
                 }
                 default: // Idle : respiration, transfert de poids, petit salut périodique
                 {
+                    float energy = _profile.IdleEnergy > 0.1f ? _profile.IdleEnergy : 1f;
                     float breathe = Mathf.Sin(_globalTime * 2.4f);
-                    float sway = Mathf.Sin(_globalTime * 1.3f);
+                    float sway = Mathf.Sin(_globalTime * 1.3f * energy) * energy;
                     // Salut : 1,6 s toutes les 4,5 s, avec petite anticipation.
                     float cycle = _globalTime % 4.5f;
                     float waveAmount = cycle < 1.6f ? Mathf.Sin(cycle / 1.6f * Mathf.PI) : 0f;
@@ -960,9 +1433,15 @@ namespace PereNoelDash
                     p.Beard = new Vector3(breathe * 2.5f, 0f, sway * 2f);
                     p.Hat = new Vector3(breathe * 1.5f, 0f, sway * 2f);
                     p.Hotte = new Vector3(breathe * 1.5f, 0f, sway * 1.5f);
+                    p.HairTail = new Vector3(sway * 7f, 0f, sway * 6f);
+                    p.Backpack = new Vector3(breathe * 1.5f, 0f, sway * 1.5f);
                     break;
                 }
             }
+            // Follow-through générique : cheveux/sac suivent écharpe/hotte
+            // quand la pose ne les a pas définis explicitement.
+            if (p.HairTail == Vector3.zero) p.HairTail = p.Accessory * 1.05f;
+            if (p.Backpack == Vector3.zero) p.Backpack = p.Hotte;
             return p;
         }
 
@@ -982,11 +1461,20 @@ namespace PereNoelDash
             _shinL = FindDeep(transform, "ShinL");
             _shinR = FindDeep(transform, "ShinR");
             _accessory = FindDeep(transform, "Scarf");
+            _accessoryIsScarf = _accessory != null;
             if (_accessory == null) _accessory = FindDeep(transform, "Accessory");
             _beard = FindDeep(transform, "Beard");
             _hat = FindDeep(transform, "Hat");
             _pompon = FindDeep(transform, "Pompon");
             _hotte = FindDeep(transform, "Hotte");
+            _hairTail = FindDeep(transform, "HairTail");
+            _backpack = FindDeep(transform, "Backpack");
+            _browL = FindDeep(transform, "BrowL");
+            _browR = FindDeep(transform, "BrowR");
+            _mouth = FindDeep(transform, "Mouth");
+            if (_browL != null) _browLBasePos = _browL.localPosition;
+            if (_browR != null) _browRBasePos = _browR.localPosition;
+            if (_mouth != null) _mouthBaseScale = _mouth.localScale;
             _hipsBasePos = _hips.localPosition;
             if (_head != null)
             {

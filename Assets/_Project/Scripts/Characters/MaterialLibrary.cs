@@ -46,6 +46,7 @@ namespace PereNoelDash
         private const int TexWood = 3;
         private const int TexIce = 4;
         private const int TexFabric = 5;
+        private const int TexCandy = 6;
 
         private static Shader LitShader
         {
@@ -157,6 +158,214 @@ namespace PereNoelDash
         public static Material GetIceTransparent(Color color, float emission = 0.10f)
         {
             return GetInternal(color, emission, 0f, 0.95f, true, 1f, TexIce);
+        }
+
+        // ================================================================
+        // Matériaux d'environnement animés / thématiques (zones FROST RUN)
+        // ================================================================
+        private class PulseEntry
+        {
+            public Material Material;
+            public Color Color;
+            public float BaseEmission;
+            public float Phase;
+            public float Speed;
+            public float Amplitude;
+        }
+
+        private static readonly Dictionary<string, Material> PulseCache =
+            new Dictionary<string, Material>();
+        private static readonly List<PulseEntry> PulseEntries = new List<PulseEntry>();
+
+        /// <summary>
+        /// Matériau émissif PULSANT partagé (guirlandes, fenêtres chaudes,
+        /// cristaux) : l'émission respire en sinusoïde. Matériau dédié
+        /// (jamais le cache générique) pour ne pas contaminer les autres
+        /// usages de la même couleur. phase 0..1 décale les guirlandes
+        /// entre elles. Appeler TickPulsing(Time.time) une fois par frame
+        /// (fait par EnvironmentDirector) ; sans appel, émission fixe.
+        /// </summary>
+        public static Material GetPulsing(Color color, float phase = 0f,
+            float baseEmission = 1.8f, float speed = 2.2f, float amplitude = 0.42f)
+        {
+            int phaseBucket = Mathf.RoundToInt(Mathf.Repeat(phase, 1f) * 8f) % 8;
+            Color32 c = color;
+            string key = c.r + "," + c.g + "," + c.b + "|P" + phaseBucket
+                       + "|" + Mathf.RoundToInt(baseEmission * 10f);
+            Material mat;
+            if (PulseCache.TryGetValue(key, out mat) && mat != null) return mat;
+            mat = new Material(GetInternal(color, baseEmission, 0f, 0.45f, false, 0.9f, TexNone))
+            {
+                name = "PND_Pulse_" + c.r + "_" + c.g + "_" + c.b + "_" + phaseBucket,
+                hideFlags = HideFlags.DontSave
+            };
+            PulseCache[key] = mat;
+            PulseEntries.Add(new PulseEntry
+            {
+                Material = mat,
+                Color = color,
+                BaseEmission = Mathf.Clamp(baseEmission * EmissionBoost, 0f, MaxEmission),
+                Phase = phaseBucket / 8f * Mathf.PI * 2f,
+                Speed = speed,
+                Amplitude = Mathf.Clamp01(amplitude),
+            });
+            return mat;
+        }
+
+        /// <summary>Avance toutes les pulsations d'émission. Zéro allocation.</summary>
+        public static void TickPulsing(float time)
+        {
+            for (int i = 0; i < PulseEntries.Count; i++)
+            {
+                PulseEntry entry = PulseEntries[i];
+                if (entry.Material == null) continue;
+                float wave = 0.5f + 0.5f * Mathf.Sin(time * entry.Speed + entry.Phase);
+                float emission = entry.BaseEmission *
+                    (1f - entry.Amplitude + entry.Amplitude * 1.55f * wave);
+                Color e = entry.Color;
+                e.a = 1f;
+                entry.Material.SetColor("_EmissionColor", e * emission);
+            }
+        }
+
+        /// <summary>Verre givré : transparent satiné, micro-facettes, lueur froide.</summary>
+        public static Material GetFrostedGlass(Color color, float emission = 0.22f)
+        {
+            return GetInternal(color, emission, 0f, 0.38f, true, 1f, TexIce);
+        }
+
+        /// <summary>Sucre d'orge : rayures diagonales rouge/blanc procédurales.</summary>
+        public static Material GetCandyStripe(float emission = 0f)
+        {
+            return GetInternal(Color.white, emission, 0f, 0.62f, false, 0.9f, TexCandy);
+        }
+
+        private static Material _bannerMaterial;
+        /// <summary>
+        /// Bannière rouge à flocon blanc et liseré doré (référence
+        /// FROST RUN) : texture procédurale unique, tissu mat.
+        /// À appliquer sur une boîte fine verticale.
+        /// </summary>
+        public static Material GetBanner()
+        {
+            if (_bannerMaterial != null) return _bannerMaterial;
+            _bannerMaterial = new Material(LitShader)
+            {
+                name = "PND_BannerSnowflake",
+                hideFlags = HideFlags.DontSave
+            };
+            Texture2D tex = BannerTexture();
+            if (_bannerMaterial.HasProperty("_BaseMap")) _bannerMaterial.SetTexture("_BaseMap", tex);
+            if (_bannerMaterial.HasProperty("_MainTex")) _bannerMaterial.SetTexture("_MainTex", tex);
+            if (_bannerMaterial.HasProperty("_BaseColor")) _bannerMaterial.SetColor("_BaseColor", Color.white);
+            if (_bannerMaterial.HasProperty("_Color")) _bannerMaterial.SetColor("_Color", Color.white);
+            if (_bannerMaterial.HasProperty("_Metallic")) _bannerMaterial.SetFloat("_Metallic", 0f);
+            if (_bannerMaterial.HasProperty("_Smoothness")) _bannerMaterial.SetFloat("_Smoothness", 0.28f);
+            if (_bannerMaterial.HasProperty("_Glossiness")) _bannerMaterial.SetFloat("_Glossiness", 0.28f);
+            if (_bannerMaterial.HasProperty("_EnvironmentReflections"))
+                _bannerMaterial.SetFloat("_EnvironmentReflections", 0.45f);
+            // Légère émission rouge : la bannière reste lisible de nuit.
+            _bannerMaterial.EnableKeyword("_EMISSION");
+            if (_bannerMaterial.HasProperty("_EmissionColor"))
+                _bannerMaterial.SetColor("_EmissionColor", new Color(0.30f, 0.03f, 0.05f));
+            return _bannerMaterial;
+        }
+
+        private static Texture2D _bannerTexture;
+        private static Texture2D BannerTexture()
+        {
+            if (_bannerTexture != null) return _bannerTexture;
+            const int w = 128, h = 192;
+            var pixels = new Color32[w * h];
+            Color top = new Color(0.72f, 0.08f, 0.14f);
+            Color bottom = new Color(0.45f, 0.04f, 0.09f);
+            Color gold = new Color(1f, 0.76f, 0.28f);
+            for (int y = 0; y < h; y++)
+            {
+                float v = y / (float)(h - 1);
+                Color row = Color.Lerp(bottom, top, v);
+                for (int x = 0; x < w; x++)
+                {
+                    Color c = row;
+                    // Ondulation verticale du tissu (plis doux).
+                    float fold = 0.92f + 0.08f * Mathf.Sin(x / (float)w * Mathf.PI * 5f);
+                    c.r *= fold; c.g *= fold; c.b *= fold;
+                    // Liseré doré.
+                    if (x < 5 || x >= w - 5 || y < 5 || y >= h - 5) c = gold;
+                    pixels[y * w + x] = c;
+                }
+            }
+            // Flocon blanc central : 6 bras + branches, tracé en distance.
+            float cx = w * 0.5f, cy = h * 0.56f, radius = w * 0.34f;
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float dx = x - cx, dy = y - cy;
+                float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                if (dist > radius + 3f) continue;
+                float angle = Mathf.Atan2(dy, dx);
+                // Distance au bras le plus proche (6 directions).
+                float sector = Mathf.PI / 3f;
+                float local = Mathf.Repeat(angle, sector);
+                float armDist = Mathf.Abs(Mathf.Sin(local)) * dist;
+                bool onArm = armDist < 2.6f && dist < radius;
+                // Branches en V à deux hauteurs de bras.
+                float along = Mathf.Cos(local) * dist;
+                bool onBranch = false;
+                float[] branchAt = { 0.45f, 0.72f };
+                for (int b = 0; b < branchAt.Length; b++)
+                {
+                    float ba = branchAt[b] * radius;
+                    float t = (along - ba) / (radius * 0.30f);
+                    if (t > 0f && t < 1f)
+                    {
+                        float expected = t * radius * 0.30f * 0.72f;
+                        if (Mathf.Abs(Mathf.Abs(Mathf.Sin(local)) * dist - expected) < 2.2f)
+                            onBranch = true;
+                    }
+                }
+                bool center = dist < 5f;
+                if (onArm || onBranch || center)
+                    pixels[y * w + x] = new Color32(255, 250, 240, 255);
+            }
+            _bannerTexture = new Texture2D(w, h, TextureFormat.RGBA32, true)
+            {
+                name = "PND_BannerTex",
+                hideFlags = HideFlags.DontSave,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 4
+            };
+            _bannerTexture.SetPixels32(pixels);
+            _bannerTexture.Apply(true, true);
+            return _bannerTexture;
+        }
+
+        /// <summary>Texture sucre d'orge colorée : diagonales rouge/blanc tuilables.</summary>
+        private static Texture2D MakeCandyTexture(int size)
+        {
+            var pixels = new Color32[size * size];
+            Color red = new Color(0.84f, 0.10f, 0.16f);
+            Color white = new Color(1f, 0.98f, 0.94f);
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float band = Mathf.Repeat((x + y) / (float)size * 3f, 1f);
+                // Bord doux d'un pixel pour éviter l'aliasing dur.
+                float edge = Mathf.SmoothStep(0.47f, 0.53f, band);
+                pixels[y * size + x] = Color.Lerp(red, white, edge);
+            }
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                name = "PND_CandyTex",
+                hideFlags = HideFlags.DontSave,
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 4
+            };
+            tex.SetPixels32(pixels);
+            tex.Apply(true, true);
+            return tex;
         }
 
         /// <summary>Matériau particules unique (blanc, teinté par startColor du système).</summary>
@@ -309,8 +518,9 @@ namespace PereNoelDash
             new Vector2(2f, 2f),  // Wood
             new Vector2(4f, 4f),  // Ice
             new Vector2(7f, 7f),  // Fabric
+            new Vector2(2f, 3f),  // Candy (rayures sucre d'orge)
         };
-        private static readonly float[] BumpScales = { 0f, 0f, 0.35f, 0.5f, 0.18f, 0.22f };
+        private static readonly float[] BumpScales = { 0f, 0f, 0.35f, 0.5f, 0.18f, 0.22f, 0f };
 
         private static void ApplyProceduralTexture(Material mat, int variant)
         {
@@ -346,12 +556,17 @@ namespace PereNoelDash
         {
             if (_baseMaps == null)
             {
-                _baseMaps = new Texture2D[6];
-                _normalMaps = new Texture2D[6];
+                _baseMaps = new Texture2D[7];
+                _normalMaps = new Texture2D[7];
             }
             if (_baseMaps[variant] != null) return;
 
             const int size = 256;
+            if (variant == TexCandy)
+            {
+                _baseMaps[variant] = MakeCandyTexture(size);
+                return;
+            }
             float[] height;
             float albedoMin, albedoMax;
             bool sparkle = false;

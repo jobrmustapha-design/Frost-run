@@ -1,0 +1,113 @@
+using System.Collections.Generic;
+
+namespace PereNoelDash
+{
+    /// <summary>
+    /// Adaptateur CharacterManager -> ICharacterRosterProvider (agent UI).
+    /// Branchement coordinateur, une ligne après création des managers :
+    ///   UiIntegration.Characters = new CharacterRosterAdapter(characters);
+    /// Dès lors l'UI lit possession/sélection/prix réels (plus de repli
+    /// PlayerPrefs) et ses boutons appellent TryPreview/TrySelect/TryUnlock.
+    /// TryUnlock débite en étoiles (prix affiché par l'UI) ; le prix
+    /// alternatif en cadeaux reste disponible via
+    /// CharacterManager.TryUnlock(id, UnlockCurrency.Gifts).
+    /// </summary>
+    public class CharacterRosterAdapter : ICharacterRosterProvider
+    {
+        private readonly CharacterManager _characters;
+
+        public CharacterRosterAdapter(CharacterManager characters)
+        {
+            _characters = characters;
+        }
+
+        public string SelectedId
+        {
+            get
+            {
+                return _characters != null
+                    ? CharacterCatalog.IdString(_characters.SelectedCharacter)
+                    : "niko";
+            }
+        }
+
+        public IReadOnlyList<UiCharacterInfo> GetCharacters()
+        {
+            List<UiCharacterInfo> list = new List<UiCharacterInfo>(CharacterCatalog.Count);
+            if (_characters == null) return list;
+            CharacterDefinition[] defs = _characters.AllCharacters;
+            for (int i = 0; i < defs.Length; i++)
+            {
+                CharacterDefinition def = defs[i];
+                list.Add(new UiCharacterInfo
+                {
+                    Id = CharacterCatalog.IdString(def.Id),
+                    HasHeroId = CharacterCatalog.HasLegacyHero(def.Id),
+                    Hero = CharacterCatalog.ToLegacyHero(def.Id),
+                    DisplayName = def.DisplayName,
+                    ArchetypeFr = def.TitleFr,
+                    ArchetypeEn = def.TitleEn,
+                    PersonalityFr = def.PersonalityFr,
+                    PersonalityEn = def.PersonalityEn,
+                    SignatureFr = def.SignatureFr,
+                    SignatureEn = def.SignatureEn,
+                    PowerNameFr = def.PowerNameFr,
+                    PowerNameEn = def.PowerNameEn,
+                    PowerDescriptionFr = def.PowerDescriptionFr,
+                    PowerDescriptionEn = def.PowerDescriptionEn,
+                    PowerGlyph = PowerGlyph(def.Power),
+                    TrackNameFr = def.TrackNameFr,
+                    TrackNameEn = def.TrackNameEn,
+                    PriceStars = def.UnlockCostStars,
+                    IsOwned = _characters.IsUnlocked(def.Id),
+                    IsSelected = _characters.IsSelected(def.Id),
+                    Speed01 = def.SpeedStat,
+                    Jump01 = def.JumpStat,
+                    Power01 = def.PowerStat,
+                    PrimaryColor = def.PrimaryColor,
+                    SecondaryColor = def.SecondaryColor,
+                    AccentColor = def.AccentColor
+                });
+            }
+            return list;
+        }
+
+        public bool TryPreview(string id)
+        {
+            CharacterId character;
+            if (_characters == null || !CharacterCatalog.TryParseId(id, out character))
+                return false;
+            _characters.PreviewCharacter(character);
+            return true;
+        }
+
+        public bool TrySelect(string id)
+        {
+            CharacterId character;
+            if (_characters == null || !CharacterCatalog.TryParseId(id, out character))
+                return false;
+            return _characters.TrySelectCharacter(character);
+        }
+
+        public bool TryUnlock(string id)
+        {
+            CharacterId character;
+            if (_characters == null || !CharacterCatalog.TryParseId(id, out character))
+                return false;
+            return _characters.TryUnlock(character, UnlockCurrency.Stars);
+        }
+
+        private static string PowerGlyph(CharacterPower power)
+        {
+            switch (power)
+            {
+                case CharacterPower.IceShield: return "◇";
+                case CharacterPower.MagneticPull: return "U";
+                case CharacterPower.Grapple: return "↗";
+                case CharacterPower.GoldenSprint: return "»";
+                case CharacterPower.MysteryGift: return "◆";
+                default: return "★";
+            }
+        }
+    }
+}
