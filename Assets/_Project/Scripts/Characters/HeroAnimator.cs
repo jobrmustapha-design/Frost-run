@@ -10,7 +10,8 @@ namespace PereNoelDash
     public enum HeroAnimState
     {
         Idle, Run, Jump, Slide, Stumble, Crash, Celebrate,
-        FastRun, Land, Roll, Fear, Collect, Victory, Captured, Present
+        FastRun, Land, Roll, Fear, Collect, Victory, Captured, Present,
+        HoverRide, JetFly
     }
 
     /// <summary>
@@ -75,7 +76,7 @@ namespace PereNoelDash
         private Transform _legL, _legR, _shinL, _shinR, _accessory;
         private Transform _beard, _hat, _pompon, _hotte;
         private Transform _hairTail, _backpack, _browL, _browR, _mouth;
-        private Transform _mouthFear, _mouthJoy;
+        private Transform _mouthFear, _mouthJoy, _mouthHurt;
         private readonly List<Transform> _mouthBaseParts = new List<Transform>();
         private readonly List<Transform> _cheeks = new List<Transform>();
         private readonly List<Vector3> _cheekBaseScales = new List<Vector3>();
@@ -84,6 +85,7 @@ namespace PereNoelDash
         private int _mouthVariant = -1;      // 0 base, 1 peur, 2 joie
         private bool _accessoryIsScarf;
         private Vector3 _browLBasePos, _browRBasePos, _mouthBaseScale = Vector3.one;
+        private Quaternion _browLBaseRot = Quaternion.identity, _browRBaseRot = Quaternion.identity;
         private Transform _stars, _shadow, _shieldRing, _flash;
         private Renderer _shadowRenderer, _ringRenderer, _flashRenderer;
         private Vector3 _hipsBasePos, _headBasePos, _shadowBaseScale;
@@ -147,7 +149,10 @@ namespace PereNoelDash
         private float _ringSpin;
         private float _flashTimer = -1f;
         private Color _flashColor = Color.white;
-        private readonly MaterialPropertyBlock _block = new MaterialPropertyBlock();
+        // Initialisé paresseusement dans EnsureRefs : le constructeur
+        // MaterialPropertyBlock est interdit en initialiseur de champ
+        // MonoBehaviour (exception à l'AddComponent en edit mode).
+        private MaterialPropertyBlock _block;
 
         private struct Pose
         {
@@ -235,6 +240,10 @@ namespace PereNoelDash
 
         /// <summary>Course rapide : buste penché, foulée ample, bras en piston.</summary>
         public void PlayFastRun() { SetState(HeroAnimState.FastRun); }
+        /// <summary>Pose hoverboard : pieds écartés, bras d'équilibre, buste penché.</summary>
+        public void PlayHoverRide() { SetState(HeroAnimState.HoverRide); }
+        /// <summary>Pose mini-avion : bras en ailes, jambes tendues, regard horizon.</summary>
+        public void PlayJetFly() { SetState(HeroAnimState.JetFly); }
 
         /// <summary>
         /// Atterrissage : écrasement + neige, puis retour automatique à la
@@ -509,8 +518,17 @@ namespace PereNoelDash
         // ---------- boucle ----------
         private void Update()
         {
+            Simulate(Time.deltaTime);
+        }
+
+        /// <summary>
+        /// Avance l'animation d'un pas fixe dt (secondes). Utilisé par le
+        /// showcase personnages (Editor/CharacterShowcase) pour poser les
+        /// héros hors Play Mode ; en jeu, Update appelle Simulate chaque frame.
+        /// </summary>
+        public void Simulate(float dt)
+        {
             if (!_refsReady) { EnsureRefs(); if (!_refsReady) return; }
-            float dt = Time.deltaTime;
             if (dt <= 0f) return;
             float springDt = Mathf.Min(dt, 1f / 30f); // stabilité des ressorts
             _stateTime += dt;
@@ -788,6 +806,8 @@ namespace PereNoelDash
                 case HeroAnimState.Celebrate:
                 case HeroAnimState.Victory:
                 case HeroAnimState.Present: return HeroExpression.Joy;
+                case HeroAnimState.HoverRide:
+                case HeroAnimState.JetFly: return HeroExpression.Joy;
                 case HeroAnimState.FastRun:
                 case HeroAnimState.Slide: return HeroExpression.Determined;
                 case HeroAnimState.Jump:
@@ -810,21 +830,21 @@ namespace PereNoelDash
             switch (EffectiveExpression())
             {
                 case HeroExpression.Fear:
-                    browY = 0.034f; browTilt = -16f; mouthScale = 1f;
-                    eyeScale = 1.30f; cheekScale = 0.82f; variant = 1; break;
+                    browY = 0.028f; browTilt = -13f; mouthScale = 1f;
+                    eyeScale = 1.16f; cheekScale = 0.85f; variant = 1; break;
                 case HeroExpression.Hurt:
-                    browY = 0.018f; browTilt = -12f; mouthScale = 0.72f;
-                    eyeScale = State == HeroAnimState.Crash ? 0.30f : 1.16f;
-                    cheekScale = 0.9f; break;
+                    browY = 0.016f; browTilt = -11f; mouthScale = 1f;
+                    eyeScale = State == HeroAnimState.Crash ? 0.30f : 0.82f;
+                    cheekScale = 0.92f; variant = 3; break;
                 case HeroExpression.Joy:
-                    browY = 0.016f; browTilt = 4f; mouthScale = 1f;
-                    eyeScale = 0.70f; cheekScale = 1.22f; variant = 2; break;
+                    browY = 0.014f; browTilt = 3f; mouthScale = 1f;
+                    eyeScale = 0.80f; cheekScale = 1.18f; variant = 2; break;
                 case HeroExpression.Smile:
-                    browY = 0.010f; mouthScale = 1.14f;
-                    eyeScale = 0.92f; cheekScale = 1.10f; break;
+                    browY = 0.008f; mouthScale = 1.08f;
+                    eyeScale = 0.94f; cheekScale = 1.08f; break;
                 case HeroExpression.Determined:
-                    browY = -0.018f; browTilt = 17f; mouthScale = 1.06f;
-                    eyeScale = 0.94f; break;
+                    browY = -0.014f; browTilt = 13f; mouthScale = 1.04f;
+                    eyeScale = 0.95f; break;
                 default: // Neutral : micro-vie, sourcils qui respirent.
                     browY = Mathf.Sin(_globalTime * 1.7f) * 0.004f;
                     mouthScale = 1f + Mathf.Sin(_globalTime * 2.4f) * 0.03f;
@@ -843,6 +863,7 @@ namespace PereNoelDash
                         _mouthBaseParts[i].gameObject.SetActive(variant == 0);
                 if (_mouthFear != null) _mouthFear.gameObject.SetActive(variant == 1);
                 if (_mouthJoy != null) _mouthJoy.gameObject.SetActive(variant == 2);
+                if (_mouthHurt != null) _mouthHurt.gameObject.SetActive(variant == 3);
             }
 
             float k = 1f - Mathf.Exp(-dt * 12f);
@@ -850,15 +871,17 @@ namespace PereNoelDash
             {
                 Vector3 p = _browLBasePos; p.y += browY;
                 _browL.localPosition = Vector3.Lerp(_browL.localPosition, p, k);
+                // Signe : browTilt > 0 = intérieur abaissé (déterminé),
+                // < 0 = intérieur relevé (peur) — pivot au centre du sourcil.
                 _browL.localRotation = Quaternion.Slerp(_browL.localRotation,
-                    Quaternion.Euler(0f, 0f, browTilt), k);
+                    _browLBaseRot * Quaternion.Euler(0f, 0f, -browTilt), k);
             }
             if (_browR != null)
             {
                 Vector3 p = _browRBasePos; p.y += browY;
                 _browR.localPosition = Vector3.Lerp(_browR.localPosition, p, k);
                 _browR.localRotation = Quaternion.Slerp(_browR.localRotation,
-                    Quaternion.Euler(0f, 0f, -browTilt), k);
+                    _browRBaseRot * Quaternion.Euler(0f, 0f, browTilt), k);
             }
             if (_mouth != null)
             {
@@ -1138,17 +1161,24 @@ namespace PereNoelDash
                     // et le personnage (Amira athlétique penchée, Santa droit).
                     p.Hips = new Vector3((11f + 5f * SpeedFactor + (fast ? 13f : 0f)) * profileLean,
                         swing * 9f, swing * 3.5f);
+                    // Respiration d'effort vue de dos (V3) : les épaules
+                    // montent/descendent au rythme de 2 foulées, la tête
+                    // roule en contrepoint du bassin — le dos « vit ».
+                    float effortBreath = Mathf.Sin(_runPhase * 0.5f) *
+                        (fast ? 3.2f : 2.2f);
                     p.Head = new Vector3(-7f - bounce * 3f - (fast ? 5f : 0f),
                         swingOpp * 6f * profileHead
                             + Mathf.Clamp(_lateralVel * 2.2f, -14f, 14f), // regard vers la voie visée
-                        swingOpp * 2f * profileHead);
+                        swingOpp * 2.6f * profileHead);
                     // Pompage des bras, avant-bras qui se replient en remontant.
                     // Bras qui croisent légèrement le buste (yaw opposé à
                     // la torsion des hanches) : course athlétique lisible.
                     p.ArmL = new Vector3(armSwingOpp * amp * profileArm,
-                        armSwingOpp * 13f, -11f - Mathf.Max(0f, armSwingOpp) * 6f);
+                        armSwingOpp * 13f,
+                        -11f - Mathf.Max(0f, armSwingOpp) * 6f - effortBreath);
                     p.ArmR = new Vector3(armSwing * amp * profileArm,
-                        armSwing * 13f, 11f + Mathf.Max(0f, armSwing) * 6f);
+                        armSwing * 13f,
+                        11f + Mathf.Max(0f, armSwing) * 6f + effortBreath);
                     p.ForearmL = new Vector3(-52f - Mathf.Max(0f, armSwingOpp) * 34f, 0f, 0f);
                     p.ForearmR = new Vector3(-52f - Mathf.Max(0f, armSwing) * 34f, 0f, 0f);
                     p.LegL = new Vector3(swing * amp * 1.18f * profileLeg, 0f, -3f);
@@ -1335,11 +1365,13 @@ namespace PereNoelDash
                                 // Observation : main en visière, tête qui
                                 // balaye l'horizon, sauts contenus.
                                 p.HipsY = _hipsBasePos.y + hop * 0.07f;
-                                // Jumelles levées à deux mains vers l'horizon.
-                                p.ArmR = new Vector3(-104f, 0f, 30f);
-                                p.ForearmR = new Vector3(-88f, 0f, -24f);
-                                p.ArmL = new Vector3(-104f, 0f, -30f);
-                                p.ForearmL = new Vector3(-88f, 0f, 24f);
+                                // Observation : main droite en visière au
+                                // front, bras gauche qui pointe l'horizon
+                                // (les jumelles restent au cou, solidaires).
+                                p.ArmR = new Vector3(-62f, 0f, 70f);
+                                p.ForearmR = new Vector3(-150f, 0f, -38f);
+                                p.ArmL = new Vector3(-88f + Mathf.Sin(t * 1.7f) * 10f, 0f, -18f);
+                                p.ForearmL = new Vector3(-8f, 0f, 0f);
                                 p.Head = new Vector3(-6f, Mathf.Sin(t * 1.7f) * 34f, 0f);
                                 p.Hips = new Vector3(2f, Mathf.Sin(t * 1.7f) * 12f, 0f);
                                 break;
@@ -1378,6 +1410,56 @@ namespace PereNoelDash
                                 break;
                         }
                     }
+                    break;
+                }
+                case HeroAnimState.HoverRide:
+                {
+                    float bob = Mathf.Sin(_globalTime * 7.5f);
+                    float sway = Mathf.Sin(_globalTime * 3.8f);
+                    p.HipsY += 0.03f + bob * 0.025f;
+                    p.HipsX = sway * 0.025f;
+                    p.Squash = 1f + bob * 0.025f;
+                    p.Hips = new Vector3(16f + bob * 3f, -18f + sway * 5f, sway * 5f);
+                    p.Head = new Vector3(-10f, 16f - sway * 5f, -sway * 3f);
+                    p.ArmL = new Vector3(-18f + sway * 10f, 0f, -86f + bob * 8f);
+                    p.ArmR = new Vector3(24f - sway * 10f, 0f, 72f - bob * 8f);
+                    p.ForearmL = new Vector3(-24f, 0f, -12f);
+                    p.ForearmR = new Vector3(-38f, 0f, 14f);
+                    p.LegL = new Vector3(-24f, 0f, -13f);
+                    p.LegR = new Vector3(20f, 0f, 13f);
+                    p.ShinL = new Vector3(30f + bob * 5f, 0f, 0f);
+                    p.ShinR = new Vector3(24f - bob * 5f, 0f, 0f);
+                    p.Accessory = new Vector3(34f + bob * 6f, sway * 8f, sway * 10f);
+                    p.Beard = new Vector3(20f, 0f, sway * 5f);
+                    p.Hat = new Vector3(-12f, 0f, -sway * 5f);
+                    p.Hotte = new Vector3(-8f, sway * 5f, sway * 6f);
+                    p.HairTail = new Vector3(36f, sway * 8f, sway * 12f);
+                    p.Backpack = new Vector3(-6f, sway * 5f, sway * 6f);
+                    break;
+                }
+                case HeroAnimState.JetFly:
+                {
+                    float bob = Mathf.Sin(_globalTime * 5.6f);
+                    float bank = Mathf.Sin(_globalTime * 2.9f);
+                    p.HipsY += 0.06f + bob * 0.035f;
+                    p.HipsX = bank * 0.03f;
+                    p.Squash = 1f + bob * 0.02f;
+                    p.Hips = new Vector3(10f + bob * 2f, bank * 5f, bank * 7f);
+                    p.Head = new Vector3(-14f, -bank * 6f, -bank * 4f);
+                    p.ArmL = new Vector3(-8f + bob * 6f, 0f, -104f + bank * 10f);
+                    p.ArmR = new Vector3(-8f - bob * 6f, 0f, 104f + bank * 10f);
+                    p.ForearmL = new Vector3(-10f, 0f, -18f);
+                    p.ForearmR = new Vector3(-10f, 0f, 18f);
+                    p.LegL = new Vector3(12f, 0f, -10f);
+                    p.LegR = new Vector3(16f, 0f, 10f);
+                    p.ShinL = new Vector3(14f + bob * 4f, 0f, 0f);
+                    p.ShinR = new Vector3(18f - bob * 4f, 0f, 0f);
+                    p.Accessory = new Vector3(42f + bob * 7f, bank * 9f, bank * 12f);
+                    p.Beard = new Vector3(24f, 0f, bank * 6f);
+                    p.Hat = new Vector3(-14f, 0f, -bank * 6f);
+                    p.Hotte = new Vector3(-10f, bank * 6f, bank * 7f);
+                    p.HairTail = new Vector3(44f, bank * 9f, bank * 14f);
+                    p.Backpack = new Vector3(-8f, bank * 6f, bank * 7f);
                     break;
                 }
                 case HeroAnimState.Land:
@@ -1555,6 +1637,7 @@ namespace PereNoelDash
         // ---------- références hiérarchie + construction des effets ----------
         private void EnsureRefs()
         {
+            if (_block == null) _block = new MaterialPropertyBlock();
             if (_refsReady) return;
             _hips = FindDeep(transform, "Hips");
             if (_hips == null) return;
@@ -1581,18 +1664,19 @@ namespace PereNoelDash
             _mouth = FindDeep(transform, "Mouth");
             _mouthFear = FindDeep(transform, "MouthFear");
             _mouthJoy = FindDeep(transform, "MouthJoy");
+            _mouthHurt = FindDeep(transform, "MouthHurt");
             if (_mouth != null)
             {
                 for (int i = 0; i < _mouth.childCount; i++)
                 {
                     Transform child = _mouth.GetChild(i);
-                    if (child.name != "MouthFear" && child.name != "MouthJoy")
+                    if (child.name != "MouthFear" && child.name != "MouthJoy" && child.name != "MouthHurt")
                         _mouthBaseParts.Add(child);
                 }
             }
             CollectCheeks(transform);
-            if (_browL != null) _browLBasePos = _browL.localPosition;
-            if (_browR != null) _browRBasePos = _browR.localPosition;
+            if (_browL != null) { _browLBasePos = _browL.localPosition; _browLBaseRot = _browL.localRotation; }
+            if (_browR != null) { _browRBasePos = _browR.localPosition; _browRBaseRot = _browR.localRotation; }
             if (_mouth != null) _mouthBaseScale = _mouth.localScale;
             _hipsBasePos = _hips.localPosition;
             if (_head != null)
@@ -1634,15 +1718,18 @@ namespace PereNoelDash
 
         private void CollectEyes(Transform root)
         {
-            if (root.name == "EyeWhite" || root.name == "Pupil" || root.name == "Glint")
+            // V2.0 : l'œil entier (EyeL/EyeR) est écrasé par le
+            // clignement/expression ; iris/pupille/reflets (Pupil/Glint)
+            // portent le regard. Repli historique si pas de groupe.
+            if (root.name == "EyeL" || root.name == "EyeR")
             {
                 _eyes.Add(root);
                 _eyeBaseScales.Add(root.localScale);
-                if (root.name != "EyeWhite")
-                {
-                    _lookParts.Add(root);
-                    _lookBasePos.Add(root.localPosition);
-                }
+            }
+            else if (root.name == "Pupil" || root.name == "Glint")
+            {
+                _lookParts.Add(root);
+                _lookBasePos.Add(root.localPosition);
             }
             for (int i = 0; i < root.childCount; i++)
                 CollectEyes(root.GetChild(i));

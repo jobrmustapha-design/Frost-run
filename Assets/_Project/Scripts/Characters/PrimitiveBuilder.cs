@@ -496,20 +496,18 @@ namespace PereNoelDash
         private static Font _font;
         private static bool _fontSearched;
 
-        /// <summary>Baloo2 via Resources, fallback police intégrée.</summary>
+        /// <summary>Baloo 2 ExtraBold via Resources (3.0.0, cohérence
+        /// typo des textes 3D), replis ancienne Baloo variable puis
+        /// police intégrée.</summary>
         public static Font GetFont()
         {
             if (_fontSearched) return _font;
             _fontSearched = true;
-            _font = Resources.Load<Font>("Fonts/Baloo2");
+            _font = Resources.Load<Font>("Fonts/Baloo2-ExtraBold");
+            if (_font == null) _font = Resources.Load<Font>("Fonts/Baloo2");
             if (_font == null)
             {
                 try { _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); }
-                catch { _font = null; }
-            }
-            if (_font == null)
-            {
-                try { _font = Resources.GetBuiltinResource<Font>("Arial.ttf"); }
                 catch { _font = null; }
             }
             return _font;

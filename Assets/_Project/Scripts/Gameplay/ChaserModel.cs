@@ -235,15 +235,31 @@ namespace PereNoelDash
             PrimitiveBuilder.FluffyBall(_head, "ManeTop", new Vector3(0f, 0.58f, -0.10f), 0.52f, furPale, 8);
             PrimitiveBuilder.Teardrop(_head, "HairTuft", new Vector3(0.10f, 0.72f, 0.10f),
                 new Vector3(0.24f, 0.44f, 0.24f), furPale, new Vector3(18f, 0f, -22f));
-            // Museau + nez + joues.
-            PrimitiveBuilder.Blob(_head, "Muzzle", new Vector3(0f, 0.02f, 0.34f),
-                new Vector3(0.58f, 0.42f, 0.44f), muzzle, Vector3.zero, 0.1f, -0.1f);
-            PrimitiveBuilder.Blob(_head, "Nose", new Vector3(0f, 0.16f, 0.56f),
-                new Vector3(0.24f, 0.16f, 0.16f), noseMat);
+            // Museau + nez + joues (V2.0 : impressionnant mais cartoon,
+            // museau large et doux, nez rond brillant, aucun angle dur).
+            PrimitiveBuilder.Blob(_head, "Muzzle", new Vector3(0f, 0.0f, 0.33f),
+                new Vector3(0.60f, 0.44f, 0.44f), muzzle, Vector3.zero, 0.08f, -0.08f);
+            PrimitiveBuilder.Blob(_head, "Nose", new Vector3(0f, 0.15f, 0.55f),
+                new Vector3(0.22f, 0.15f, 0.15f), noseMat);
+            PrimitiveBuilder.Sphere(_head, "NoseShine", new Vector3(-0.05f, 0.20f, 0.615f),
+                0.045f, white, Vector3.zero, false);
+            // Ligne de bouche sombre sous le museau : le sourire se lit
+            // même mâchoire fermée, sans rangée de dents permanente.
+            PrimitiveBuilder.Tube(_head, "MouthLine", new[]
+            {
+                new Vector3(-0.20f, -0.10f, 0.47f), new Vector3(-0.10f, -0.155f, 0.53f),
+                new Vector3(0f, -0.17f, 0.55f), new Vector3(0.10f, -0.155f, 0.53f),
+                new Vector3(0.20f, -0.10f, 0.47f)
+            }, 0.020f, 0.020f, noseMat, 8, false);
             for (int s = -1; s <= 1; s += 2)
             {
-                PrimitiveBuilder.Sphere(_head, "Cheek", new Vector3(s * 0.34f, 0.02f, 0.34f),
-                    new Vector3(0.20f, 0.14f, 0.10f), cheekMat, Vector3.zero, false);
+                // Joue en dégradé doux (plus de disque rose opaque).
+                Transform cheekPivot = PrimitiveBuilder.Group(_head, "CheekPivot",
+                    new Vector3(s * 0.35f, 0.0f, 0.32f), new Vector3(0f, s * 32f, 0f));
+                GameObject cheek = PrimitiveBuilder.SoftDisc(cheekPivot, "Cheek",
+                    Vector3.zero, 1f, new Color(1f, 0.62f, 0.69f, 0.50f));
+                cheek.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                cheek.transform.localScale = new Vector3(0.15f, 1f, 0.105f);
                 // Cornes de glace courbées.
                 PrimitiveBuilder.Tube(_head, "IceHorn", new[]
                 {
@@ -268,13 +284,24 @@ namespace PereNoelDash
                 if (s < 0) _earL = ear; else _earR = ear;
                 // Yeux expressifs + sourcils épais.
                 Transform eye = PrimitiveBuilder.Group(_head, s < 0 ? "EyeL" : "EyeR",
-                    new Vector3(s * 0.20f, 0.30f, 0.36f));
+                    new Vector3(s * 0.20f, 0.29f, 0.36f), new Vector3(-3f, s * 12f, s * -3f));
                 PrimitiveBuilder.Sphere(eye, "EyeWhite", Vector3.zero,
-                    new Vector3(0.24f, 0.30f, 0.16f), white, Vector3.zero, false);
+                    new Vector3(0.25f, 0.31f, 0.15f), MaterialLibrary.GetEyeWhite(),
+                    Vector3.zero, false);
                 Transform pupil = PrimitiveBuilder.Group(eye, "PupilPivot",
-                    new Vector3(0f, -0.02f, 0.075f));
-                PrimitiveBuilder.Sphere(pupil, "Pupil", Vector3.zero,
-                    new Vector3(0.11f, 0.15f, 0.06f), pupilMat, Vector3.zero, false);
+                    new Vector3(0f, -0.02f, 0.062f));
+                // Iris glacé dominant + anneau sombre + pupille : regard
+                // expressif de personnage, plus deux billes noires.
+                PrimitiveBuilder.Sphere(pupil, "IrisRing", Vector3.zero,
+                    new Vector3(0.175f, 0.225f, 0.055f),
+                    MaterialLibrary.GetIris(Hex(0x14507A)), Vector3.zero, false);
+                PrimitiveBuilder.Sphere(pupil, "Iris", new Vector3(0f, 0f, 0.010f),
+                    new Vector3(0.155f, 0.205f, 0.055f),
+                    MaterialLibrary.GetIris(Hex(0x2FA8E0)), Vector3.zero, false);
+                PrimitiveBuilder.Sphere(pupil, "Pupil", new Vector3(0f, 0f, 0.032f),
+                    new Vector3(0.082f, 0.118f, 0.045f), pupilMat, Vector3.zero, false);
+                PrimitiveBuilder.Sphere(pupil, "Glint2", new Vector3(-0.035f, -0.055f, 0.055f),
+                    0.028f, white, Vector3.zero, false);
                 // Incandescence de rage : disque émissif qui grandit avec Rage01.
                 Transform glow = PrimitiveBuilder.Group(eye, "EyeGlow",
                     new Vector3(0f, -0.02f, 0.085f));
@@ -283,14 +310,29 @@ namespace PereNoelDash
                 glow.localScale = Vector3.one * 0.001f;
                 if (s < 0) { _glowL = glow; _pupilL = pupil; }
                 else { _glowR = glow; _pupilR = pupil; }
-                PrimitiveBuilder.Sphere(eye, "Glint", new Vector3(0.035f, 0.05f, 0.105f),
-                    0.045f, white, false);
+                PrimitiveBuilder.Sphere(eye, "Glint", new Vector3(0.042f, 0.058f, 0.115f),
+                    0.052f, white, false);
+                // Ligne de paupière supérieure sombre (regard dessiné).
+                PrimitiveBuilder.TubeFlat(eye, "LashLine", new[]
+                {
+                    new Vector3(-s * 0.115f, 0.075f, 0.045f),
+                    new Vector3(-s * 0.05f, 0.145f, 0.062f),
+                    new Vector3(0f, 0.160f, 0.066f),
+                    new Vector3(s * 0.06f, 0.140f, 0.058f),
+                    new Vector3(s * 0.125f, 0.070f, 0.038f)
+                }, 0.026f, 0.018f, 0.55f, furDark, 8, false);
                 if (s < 0) { _eyeL = eye; _eyeScaleL = eye.localScale; }
                 else { _eyeR = eye; _eyeScaleR = eye.localScale; }
                 Transform brow = PrimitiveBuilder.Group(_head, s < 0 ? "BrowL" : "BrowR",
-                    new Vector3(s * 0.20f, 0.50f, 0.38f));
-                PrimitiveBuilder.Capsule(brow, "BrowBar", Vector3.zero, 0.11f, 0.34f,
-                    furPale, new Vector3(0f, 0f, 90f), false);
+                    new Vector3(s * 0.20f, 0.505f, 0.375f), new Vector3(0f, s * 12f, 0f));
+                // Sourcil givré épais en arc effilé (plus de barre capsule).
+                PrimitiveBuilder.TubeFlat(brow, "BrowMesh", new[]
+                {
+                    new Vector3(-s * 0.145f, -0.012f, -0.020f),
+                    new Vector3(-s * 0.06f, 0.030f, 0.008f),
+                    new Vector3(s * 0.05f, 0.034f, 0.008f),
+                    new Vector3(s * 0.150f, -0.004f, -0.024f)
+                }, 0.052f, 0.032f, 0.65f, furPale, 8, false);
                 if (s < 0) _browL = brow; else _browR = brow;
             }
             // Mâchoire + dents rigolotes (2 crocs du bas, dents du haut inégales).
@@ -299,22 +341,15 @@ namespace PereNoelDash
                 new Vector3(0.52f, 0.30f, 0.48f), muzzle, Vector3.zero, 0.1f, -0.2f);
             PrimitiveBuilder.FluffyBall(_jaw, "Beard", new Vector3(0f, -0.26f, 0.10f), 0.40f, furPale, 7);
             for (int s = -1; s <= 1; s += 2)
-                PrimitiveBuilder.Cone(_jaw, "Fang", new Vector3(s * 0.20f, 0.06f, 0.34f),
-                    0.055f, 0.24f, white, new Vector3(-6f, 0f, s * 6f), false);
-            PrimitiveBuilder.Cone(_head, "ToothTopL", new Vector3(-0.10f, -0.16f, 0.50f),
-                0.05f, 0.20f, white, new Vector3(180f, 0f, 5f), false);
-            PrimitiveBuilder.Cone(_head, "ToothTopR", new Vector3(0.13f, -0.14f, 0.50f),
-                0.045f, 0.15f, white, new Vector3(180f, 0f, -7f), false);
-            for (int i = -2; i <= 2; i++)
-            {
-                if (i == 0) continue;
-                PrimitiveBuilder.Cone(_head, "ToothRow",
-                    new Vector3(i * 0.11f, -0.15f, 0.48f - Mathf.Abs(i) * 0.03f),
-                    0.035f, 0.13f, white, new Vector3(180f, 0f, i * -4f), false);
-                PrimitiveBuilder.Cone(_jaw, "ToothLow",
-                    new Vector3(i * 0.10f, 0.02f, 0.36f - Mathf.Abs(i) * 0.02f),
-                    0.032f, 0.11f, white, new Vector3(-4f, 0f, i * 4f), false);
-            }
+                PrimitiveBuilder.Teardrop(_jaw, "Fang", new Vector3(s * 0.20f, 0.05f, 0.34f),
+                    new Vector3(0.095f, 0.22f, 0.08f), white,
+                    new Vector3(-6f, 0f, s * 6f), false);
+            // Dents V2.0 : deux dents du haut inégales et rondes, pas de
+            // rangée de scie — rigolote, jamais horrifique.
+            PrimitiveBuilder.Teardrop(_head, "ToothTopL", new Vector3(-0.095f, -0.175f, 0.50f),
+                new Vector3(0.085f, 0.17f, 0.07f), white, new Vector3(180f, 0f, 5f), false);
+            PrimitiveBuilder.Teardrop(_head, "ToothTopR", new Vector3(0.125f, -0.16f, 0.50f),
+                new Vector3(0.075f, 0.13f, 0.065f), white, new Vector3(180f, 0f, -7f), false);
             _tongue = PrimitiveBuilder.Group(_jaw, "Tongue", new Vector3(0f, -0.02f, 0.22f));
             PrimitiveBuilder.Blob(_tongue, "TongueMesh", new Vector3(0f, 0f, 0.10f),
                 new Vector3(0.26f, 0.10f, 0.34f), tongueMat, Vector3.zero, 0.1f, -0.1f);

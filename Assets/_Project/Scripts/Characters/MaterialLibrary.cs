@@ -50,6 +50,7 @@ namespace PereNoelDash
         private const int TexKnit = 7;
         private const int TexHair = 8;
         private const int TexQuilt = 9;
+        private const int TexSkin = 10;
 
         private static Shader LitShader
         {
@@ -87,10 +88,30 @@ namespace PereNoelDash
             return GetInternal(color, emission, 0f, 0.18f, false, 0.50f, TexFabric);
         }
 
-        /// <summary>Peau cartoon : satinée, jamais plastique brillant.</summary>
+        /// <summary>
+        /// Peau cartoon « fluide et jolie » (V3 détails héros) : subsurface
+        /// APPROCHÉ sans shader custom (batching SRP préservé) —
+        ///  - albédo légèrement réchauffé vers la pêche (ou givré vers le
+        ///    bleu pâle pour Givre, dont la « peau » est froide) ;
+        ///  - émission plancher très basse teintée peau : elle relève les
+        ///    ombres en chaud, comme la lumière qui traverse une joue —
+        ///    c'est ce qui tue l'aspect plastique/artificiel du Lit brut ;
+        ///  - smoothness basse (0,34) + reflets d'environnement contenus :
+        ///    un sheen doux et large, jamais un point spéculaire dur ;
+        ///  - texture procédurale marbrée chaude/froide à très faible
+        ///    contraste + micro-bump quasi nul : la surface « vit » sans
+        ///    grain visible.
+        /// Tous les héros + le museau de Givre passent par ici.
+        /// </summary>
         public static Material GetSkin(Color color, float emission = 0f)
         {
-            return GetInternal(color, emission, 0f, 0.42f, false, 0.70f, TexNone);
+            bool warm = color.r >= color.b;
+            Color tinted = warm
+                ? Color.Lerp(color, new Color(1f, 0.72f, 0.58f), 0.06f)
+                : Color.Lerp(color, new Color(0.72f, 0.90f, 1f), 0.06f);
+            tinted.a = color.a;
+            float glow = Mathf.Max(emission, 0.05f);
+            return GetInternal(tinted, glow, 0f, 0.34f, false, 0.45f, TexSkin);
         }
 
         /// <summary>Cuir (ceinture, bottes, bretelles) : semi-brillant
@@ -125,6 +146,28 @@ namespace PereNoelDash
             return GetInternal(color, emission, 0f, 0.72f, false, 1f, TexNone);
         }
 
+        // ---------- matériaux personnages (visages V2.0) ----------
+        /// <summary>Blanc de l'œil : quasi miroir humide, pointe d'émission
+        /// pour rester lumineux même à l'ombre de la capuche/du chapeau.</summary>
+        public static Material GetEyeWhite()
+        {
+            return GetInternal(new Color(0.99f, 0.99f, 1f), 0.06f, 0f, 0.92f,
+                false, 1f, TexNone);
+        }
+
+        /// <summary>Iris : laqué profond, émission légère pour la couleur
+        /// signature de chaque héros (jamais un disque mat).</summary>
+        public static Material GetIris(Color color)
+        {
+            return GetInternal(color, 0.10f, 0f, 0.88f, false, 1f, TexNone);
+        }
+
+        /// <summary>Lèvres / bouche : satiné doux, pas de rouge clown.</summary>
+        public static Material GetLip(Color color)
+        {
+            return GetInternal(color, 0f, 0f, 0.55f, false, 0.85f, TexNone);
+        }
+
         /// <summary>Métal vrai : metallic 1, poli mais pas miroir parfait
         /// (les reflets de la cubemap nuit donnent le volume).</summary>
         public static Material GetMetallic(Color color, float emission = 0f)
@@ -132,11 +175,12 @@ namespace PereNoelDash
             return GetInternal(color, emission, 1f, 0.78f, false, 1f, TexNone);
         }
 
-        /// <summary>Or chaud : métal poli + pointe d'émission pour rester
-        /// lisible de dos (la cubemap fait le reste).</summary>
-        public static Material GetGold(Color color, float emission = 0.12f)
+        /// <summary>Or brillant V3 : métal franc très poli (reflets nets
+        /// de la cubemap) + émission subtile pour rester lisible en course
+        /// sans aplatir le métal. Couleur à passer jaune-or saturée.</summary>
+        public static Material GetGold(Color color, float emission = 0.18f)
         {
-            return GetInternal(color, emission, 1f, 0.75f, false, 1f, TexNone);
+            return GetInternal(color, emission, 0.95f, 0.90f, false, 1f, TexNone);
         }
 
         /// <summary>Glace opaque : diélectrique quasi miroir, micro-facettes
@@ -363,6 +407,39 @@ namespace PereNoelDash
             return _bannerTexture;
         }
 
+        /// <summary>
+        /// Marbrure de peau tuilable : grandes nappes chaudes (joues,
+        /// nez, oreilles « irriguées ») et zones légèrement plus froides,
+        /// contraste volontairement minuscule (±3 %) — multipliée par
+        /// l'albédo peau, elle donne la fluidité sans taches visibles.
+        /// </summary>
+        private static Texture2D MakeSkinTexture(int size)
+        {
+            float[] warm = Fbm(size, 3, 3, 20261213);
+            float[] fine = Fbm(size, 18, 18, 13579);
+            var pixels = new Color32[size * size];
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                float w = warm[i] * 0.75f + fine[i] * 0.25f; // 0 froid, 1 chaud
+                float r = Mathf.Lerp(0.985f, 1.0f, w);
+                float g = Mathf.Lerp(0.985f, 0.965f, w);
+                float b = Mathf.Lerp(1.0f, 0.935f, w);
+                pixels[i] = new Color32(
+                    (byte)(r * 255f), (byte)(g * 255f), (byte)(b * 255f), 255);
+            }
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                name = "PND_SkinTex",
+                hideFlags = HideFlags.DontSave,
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 4
+            };
+            tex.SetPixels32(pixels);
+            tex.Apply(true, true);
+            return tex;
+        }
+
         /// <summary>Texture sucre d'orge colorée : diagonales rouge/blanc tuilables.</summary>
         private static Texture2D MakeCandyTexture(int size)
         {
@@ -542,11 +619,12 @@ namespace PereNoelDash
             new Vector2(7f, 7f),  // Fabric
             new Vector2(2f, 3f),  // Candy (rayures sucre d'orge)
             new Vector2(6f, 6f),  // Knit (rangs de maille)
-            new Vector2(3f, 1.5f),// Hair (mèches verticales étirées)
+            new Vector2(2f, 1.2f),// Hair (mèches douces, pas de rainures)
             new Vector2(3f, 3f),  // Quilt (losanges matelassés)
+            new Vector2(2f, 2f),  // Skin (marbrure chaude très douce)
         };
         private static readonly float[] BumpScales =
-            { 0f, 0f, 0.35f, 0.5f, 0.18f, 0.22f, 0f, 0.38f, 0.16f, 0.42f };
+            { 0f, 0f, 0.35f, 0.5f, 0.18f, 0.22f, 0f, 0.38f, 0.025f, 0.42f, 0.05f };
 
         private static void ApplyProceduralTexture(Material mat, int variant)
         {
@@ -582,8 +660,8 @@ namespace PereNoelDash
         {
             if (_baseMaps == null)
             {
-                _baseMaps = new Texture2D[10];
-                _normalMaps = new Texture2D[10];
+                _baseMaps = new Texture2D[11];
+                _normalMaps = new Texture2D[11];
             }
             if (_baseMaps[variant] != null) return;
 
@@ -591,6 +669,15 @@ namespace PereNoelDash
             if (variant == TexCandy)
             {
                 _baseMaps[variant] = MakeCandyTexture(size);
+                return;
+            }
+            if (variant == TexSkin)
+            {
+                // Albédo coloré (marbrure chaude) + micro-normales quasi
+                // invisibles : le bump ne sert qu'à casser le reflet dur.
+                _baseMaps[variant] = MakeSkinTexture(size);
+                _normalMaps[variant] = MakeNormalTexture(
+                    Fbm(size, 28, 28, 60606), size, false, "PND_ProcNormal" + variant);
                 return;
             }
             float[] height;
@@ -616,7 +703,7 @@ namespace PereNoelDash
                     break;
                 case TexHair:
                     height = HairField(size);
-                    albedoMin = 0.88f; albedoMax = 1.0f;
+                    albedoMin = 0.96f; albedoMax = 1.0f;
                     break;
                 case TexQuilt:
                     height = QuiltField(size);
@@ -624,7 +711,7 @@ namespace PereNoelDash
                     break;
                 case TexFabric:
                     height = Fbm(size, 24, 24, 777);
-                    albedoMin = 0.94f; albedoMax = 1.0f;
+                    albedoMin = 0.96f; albedoMax = 1.0f;
                     break;
                 default: // MicroGrain : albédo seul, aucun bump
                     height = Fbm(size, 16, 16, 4242);
