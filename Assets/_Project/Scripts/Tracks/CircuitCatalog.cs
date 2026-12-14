@@ -38,12 +38,14 @@ namespace PereNoelDash
     /// <summary>
     /// Catalogue des 9 circuits + règles de sélection/déblocage/météo.
     ///
-    /// RÈGLE MÉTÉO ABSOLUE (Mustapha, V2.0) : la neige n'existe que sur le
-    /// Royaume de glace (permanente) et le Village de Noël (occasionnelle).
-    /// Tous les autres circuits ont leur propre météo (pluie, sable,
-    /// brume/feuilles, cendres, brouillard/vent, soleil) et AUCUN flocon,
-    /// en mode Auto. Seul un forçage explicite OWNER (WeatherMode.Snow
-    /// dans le dashboard) peut déroger, jamais le comportement par défaut.
+    /// RÈGLE MÉTÉO ABSOLUE (Mustapha, V2.0, durcie V4) : la neige
+    /// n'existe que sur le Royaume de glace (permanente) et le Village
+    /// de Noël (occasionnelle) — précipitations ET décor. Tous les
+    /// autres circuits ont leur propre météo (pluie, sable,
+    /// brume/feuilles, cendres, brouillard/vent, soleil) et AUCUN
+    /// flocon. V4 : même un forçage OWNER WeatherMode.Snow ou un
+    /// override outil est sanitizé en météo signature du circuit
+    /// (EnvironmentZones.SanitizeSnow), sans exception.
     ///
     /// Les surcharges OWNER (admin) sont lues via des délégués branchés au
     /// démarrage par EnvironmentDirector sur OwnerOverrides : ce fichier
@@ -199,8 +201,8 @@ namespace PereNoelDash
                 RewardMultiplier = 1.5f, UnlockTotalStars = 550, UnlockBestDistance = 3200f,
                 TaglineFr = "Sommets, vallées profondes et grottes de cristal",
                 TaglineEn = "Peaks, deep valleys and crystal caves",
-                SignatureFr = "Pics enneigés, cascades, grottes, rochers flottants",
-                SignatureEn = "Snowy peaks, waterfalls, caves, floating rocks",
+                SignatureFr = "Pics de cristal, cascades, grottes, rochers flottants",
+                SignatureEn = "Crystal peaks, waterfalls, caves, floating rocks",
                 WeatherFr = "Brouillard · vent", WeatherEn = "Fog · wind",
                 RecommendedFr = "Kai · Zia", RecommendedEn = "Kai · Zia",
                 AccentColor = DesignSystem.Hex(0x8FE3FF),
@@ -354,10 +356,32 @@ namespace PereNoelDash
 
         // ================= Météo signature (règle absolue) =================
 
-        /// <summary>Seuls ces deux circuits peuvent avoir de la neige en mode Auto.</summary>
+        /// <summary>Seuls ces deux circuits peuvent avoir de la neige,
+        /// dans tous les modes (règle stricte V4, voir SanitizeSnow).</summary>
         public static bool SnowAllowed(TrackId track)
         {
             return track == TrackId.IceKingdom || track == TrackId.ChristmasVillage;
+        }
+
+        /// <summary>
+        /// Distance de course représentative pour l'aperçu 3D fidèle
+        /// (CircuitPreviewRig construit le VRAI segment à cette distance :
+        /// zone/variante signature du circuit, météo stricte incluse).
+        /// Glace : abords du château ; Village : marché ; autres :
+        /// variante de segment la plus caractéristique (indice 2).
+        /// </summary>
+        public static float PreviewDistance(TrackId track)
+        {
+            switch (track)
+            {
+                case TrackId.IceKingdom: return 50f;       // CastleApproach, segment 2
+                case TrackId.ChristmasVillage: return 50f; // Village/marché, segment 2 (neige occasionnelle active)
+                case TrackId.EnchantedForest: return 10f;  // variante 0 : arche de racines
+                case TrackId.TropicalIsland: return 10f;   // variante 0 : phare du port, grand soleil
+                case TrackId.VolcanoKingdom: return 10f;   // variante 0 : pont dangereux
+                case TrackId.FantasyMountains: return 10f; // variante 0 : grotte de cristal
+                default: return 50f;                       // néon/jungle/désert : variante 2
+            }
         }
 
         /// <summary>Météo de base d'un circuit (mode Auto, sans surcharge OWNER).</summary>

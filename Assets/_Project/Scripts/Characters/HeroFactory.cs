@@ -76,8 +76,40 @@ namespace PereNoelDash
 
         // ---------- API publique ----------
 
-        /// <summary>Crée le modèle d'un des 5 personnages (skin 0..2, bouclé).</summary>
+        /// <summary>Crée le modèle d'un des 5 personnages (skin 0..2, bouclé),
+        /// avec la tenue et les accessoires EFFECTIFS du vestiaire V4
+        /// (essayage en cours &gt; équipement sauvegardé &gt; Classique,
+        /// voir WardrobeCatalog). C'est le chemin course/accueil/sélection.</summary>
         public static GameObject Create(CharacterId character, int skinIndex)
+        {
+            return CreateInternal(character, skinIndex,
+                WardrobeCatalog.EffectiveOutfit(character),
+                WardrobeCatalog.EffectiveAccessories(character));
+        }
+
+        /// <summary>Crée le modèle avec une tenue/accessoires EXPLICITES
+        /// (aperçu rotatif HeroPreviewRig, fiches boutique) sans lire ni
+        /// modifier l'équipement sauvegardé ni l'essayage en cours.
+        /// outfitId null/inconnu = tenue Classique du héros.</summary>
+        public static GameObject Create(CharacterId character, int skinIndex,
+            string outfitId, System.Collections.Generic.IEnumerable<string> accessoryIds)
+        {
+            OutfitDefinition outfit = WardrobeCatalog.GetOutfit(outfitId);
+            if (outfit == null || outfit.Character != character)
+                outfit = WardrobeCatalog.GetOutfit(character, OutfitTheme.Classic);
+            var accessories = new System.Collections.Generic.List<AccessoryDefinition>();
+            if (accessoryIds != null)
+                foreach (string id in accessoryIds)
+                {
+                    AccessoryDefinition acc = WardrobeCatalog.GetAccessory(id);
+                    if (acc != null) accessories.Add(acc);
+                }
+            return CreateInternal(character, skinIndex, outfit, accessories);
+        }
+
+        private static GameObject CreateInternal(CharacterId character, int skinIndex,
+            OutfitDefinition outfit,
+            System.Collections.Generic.List<AccessoryDefinition> accessories)
         {
             int skin = ((skinIndex % 3) + 3) % 3;
             Palette pal = GetPalette(character, skin);
@@ -105,6 +137,12 @@ namespace PereNoelDash
                 new Vector3(0f, 0.02f, -0.02f), 0.62f, new Color(0.03f, 0.06f, 0.16f, 0.55f));
             shadow.transform.localScale = new Vector3(0.62f, 1f, 0.50f);
 
+            // Vestiaire V4 : silhouette de tenue + accessoires sur le rig
+            // (avant l'animateur, pour que ses nœuds follow-through
+            // Scarf/Hat/Hotte de remplacement soient retrouvés).
+            WardrobeGeometry.Apply(root, character, outfit, accessories);
+            OptimizeHeroRenderers(root);
+
             HeroAnimator animator = root.AddComponent<HeroAnimator>();
             animator.SetCharacter(character);
             return root;
@@ -119,6 +157,38 @@ namespace PereNoelDash
         public static GameObject Create(HeroId hero, int skinIndex)
         {
             return Create(CharacterCatalog.FromLegacyHero(hero), skinIndex);
+        }
+
+        /// <summary>
+        /// Passe performance renderers du héros (V4, sans régression
+        /// visuelle) : les très petites pièces (reflets d'yeux, grelots,
+        /// gemmes &lt; 9 cm) et les matériaux transparents ne projettent
+        /// plus d'ombre — invisible à l'écran, mais chaque caster coûte
+        /// un draw dans la shadow map 2048. Les pièces maîtresses
+        /// (torse, tête, membres, cape, hotte) gardent leurs ombres :
+        /// l'ancrage au sol premium est préservé. allowOcclusionWhenDynamic
+        /// coupé : le héros animé ne doit jamais être culled par
+        /// l'occlusion dynamique (disparition d'une frame en menu).
+        /// </summary>
+        private static void OptimizeHeroRenderers(GameObject root)
+        {
+            MeshRenderer[] renderers =
+                root.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                MeshRenderer renderer = renderers[i];
+                renderer.allowOcclusionWhenDynamic = false;
+                if (renderer.shadowCastingMode
+                        == UnityEngine.Rendering.ShadowCastingMode.Off)
+                    continue;
+                Material mat = renderer.sharedMaterial;
+                bool transparent = mat != null && mat.color.a < 0.98f;
+                Vector3 size = renderer.bounds.size;
+                float maxDim = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+                if (transparent || maxDim < 0.09f)
+                    renderer.shadowCastingMode =
+                        UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
         }
 
         // ---------- raccourcis matériaux ----------

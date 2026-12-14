@@ -483,20 +483,43 @@ namespace PereNoelDash
         private static TrackId? _weatherOverrideTrack;
 
         /// <summary>Force la météo d'un circuit (outils/tests).
-        /// Passer null pour revenir aux profils par défaut.</summary>
+        /// Passer null pour revenir aux profils par défaut. V4 : même
+        /// l'override est sanitizé par la règle neige stricte — aucun
+        /// outil ne peut mettre de neige hors glace/village.</summary>
         public static void SetWeatherOverride(TrackId track, WeatherProfile? profile)
         {
-            _weatherOverride = profile;
+            _weatherOverride = profile.HasValue
+                ? SanitizeSnow(track, profile.Value) : profile;
             _weatherOverrideTrack = profile.HasValue ? track : (TrackId?)null;
+        }
+
+        /// <summary>
+        /// RÈGLE NEIGE STRICTE V4 (Mustapha) : la neige n'existe QUE sur
+        /// le Royaume de glace et le Village de Noël. Tout profil Snow
+        /// demandé pour un autre circuit — mode OWNER, override outil,
+        /// zone interne — est remplacé par la météo signature du circuit
+        /// (pluie, sable, cendres...), jamais par de la neige. Point de
+        /// passage unique : GetTrackWeather/GetZoneWeather/override.
+        /// </summary>
+        public static WeatherProfile SanitizeSnow(TrackId track, WeatherProfile profile)
+        {
+            if (profile.Precipitation == PrecipitationType.Snow
+                && !CircuitCatalog.SnowAllowed(track))
+            {
+                WeatherProfile signature = CircuitCatalog.BaseWeather(track);
+                profile.Precipitation = signature.Precipitation;
+                profile.Intensity = Mathf.Max(profile.Intensity, signature.Intensity);
+            }
+            return profile;
         }
 
         /// <summary>
         /// Météo effective d'un circuit : profil signature (CircuitCatalog)
         /// modulé par les toggles OWNER (WeatherEnabled / WeatherMode lus
         /// via les délégués CircuitCatalog branchés sur OwnerOverrides).
-        /// RÈGLE ABSOLUE : en mode Auto, la neige n'existe que sur glace et
-        /// village. Un mode Snow explicite du OWNER est le seul moyen d'en
-        /// mettre ailleurs (décision admin assumée, jamais par défaut).
+        /// RÈGLE ABSOLUE V4 : la neige n'existe que sur glace et village,
+        /// SANS exception — un mode Snow OWNER sur un autre circuit est
+        /// sanitizé en météo signature du circuit (SanitizeSnow).
         /// </summary>
         public static WeatherProfile GetTrackWeather(TrackId track)
         {
@@ -525,7 +548,8 @@ namespace PereNoelDash
                     profile.Precipitation = PrecipitationType.None;
                     profile.Intensity = 0f;
                     break;
-                case 2: // Snow (forçage OWNER explicite)
+                case 2: // Snow demandé : honoré sur glace/village,
+                    // sanitizé en signature ailleurs (règle stricte V4).
                     profile.Precipitation = PrecipitationType.Snow;
                     profile.Intensity = Mathf.Max(profile.Intensity, 0.8f);
                     break;
@@ -544,7 +568,7 @@ namespace PereNoelDash
                     break;
                 // 0 Auto : profil signature inchangé
             }
-            return profile;
+            return SanitizeSnow(track, profile);
         }
 
         /// <summary>
@@ -584,29 +608,31 @@ namespace PereNoelDash
             switch (zone)
             {
                 case EnvironmentZone.NeonDistrict:
-                    return new WeatherProfile
+                    return SanitizeSnow(track, new WeatherProfile
                     {
                         Precipitation = PrecipitationType.Rain,
                         Intensity = 0.8f, AccentIntensity = 0.9f,
-                    };
+                    });
                 case EnvironmentZone.JungleRuins:
-                    return new WeatherProfile
+                    return SanitizeSnow(track, new WeatherProfile
                     {
                         Precipitation = PrecipitationType.Rain,
                         Intensity = 0.9f, AccentIntensity = 0.8f,
-                    };
+                    });
                 case EnvironmentZone.CandyDesert:
-                    return new WeatherProfile
+                    return SanitizeSnow(track, new WeatherProfile
                     {
                         Precipitation = PrecipitationType.Sand,
                         Intensity = 1f, AccentIntensity = 0.5f,
-                    };
+                    });
                 case EnvironmentZone.IceTunnel:
-                    return new WeatherProfile
+                    // Neige de tunnel uniquement si le circuit l'autorise
+                    // (glace) : sanitizé sinon, règle stricte V4.
+                    return SanitizeSnow(track, new WeatherProfile
                     {
                         Precipitation = PrecipitationType.Snow,
                         Intensity = 0.35f, AccentIntensity = 1.2f,
-                    };
+                    });
                 default:
                     // Zones neige : profil du circuit (village = occasionnel
                     // léger, glace = permanent plein).

@@ -109,8 +109,14 @@ namespace PereNoelDash
             HeroExpression expression = HeroExpression.Smile)
         {
             int skin = ((skinIndex % 3) + 3) % 3;
-            // Smile = clé historique (cache UI existant préservé).
-            return character + "_" + skin + "_" + size +
+            // V4 : le portrait montre la tenue/accessoires effectifs
+            // (HeroFactory.Create les applique) — la clé les inclut,
+            // sinon un équipement laisserait un portrait périmé en cache.
+            string wardrobe = WardrobeCatalog.EffectiveOutfit(character).Id;
+            foreach (AccessoryDefinition acc in
+                     WardrobeCatalog.EffectiveAccessories(character))
+                wardrobe += "+" + acc.Id;
+            return character + "_" + skin + "_" + size + "_" + wardrobe +
                    (expression == HeroExpression.Smile ? "" : "_" + expression);
         }
 

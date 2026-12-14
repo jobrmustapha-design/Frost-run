@@ -555,9 +555,12 @@ namespace PereNoelDash
                 // Flanc de montagne proche + pins d'altitude.
                 PrimitiveBuilder.Cone(t, "MountainFlank",
                     new Vector3(side * 10.5f, 2.6f, -4f), 4.6f, 5.6f, rockDark);
-                PrimitiveBuilder.Cone(t, "MountainFlankSnow",
+                // V4 météo stricte : pas de neige hors glace/village —
+                // sommet en roche cristalline pâle, pas un chapeau neigeux.
+                PrimitiveBuilder.Cone(t, "MountainFlankCrystal",
                     new Vector3(side * 10.5f, 5.05f, -4f), 1.75f, 2.1f,
-                    PrimitiveBuilder.Mat(DesignSystem.SoftWhite), Vector3.zero, false);
+                    MaterialLibrary.GetIce(PrimitiveBuilder.Hex(0x9FD8E8), 0.35f),
+                    Vector3.zero, false);
                 for (int i = 0; i < 3; i++)
                 {
                     float z = -7.5f + i * 7f;
@@ -566,7 +569,7 @@ namespace PereNoelDash
                     Rock3D(t, new Vector3(side * 4.85f, 0f, z + 3.4f),
                         new Vector3(1.12f, 0.86f, 0.98f),
                         i % 2 == 0 ? rock : rockDark,
-                        PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                        PrimitiveBuilder.MatHex(0x4E9E5A), // mousse, pas neige
                         z * 0.29f + side * 1.7f);
                 }
                 // Drapeaux de prière / bannières de sommet.
@@ -592,8 +595,9 @@ namespace PereNoelDash
                 float h = 10f + (i % 2) * 3.5f;
                 PrimitiveBuilder.Cone(far, "FarPeak", new Vector3(peakX[i], h * 0.5f, 11f),
                     5.6f, h, rockDark);
-                PrimitiveBuilder.Cone(far, "FarPeakSnow", new Vector3(peakX[i], h - 1.5f, 11f),
-                    1.85f, 3.1f, PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                PrimitiveBuilder.Cone(far, "FarPeakCrystal", new Vector3(peakX[i], h - 1.5f, 11f),
+                    1.85f, 3.1f,
+                    MaterialLibrary.GetIce(PrimitiveBuilder.Hex(0x9FD8E8), 0.30f),
                     Vector3.zero, false);
             }
             for (int i = 0; i < 2; i++)
@@ -672,7 +676,8 @@ namespace PereNoelDash
             tree.localScale = Vector3.one * scale;
             Material bark = MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x5C3D24));
             Material pineDark = PrimitiveBuilder.MatHex(0x1E4D34);
-            Material snow = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            // V4 : mousse claire d'altitude, aucune neige (circuit non enneigé).
+            Material moss = PrimitiveBuilder.MatHex(0x7FB069);
             PrimitiveBuilder.Cylinder(tree, "PineTrunk", new Vector3(0f, 0.72f, 0f), 0.18f, 1.45f,
                 bark, new Vector3(0f, 0f, 2f));
             for (int i = 0; i < 4; i++)
@@ -708,17 +713,17 @@ namespace PereNoelDash
                         new Vector3(Mathf.Sin(a) * -13f, -a * Mathf.Rad2Deg,
                             Mathf.Cos(a) * 13f), true);
                     if ((i + tier) % 2 == 0)
-                        SmallSphere(tree, "AltitudeBranchSnow",
+                        SmallSphere(tree, "AltitudeBranchMoss",
                             branchPos + new Vector3(Mathf.Cos(a) * 0.15f, 0.18f,
                                 Mathf.Sin(a) * 0.15f),
-                            new Vector3(tierR[tier] * 0.56f, 0.13f, 0.34f), snow,
+                            new Vector3(tierR[tier] * 0.56f, 0.13f, 0.34f), moss,
                             new Vector3(0f, -a * Mathf.Rad2Deg, 0f), false);
                 }
             }
-            PrimitiveBuilder.Cone(tree, "PineSnow", new Vector3(0f, 4.32f, 0f), 0.30f, 0.62f,
-                snow, Vector3.zero, false);
-            SmallSphere(tree, "AltitudeSnowBase", new Vector3(0f, 0.04f, 0f),
-                new Vector3(1.65f, 0.30f, 1.65f), snow, Vector3.zero, false);
+            PrimitiveBuilder.Cone(tree, "PineCrown", new Vector3(0f, 4.32f, 0f), 0.30f, 0.62f,
+                pine, Vector3.zero, false);
+            SmallSphere(tree, "AltitudeMossBase", new Vector3(0f, 0.04f, 0f),
+                new Vector3(1.65f, 0.30f, 1.65f), moss, Vector3.zero, false);
         }
 
         private static void MountainWaterfall(Transform parent, Vector3 pos, int side)
@@ -747,8 +752,8 @@ namespace PereNoelDash
                 MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x8B5E34)));
             PrimitiveBuilder.Pyramid(refuge, "RefugeRoof", new Vector3(0f, 3.25f, 0f),
                 new Vector3(4.0f, 1.7f, 3.4f), PrimitiveBuilder.MatHex(0x7C2D3E));
-            PrimitiveBuilder.Box(refuge, "RefugeSnowRoof", new Vector3(0f, 3.85f, 0f),
-                new Vector3(2.2f, 0.28f, 1.9f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+            PrimitiveBuilder.Box(refuge, "RefugeMossRoof", new Vector3(0f, 3.85f, 0f),
+                new Vector3(2.2f, 0.28f, 1.9f), PrimitiveBuilder.MatHex(0x4E9E5A),
                 Vector3.zero, false);
             PrimitiveBuilder.Box(refuge, "RefugeWindow", new Vector3(0.8f, 1.55f, -1.32f),
                 new Vector3(0.85f, 0.85f, 0.07f),
