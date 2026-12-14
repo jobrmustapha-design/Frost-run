@@ -5,8 +5,10 @@
 // (poursuivant proche / frôlement), victoire (record au game over).
 // Portrait EXPRESSIF rendu depuis le modèle 3D (HeroPortraitProvider +
 // HeroExpression : joie / détermination / peur), pop élastique, bulle avec
-// phrase signature, fondu de sortie. Typographie premium existante réutilisée
-// (UiFactory : Lilita One titres, Baloo 2 ExtraBold phrases) — aucun style
+// libellé d'événement factuel (COMBO x3, NOUVEAU RECORD…), fondu de sortie.
+// AUCUNE voix ni phrase de félicitation : réactions vocales/TTS supprimées
+// le 2026-12-13 sur ordre de Mustapha (voir docs/VOICE.md).
+// Typographie premium existante réutilisée (UiFactory) — aucun style
 // concurrent.
 //
 // Auto-bootstrapé (RuntimeInitializeOnLoadMethod) : aucun branchement requis
@@ -85,7 +87,6 @@ namespace PereNoelDash
         private Image _bubble;
         private Image _bubbleTail;
         private Text _title;
-        private Text _phrase;
         private readonly Image[] _sparkles = new Image[4];
 
         private GameManager _game;
@@ -166,31 +167,24 @@ namespace PereNoelDash
             _ring.sprite = UiFactory.RingSprite();
             _ring.type = Image.Type.Simple;
 
-            // Bulle phrase : crème arrondie + pointe vers le portrait.
+            // Bulle libellé : crème arrondie + pointe vers le portrait.
             _bubbleTail = UiFactory.PanelAt(_root, "BubbleTail", 0f, 0.5f,
                 126f, -10f, 28f, 28f,
                 DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.88f), 6);
             _bubbleTail.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
 
             _bubble = UiFactory.PanelAt(_root, "Bubble", 0f, 0.5f,
-                310f, 4f, 348f, 124f,
+                310f, 4f, 348f, 72f,
                 DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.88f), 34);
             UiFactory.AddShadow(_bubble, 0f, -6f, 0.35f);
 
             _title = MakeLabel(_bubble.rectTransform, "ReactionTitle",
-                26, UiFactory.FontButton, DesignSystem.CoralRed,
-                new Vector2(0f, 36f), new Vector2(304f, 36f),
+                30, UiFactory.FontButton, DesignSystem.CoralRed,
+                new Vector2(0f, 0f), new Vector2(304f, 56f),
                 TextAnchor.MiddleLeft);
             _title.horizontalOverflow = HorizontalWrapMode.Wrap;
             _title.verticalOverflow = VerticalWrapMode.Truncate;
             UiFactory.FitText(_title, 20);
-            _phrase = MakeLabel(_bubble.rectTransform, "ReactionPhrase",
-                30, UiFactory.Font, DesignSystem.MidnightNavy,
-                new Vector2(0f, -24f), new Vector2(304f, 68f),
-                TextAnchor.MiddleLeft);
-            _phrase.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _phrase.verticalOverflow = VerticalWrapMode.Truncate;
-            UiFactory.FitTextMultiline(_phrase, 22);
 
             for (int i = 0; i < _sparkles.Length; i++)
             {
@@ -361,44 +355,37 @@ namespace PereNoelDash
         private void Present(HeroReactionKind kind, int comboMultiplier)
         {
             CharacterId hero = CurrentHero();
-            CharacterDefinition def = CharacterCatalog.Get(hero);
             bool french = _game == null || _game.Language != "en";
 
             HeroExpression expression;
             Color accent;
             string title;
-            string phrase;
             switch (kind)
             {
                 case HeroReactionKind.PowerUp:
                     expression = HeroExpression.Determined;
                     accent = DesignSystem.ElectricCyan;
                     title = french ? "SUPER POUVOIR !" : "SUPER POWER!";
-                    phrase = PhraseAt(def, french, 2);
                     break;
                 case HeroReactionKind.Combo:
                     expression = HeroExpression.Joy;
                     accent = DesignSystem.Hex(0xFF4FD8);
                     title = "COMBO x" + Mathf.Max(2, comboMultiplier) + " !";
-                    phrase = PhraseAt(def, french, 2);
                     break;
                 case HeroReactionKind.Record:
                     expression = HeroExpression.Joy;
                     accent = DesignSystem.PremiumGold;
                     title = french ? "NOUVEAU RECORD !" : "NEW RECORD!";
-                    phrase = french ? def.SignatureFr : def.SignatureEn;
                     break;
                 case HeroReactionKind.Danger:
                     expression = HeroExpression.Fear;
                     accent = DesignSystem.CoralRed;
                     title = french ? "DANGER !" : "DANGER!";
-                    phrase = french ? "Il se rapproche !" : "He's gaining on me!";
                     break;
                 default: // Victory
                     expression = HeroExpression.Joy;
                     accent = DesignSystem.SuccessGreen;
                     title = french ? "VICTOIRE !" : "VICTORY!";
-                    phrase = PhraseAt(def, french, 4);
                     break;
             }
 
@@ -410,7 +397,6 @@ namespace PereNoelDash
             _title.text = title;
             _title.color = accent == DesignSystem.PremiumGold
                 ? DesignSystem.Hex(0xB97A0B) : accent;
-            _phrase.text = phrase;
             for (int i = 0; i < _sparkles.Length; i++)
             {
                 _sparkles[i].color = accent;
@@ -427,15 +413,6 @@ namespace PereNoelDash
             _showDuration = kind == HeroReactionKind.Danger ? 1.8f : 2.3f;
             SetVisible(true);
             Animate();
-        }
-
-        private static string PhraseAt(CharacterDefinition def, bool french, int index)
-        {
-            string[] phrases = french ? def.PhrasesFr : def.PhrasesEn;
-            if (phrases != null && index >= 0 && index < phrases.Length &&
-                !string.IsNullOrEmpty(phrases[index]))
-                return phrases[index];
-            return french ? def.SignatureFr : def.SignatureEn;
         }
 
         private static CharacterId CurrentHero()
@@ -604,6 +581,9 @@ namespace PereNoelDash
 
         private static void HideCaptureChrome()
         {
+            // SuppressEntryChip : un SetActive(false) externe était
+            // annulé par RefreshChrome à la frame suivante (3.1).
+            OwnerDashboard.SuppressEntryChip = true;
             GameObject chip = GameObject.Find("OwnerEntry");
             if (chip != null) chip.SetActive(false);
             GameObject onboarding = GameObject.Find("OnboardingCard");

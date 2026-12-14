@@ -125,7 +125,10 @@ namespace PereNoelDash
             var scaler = _root.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1080f, 1920f);
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            // Match-width comme tous les canvas 3.1 (P0-1) : à 0,5 la
+            // barre de 940 bordait l'écran sur 1080x2400 (canvas 966).
+            scaler.matchWidthOrHeight = 0f;
             _root.AddComponent<GraphicRaycaster>();
 
             Font font = Resources.GetBuiltinResource<Font>(

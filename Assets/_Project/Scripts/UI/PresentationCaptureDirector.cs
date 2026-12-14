@@ -79,6 +79,9 @@ namespace PereNoelDash
         private static void HideCaptureChrome()
         {
             // Pastille d'administration OWNER : hors expérience joueur.
+            // SuppressEntryChip : un SetActive(false) externe était
+            // annulé par RefreshChrome à la frame suivante (3.1).
+            OwnerDashboard.SuppressEntryChip = true;
             GameObject chip = GameObject.Find("OwnerEntry");
             if (chip != null) chip.SetActive(false);
             // Onboarding première ouverture (équipe Meta) : la capture

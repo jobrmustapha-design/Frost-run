@@ -49,6 +49,10 @@ namespace PereNoelDash
         public string TrackNameFr;
         public string TrackNameEn;
         public int PriceStars;          // 0 = gratuit / déjà débloqué
+        public int PriceGifts;          // prix alternatif en cadeaux (héros)
+        public string RarityFr;         // RARE / ÉPIQUE / CHAMPIONNE / LÉGENDAIRE
+        public string RarityEn;
+        public string Rarity { get { return Localization.IsFrench ? RarityFr : RarityEn; } }
         public bool IsOwned;
         public bool IsSelected;
         public float Speed01;           // jauges 0..1
@@ -262,6 +266,9 @@ namespace PereNoelDash
                     TrackNameFr = def.TrackNameFr,
                     TrackNameEn = def.TrackNameEn,
                     PriceStars = def.UnlockCostStars,
+                    PriceGifts = def.UnlockCostGifts,
+                    RarityFr = def.RarityFr,
+                    RarityEn = def.RarityEn,
                     Speed01 = def.SpeedStat,
                     Jump01 = def.JumpStat,
                     Power01 = def.PowerStat,
@@ -395,7 +402,8 @@ namespace PereNoelDash
         /// <summary>Prix en étoiles pour passer au niveau suivant (niveau actuel 0..4).</summary>
         public static int UpgradeCost(int currentLevel)
         {
-            int[] costs = { 80, 140, 220, 340, 500 };
+            // Grille 3.1 : 300 -> 2 500 étoiles (alignée héros/tenues).
+            int[] costs = { 300, 600, 1000, 1600, 2500 };
             return costs[Mathf.Clamp(currentLevel, 0, costs.Length - 1)];
         }
 

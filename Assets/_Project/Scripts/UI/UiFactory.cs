@@ -38,6 +38,10 @@ namespace PereNoelDash
         private Coroutine _anim;
         private Button _button;
 
+        /// <summary>Échelle de repos (layout responsive 3.1) : la pression
+        /// animée revient à cette échelle, pas à 1.</summary>
+        public void SetBaseScale(Vector3 scale) { _baseScale = scale; }
+
         private void Awake()
         {
             _baseScale = transform.localScale;
@@ -95,6 +99,9 @@ namespace PereNoelDash
 
         private void Awake() => _baseScale = transform.localScale;
 
+        /// <summary>Échelle de repos (layout responsive 3.1).</summary>
+        public void SetBaseScale(Vector3 scale) { _baseScale = scale; }
+
         private void Update()
         {
             float s = 1f + Mathf.Sin(Time.unscaledTime * Speed) * Amplitude;
@@ -117,6 +124,9 @@ namespace PereNoelDash
             _rect = GetComponent<RectTransform>();
             if (_rect != null) _basePos = _rect.anchoredPosition;
         }
+
+        /// <summary>Position de repos (layout responsive 3.1).</summary>
+        public void SetBasePosition(Vector2 pos) { _basePos = pos; }
 
         private void Update()
         {
@@ -301,15 +311,30 @@ namespace PereNoelDash
 
     /// <summary>
     /// Rotation tactile du héros 3D en présentation (sélection personnages) :
-    /// glisser horizontalement fait tourner le modèle, avec inertie, puis
-    /// rotation lente automatique après 3 s sans toucher.
+    /// glisser horizontalement fait tourner le héros, avec inertie, puis
+    /// retour doux de face après quelques secondes sans toucher.
+    /// 3.1 : la rotation est appliquée au PARENT du modèle, pas au modèle
+    /// lui-même — HeroAnimator (état Present) réécrit chaque frame la
+    /// rotation locale du modèle (oscillation ±28°), ce qui écrasait le
+    /// glisser et rendait la rotation au doigt inopérante. Le parent
+    /// (joueur, orienté face caméra en menu) porte BaseYawDegrees +
+    /// l'angle du doigt ; l'oscillation de présentation s'ajoute dessus.
     /// </summary>
     public class UiDragRotate : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
     {
-        /// <summary>Modèle 3D à tourner (fourni par UIManager).</summary>
+        /// <summary>Modèle 3D présenté (fourni par UIManager) ; son parent est tourné.</summary>
         public Func<Transform> Target;
-        public float DegreesPerPixel = 0.45f;
+        /// <summary>Rotation pour un glisser couvrant toute la largeur
+        /// d'écran (3.1 : normalisée — en degrés/pixel, le même geste
+        /// tournait 1,5x plus sur un écran 1440 que sur un 720).
+        /// 432 = l'ancien 0,40 °/px sur la référence 1080.</summary>
+        public float DegreesPerScreenWidth = 432f;
         public float AutoRotateDegreesPerSecond = 14f;
+        /// <summary>Orientation de repos du parent (180 = face caméra en menu).</summary>
+        public float BaseYawDegrees;
+        /// <summary>Délai sans toucher avant le retour doux de face (s).</summary>
+        public float ReturnToFrontDelay = 2.5f;
+        private float _angle;
         private float _velocity;
         private bool _dragging;
         private float _lastTouchTime = -10f;
@@ -324,44 +349,63 @@ namespace PereNoelDash
         public void OnDrag(PointerEventData eventData)
         {
             _lastTouchTime = Time.unscaledTime;
-            float delta = -eventData.delta.x * DegreesPerPixel;
-            Rotate(delta);
-            _velocity = delta / Mathf.Max(Time.unscaledDeltaTime, 0.001f);
+            float delta = -eventData.delta.x
+                / Mathf.Max(Screen.width, 1) * DegreesPerScreenWidth;
+            _angle += delta;
+            Apply();
+            // Vitesse lissée : l'inertie ne dépend pas d'un dernier
+            // échantillon aberrant (delta nul ou pic d'une frame).
+            float instant = delta / Mathf.Max(Time.unscaledDeltaTime, 0.001f);
+            _velocity = Mathf.Lerp(_velocity, instant, 0.55f);
         }
 
         public void OnEndDrag(PointerEventData eventData)
         {
             _dragging = false;
             _lastTouchTime = Time.unscaledTime;
+            _velocity = Mathf.Clamp(_velocity, -540f, 540f);
         }
 
         private void Update()
         {
             if (_dragging) return;
+            float dt = Time.unscaledDeltaTime;
             if (Mathf.Abs(_velocity) > 4f)
             {
-                Rotate(_velocity * Time.unscaledDeltaTime);
-                _velocity *= Mathf.Exp(-3.2f * Time.unscaledDeltaTime);
+                _angle += _velocity * dt;
+                _velocity *= Mathf.Exp(-3.2f * dt);
+                Apply();
             }
-            else if (Time.unscaledTime - _lastTouchTime > 3f)
+            else if (AutoRotateDegreesPerSecond > 0f
+                     && Time.unscaledTime - _lastTouchTime > 3f)
             {
-                Rotate(AutoRotateDegreesPerSecond * Time.unscaledDeltaTime);
+                _angle += AutoRotateDegreesPerSecond * dt;
+                Apply();
+            }
+            else if (Time.unscaledTime - _lastTouchTime > ReturnToFrontDelay
+                     && Mathf.Abs(Mathf.DeltaAngle(_angle, 0f)) > 0.05f)
+            {
+                // Retour de face par le plus court chemin : le héros ne
+                // reste jamais de dos sur l'écran de sélection.
+                _angle = Mathf.LerpAngle(_angle, 0f, 1f - Mathf.Exp(-2.6f * dt));
+                Apply();
             }
         }
 
-        private void Rotate(float degreesY)
+        private void Apply()
         {
             Transform target = Target != null ? Target() : null;
             if (target == null) return;
-            target.localRotation = Quaternion.Euler(0f, target.localEulerAngles.y + degreesY, 0f);
+            Transform pivot = target.parent != null ? target.parent : target;
+            pivot.localRotation = Quaternion.Euler(0f, BaseYawDegrees + _angle, 0f);
         }
 
-        /// <summary>Remet le modèle face caméra (sortie de l'écran sélection).</summary>
+        /// <summary>Remet le héros face caméra (sortie de l'écran sélection).</summary>
         public void ResetRotation()
         {
             _velocity = 0f;
-            Transform target = Target != null ? Target() : null;
-            if (target != null) target.localRotation = Quaternion.identity;
+            _angle = 0f;
+            Apply();
         }
     }
 
@@ -457,6 +501,17 @@ namespace PereNoelDash
             _rect = GetComponent<RectTransform>();
             if (_rect != null) _basePos = _rect.anchoredPosition;
             _baseScale = transform.localScale;
+        }
+
+        /// <summary>Recale la position/échelle de repos (layout
+        /// responsive 3.1) : sans cela, OnDisable/Apply(1) restaurait
+        /// l'ancien layout et annulait le resserrement écran court.</summary>
+        public void SetBaseLayout(Vector2 pos, Vector3 scale)
+        {
+            _rect = GetComponent<RectTransform>();
+            _basePos = pos;
+            _baseScale = scale;
+            _captured = true;
         }
 
         private void OnEnable()
@@ -1944,8 +1999,10 @@ namespace PereNoelDash
         }
 
         /// <summary>
-        /// Panneau diagonal coloré (référence « Choose your Hero ») : bande
-        /// inclinée derrière le héros, teintée à sa couleur.
+        /// Bande diagonale colorée. ATTENTION 3.1 : posée sur le Canvas
+        /// overlay, elle passe DEVANT le héros 3D — ne l'utiliser qu'aux
+        /// bords extrêmes, hors silhouette (rails de sélection), jamais
+        /// en panneau central (bug captures Redmi 3.0.0).
         /// </summary>
         public static Image DiagonalPanel(Transform parent, string name, Color color,
             float anchorX, float anchorY, float posX, float posY, float width, float height,

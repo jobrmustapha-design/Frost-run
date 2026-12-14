@@ -52,7 +52,10 @@ namespace PereNoelDash
         // ------------------------------------------------------------------
         private class SkinDef
         {
-            public string Id; public HeroId Hero; public string HeroKey; public int Index; public int Price;
+            public string Id; public HeroId Hero; public string HeroKey; public int Index;
+            // Prix lu dans EconomyManager (source unique, grille 3.1) :
+            // affiché == débité, y compris Santa (avant : copie divergente).
+            public int Price => EconomyManager.GetSkinPrice(Key, Index);
             public string NameFr; public string NameEn;
             public string DescFr; public string DescEn;
             public Color Primary; public Color Secondary; public Color Accent;
@@ -63,69 +66,69 @@ namespace PereNoelDash
 
         private static readonly SkinDef[] Skins =
         {
-            new SkinDef { Id = "niko_classic", Hero = HeroId.Niko, Index = 0, Price = 0,
+            new SkinDef { Id = "niko_classic", Hero = HeroId.Niko, Index = 0,
                 NameFr = "Classique", NameEn = "Classic",
                 DescFr = "Manteau turquoise et écharpe rouge, sa tenue signature.", DescEn = "Teal coat and red scarf, his signature outfit.",
                 Primary = DesignSystem.Hex(0x14919B), Secondary = DesignSystem.CoralRed, Accent = DesignSystem.PremiumGold },
-            new SkinDef { Id = "niko_aurora", Hero = HeroId.Niko, Index = 1, Price = 100,
+            new SkinDef { Id = "niko_aurora", Hero = HeroId.Niko, Index = 1,
                 NameFr = "Aurore boréale", NameEn = "Northern Lights",
                 DescFr = "Des reflets polaires qui dansent dans la nuit.", DescEn = "Polar lights dancing through the night.",
                 Primary = DesignSystem.Hex(0x0E7C86), Secondary = DesignSystem.Hex(0x37D995), Accent = DesignSystem.ElectricCyan },
-            new SkinDef { Id = "niko_iceking", Hero = HeroId.Niko, Index = 2, Price = 250,
+            new SkinDef { Id = "niko_iceking", Hero = HeroId.Niko, Index = 2,
                 NameFr = "Roi des glaces", NameEn = "Ice King",
                 DescFr = "Cristal, or et majesté du Grand Nord.", DescEn = "Crystal, gold and far-north majesty.",
                 Primary = DesignSystem.Hex(0xBFE9FF), Secondary = DesignSystem.Hex(0x2B6CB0), Accent = DesignSystem.PremiumGold },
 
-            new SkinDef { Id = "zia_classic", Hero = HeroId.Zia, Index = 0, Price = 0,
+            new SkinDef { Id = "zia_classic", Hero = HeroId.Zia, Index = 0,
                 NameFr = "Classique", NameEn = "Classic",
                 DescFr = "Violet électrique, attitude incluse.", DescEn = "Electric purple, attitude included.",
                 Primary = DesignSystem.Hex(0x7C3AED), Secondary = DesignSystem.ElectricCyan, Accent = DesignSystem.Hex(0xFF4FD8) },
-            new SkinDef { Id = "zia_neonpop", Hero = HeroId.Zia, Index = 1, Price = 100,
+            new SkinDef { Id = "zia_neonpop", Hero = HeroId.Zia, Index = 1,
                 NameFr = "Néon pop", NameEn = "Neon Pop",
                 DescFr = "Rose fluo et cyan : impossible à rater.", DescEn = "Hot pink and cyan: impossible to miss.",
                 Primary = DesignSystem.Hex(0xFF4FD8), Secondary = DesignSystem.Hex(0x2A1454), Accent = DesignSystem.ElectricCyan },
-            new SkinDef { Id = "zia_cyberstar", Hero = HeroId.Zia, Index = 2, Price = 250,
+            new SkinDef { Id = "zia_cyberstar", Hero = HeroId.Zia, Index = 2,
                 NameFr = "Cyber étoile", NameEn = "Cyber Star",
                 DescFr = "Noir carbone, circuits lumineux, star de la métropole.", DescEn = "Carbon black, glowing circuits, city star.",
                 Primary = DesignSystem.Hex(0x16162A), Secondary = DesignSystem.Hex(0xFF4FD8), Accent = DesignSystem.ElectricCyan },
 
-            new SkinDef { Id = "kai_classic", Hero = HeroId.Kai, Index = 0, Price = 0,
+            new SkinDef { Id = "kai_classic", Hero = HeroId.Kai, Index = 0,
                 NameFr = "Classique", NameEn = "Classic",
                 DescFr = "Vert jungle et cuir d'explorateur.", DescEn = "Jungle green and explorer leather.",
                 Primary = DesignSystem.Hex(0x1F9D66), Secondary = DesignSystem.Hex(0x8B5E34), Accent = DesignSystem.PremiumGold },
-            new SkinDef { Id = "kai_spirit", Hero = HeroId.Kai, Index = 1, Price = 100,
+            new SkinDef { Id = "kai_spirit", Hero = HeroId.Kai, Index = 1,
                 NameFr = "Esprit de la jungle", NameEn = "Jungle Spirit",
                 DescFr = "Feuilles d'émeraude et lumière des lucioles.", DescEn = "Emerald leaves and firefly light.",
                 Primary = DesignSystem.Hex(0x14532D), Secondary = DesignSystem.Hex(0xA3E635), Accent = DesignSystem.Hex(0xFDE68A) },
-            new SkinDef { Id = "kai_goldenkeeper", Hero = HeroId.Kai, Index = 2, Price = 250,
+            new SkinDef { Id = "kai_goldenkeeper", Hero = HeroId.Kai, Index = 2,
                 NameFr = "Gardien doré", NameEn = "Golden Keeper",
                 DescFr = "L'or des trésors cachés, porté avec fierté.", DescEn = "Hidden-treasure gold, worn with pride.",
                 Primary = DesignSystem.Hex(0x8B5E34), Secondary = DesignSystem.Hex(0x1F9D66), Accent = DesignSystem.PremiumGold },
 
-            new SkinDef { Id = "amira_classic", Hero = HeroId.Amira, Index = 0, Price = 0,
+            new SkinDef { Id = "amira_classic", Hero = HeroId.Amira, Index = 0,
                 NameFr = "Classique", NameEn = "Classic",
                 DescFr = "Orange solaire de championne.", DescEn = "A champion's solar orange.",
                 Primary = DesignSystem.Hex(0xF97316), Secondary = DesignSystem.PremiumGold, Accent = DesignSystem.Hex(0x14B8A6) },
-            new SkinDef { Id = "amira_sunset", Hero = HeroId.Amira, Index = 1, Price = 100,
+            new SkinDef { Id = "amira_sunset", Hero = HeroId.Amira, Index = 1,
                 NameFr = "Soleil couchant", NameEn = "Sunset Runner",
                 DescFr = "Les couleurs du désert à l'heure dorée.", DescEn = "Desert colors at golden hour.",
                 Primary = DesignSystem.Hex(0xE11D63), Secondary = DesignSystem.Hex(0xF97316), Accent = DesignSystem.PremiumGold },
-            new SkinDef { Id = "amira_desertqueen", Hero = HeroId.Amira, Index = 2, Price = 250,
+            new SkinDef { Id = "amira_desertqueen", Hero = HeroId.Amira, Index = 2,
                 NameFr = "Reine du désert", NameEn = "Desert Queen",
                 DescFr = "Or, turquoise et sable blanc : la royauté des dunes.", DescEn = "Gold, turquoise and white sand: dune royalty.",
                 Primary = DesignSystem.PremiumGold, Secondary = DesignSystem.Hex(0x14B8A6), Accent = DesignSystem.SoftWhite },
 
             // Santa : clé texte tant que HeroId ne le contient pas
             // (TODO-INTEGRATION personnages : HeroId.Santa + skins Economy).
-            new SkinDef { Id = "santa_classic", HeroKey = "santa", Index = 0, Price = 0,
+            new SkinDef { Id = "santa_classic", HeroKey = "santa", Index = 0,
                 NameFr = "Classique", NameEn = "Classic",
                 DescFr = "Le manteau rouge légendaire et la grande barbe blanche.", DescEn = "The legendary red coat and big white beard.",
                 Primary = DesignSystem.Hex(0xD62839), Secondary = DesignSystem.SoftWhite, Accent = DesignSystem.PremiumGold },
-            new SkinDef { Id = "santa_aurora", HeroKey = "santa", Index = 1, Price = 150,
+            new SkinDef { Id = "santa_aurora", HeroKey = "santa", Index = 1,
                 NameFr = "Aurore polaire", NameEn = "Polar Aurora",
                 DescFr = "Des reflets d'aurore boréale sur le manteau.", DescEn = "Northern-lights shimmer across the coat.",
                 Primary = DesignSystem.Hex(0x0E7C86), Secondary = DesignSystem.SoftWhite, Accent = DesignSystem.ElectricCyan },
-            new SkinDef { Id = "santa_golden", HeroKey = "santa", Index = 2, Price = 350,
+            new SkinDef { Id = "santa_golden", HeroKey = "santa", Index = 2,
                 NameFr = "Père Noël doré", NameEn = "Golden Santa",
                 DescFr = "Or, velours et majesté de la tournée.", DescEn = "Gold, velvet and gift-run majesty.",
                 Primary = DesignSystem.PremiumGold, Secondary = DesignSystem.SoftWhite, Accent = DesignSystem.CoralRed },
@@ -142,13 +145,13 @@ namespace PereNoelDash
 
         private static readonly AccessoryDef[] Accessories =
         {
-            new AccessoryDef { Id = "acc_glasses", NameKey = "acc_glasses", Glyph = "◉◉", Price = 60,
+            new AccessoryDef { Id = "acc_glasses", NameKey = "acc_glasses", Glyph = "◉◉", Price = 250,
                 Color = DesignSystem.ElectricCyan },
-            new AccessoryDef { Id = "acc_scarf", NameKey = "acc_scarf", Glyph = "≋", Price = 90,
+            new AccessoryDef { Id = "acc_scarf", NameKey = "acc_scarf", Glyph = "≋", Price = 400,
                 Color = DesignSystem.SuccessGreen },
-            new AccessoryDef { Id = "acc_helmet", NameKey = "acc_helmet", Glyph = "⬢", Price = 140,
+            new AccessoryDef { Id = "acc_helmet", NameKey = "acc_helmet", Glyph = "⬢", Price = 600,
                 Color = DesignSystem.Hex(0xFF4FD8) },
-            new AccessoryDef { Id = "acc_crown", NameKey = "acc_crown", Glyph = "♛", Price = 300,
+            new AccessoryDef { Id = "acc_crown", NameKey = "acc_crown", Glyph = "♛", Price = 1200,
                 Color = DesignSystem.PremiumGold },
         };
 
@@ -181,18 +184,20 @@ namespace PereNoelDash
 
         private static readonly ExchangeDef[] Exchanges =
         {
+            // Lots x5 (grille 3.1), taux inchangés : 1 cadeau = 4 étoiles,
+            // 1 étoile = 4 pièces. Le prix héros en cadeaux suit ce taux.
             new ExchangeDef { Id = "ex_gifts_stars", TitleKey = "currency_gifts_stars", Glyph = "★",
-                Color = DesignSystem.PremiumGold, CostAmount = 10, CostCurrency = "gifts",
-                GainAmount = 40, GainCurrency = "stars" },
+                Color = DesignSystem.PremiumGold, CostAmount = 50, CostCurrency = "gifts",
+                GainAmount = 200, GainCurrency = "stars" },
             new ExchangeDef { Id = "ex_stars_coins", TitleKey = "currency_stars_coins", Glyph = "●",
-                Color = DesignSystem.PremiumGold, CostAmount = 25, CostCurrency = "stars",
-                GainAmount = 100, GainCurrency = "coins" },
+                Color = DesignSystem.PremiumGold, CostAmount = 125, CostCurrency = "stars",
+                GainAmount = 500, GainCurrency = "coins" },
             new ExchangeDef { Id = "ex_coins_gifts", TitleKey = "currency_coins_gifts", Glyph = "◆",
-                Color = DesignSystem.CoralRed, CostAmount = 150, CostCurrency = "coins",
-                GainAmount = 8, GainCurrency = "gifts" },
+                Color = DesignSystem.CoralRed, CostAmount = 750, CostCurrency = "coins",
+                GainAmount = 40, GainCurrency = "gifts" },
             new ExchangeDef { Id = "ex_stars_gifts", TitleKey = "currency_stars_gifts", Glyph = "◆",
-                Color = DesignSystem.CoralRed, CostAmount = 60, CostCurrency = "stars",
-                GainAmount = 12, GainCurrency = "gifts" },
+                Color = DesignSystem.CoralRed, CostAmount = 300, CostCurrency = "stars",
+                GainAmount = 60, GainCurrency = "gifts" },
         };
 
         // ------------------------------------------------------------------
@@ -224,12 +229,12 @@ namespace PereNoelDash
         {
             var pool = new[]
             {
-                new MissionDef { Id = "d_gifts", Kind = MissionKind.Gifts, Target = 25, Reward = 30, Daily = true },
-                new MissionDef { Id = "d_stars", Kind = MissionKind.Stars, Target = 15, Reward = 30, Daily = true },
-                new MissionDef { Id = "d_distance", Kind = MissionKind.Distance, Target = 800, Reward = 40, Daily = true },
-                new MissionDef { Id = "d_score", Kind = MissionKind.Score, Target = 5000, Reward = 40, Daily = true },
-                new MissionDef { Id = "d_runs", Kind = MissionKind.Runs, Target = 3, Reward = 25, Daily = true },
-                new MissionDef { Id = "d_combo", Kind = MissionKind.Combo, Target = 5, Reward = 50, Daily = true },
+                new MissionDef { Id = "d_gifts", Kind = MissionKind.Gifts, Target = 25, Reward = 90, Daily = true },
+                new MissionDef { Id = "d_stars", Kind = MissionKind.Stars, Target = 15, Reward = 90, Daily = true },
+                new MissionDef { Id = "d_distance", Kind = MissionKind.Distance, Target = 800, Reward = 120, Daily = true },
+                new MissionDef { Id = "d_score", Kind = MissionKind.Score, Target = 5000, Reward = 120, Daily = true },
+                new MissionDef { Id = "d_runs", Kind = MissionKind.Runs, Target = 3, Reward = 75, Daily = true },
+                new MissionDef { Id = "d_combo", Kind = MissionKind.Combo, Target = 5, Reward = 150, Daily = true },
             };
             int offset = DateTime.Now.DayOfYear % pool.Length;
             var result = new List<MissionDef>();
@@ -239,9 +244,9 @@ namespace PereNoelDash
 
         private static readonly MissionDef[] LongTermMissions =
         {
-            new MissionDef { Id = "lt_gifts", Kind = MissionKind.Gifts, Target = 500, Reward = 200 },
-            new MissionDef { Id = "lt_distance", Kind = MissionKind.Distance, Target = 3000, Reward = 250 },
-            new MissionDef { Id = "lt_score", Kind = MissionKind.Score, Target = 25000, Reward = 300 },
+            new MissionDef { Id = "lt_gifts", Kind = MissionKind.Gifts, Target = 500, Reward = 600 },
+            new MissionDef { Id = "lt_distance", Kind = MissionKind.Distance, Target = 3000, Reward = 750 },
+            new MissionDef { Id = "lt_score", Kind = MissionKind.Score, Target = 25000, Reward = 900 },
         };
 
         /// <summary>Vue unifiée d'une mission (réelle MissionManager ou repli local).</summary>
@@ -342,8 +347,14 @@ namespace PereNoelDash
         private readonly List<Text> _starBalanceTexts = new List<Text>();
         private readonly List<Text> _giftBalanceTexts = new List<Text>();
         private readonly List<Text> _coinBalanceTexts = new List<Text>();
-        private Text _homeHeroName, _homeTrackName, _homeBestScore;
+        private Text _homeHeroName, _homeTrackName, _homeBestScore, _homeClubLabel;
         private RectTransform _homeHeroAvatarHost;
+        // Accueil responsive 3.1 : éléments repositionnés sur écran court
+        // (1080x1920 / 720x1280) pour libérer la fenêtre du héros 3D.
+        private RectTransform _homeLogo, _homeLogoGlow, _homeTaglineBg, _homeTagline;
+        private RectTransform _homeBestPill, _homeHeroChip, _homeMissionsCard;
+        private RectTransform _homePlayGlow, _homePlayButton, _homeClubPill;
+        private float _lastLayoutHeight = -1f;
         private readonly List<UiGauge> _homeMissionGauges = new List<UiGauge>();
         private readonly List<Text> _homeMissionLabels = new List<Text>();
         private readonly List<Text> _homeMissionProgress = new List<Text>();
@@ -357,10 +368,10 @@ namespace PereNoelDash
         private int _characterFocus;
         private HeroId _lastGameplayHero = HeroId.Niko;
 
-        // Boutique à onglets : 0 Héros, 1 Tenues, 2 Bonus, 3 Monnaies
+        // Boutique à onglets : 0 Héros, 1 Tenues, 2 Bonus, 3 Monnaies, 4 Club Frost
         private RectTransform _shopContent;
         private readonly List<Button> _shopTabButtons = new List<Button>();
-        private int _shopTab = 1;
+        private int _shopTab = 0;
         private string _shopHeroKey = "niko";
 
         private RectTransform _missionsContent, _statsContent;
@@ -402,7 +413,11 @@ namespace PereNoelDash
         private UiCountUp _goScoreCountUp;
         private Text _goSignature;
         private RectTransform _goRecordBadge, _goMissionsHost;
+        private RectTransform _goCard;
         private Button _continueButton;
+        private Button _gameOverAdButton;
+        private Button _privacyOptionsButton;
+        private Button _goReplayButton, _goHomeButton;
         private RectTransform _goAvatarHost;
         private readonly List<Text> _goRatingStars = new List<Text>();
         private RectTransform _goCaptureFrame;
@@ -426,6 +441,9 @@ namespace PereNoelDash
         private RectTransform _toast;
         private Text _toastText;
         private Coroutine _toastRoutine;
+        // Modale proposition/confirmation d'achat (3.1) : au-dessus de tout.
+        private RectTransform _offerModal;
+        private RectTransform _offerCard;
 
         // Hiérarchie visuelle HUD (1.3.0) : alerte poursuivant (critique)
         // > badge d'action / pouvoir prêt > événement > combo/bonus/
@@ -492,6 +510,11 @@ namespace PereNoelDash
         private void Update()
         {
             if (!_built) return;
+            // Responsive 3.1 : réappliquer les layouts accueil/boutique/
+            // game over quand la hauteur utile change (rotation, pliable,
+            // safe area) — aucun recouvrement aux formats de référence.
+            if (_safeRoot != null && Mathf.Abs(_safeRoot.rect.height - _lastLayoutHeight) > 1f)
+                ApplyResponsiveLayouts();
             if (_current == GameState.Playing || _current == GameState.Countdown)
                 RefreshHud();
             if (_current == GameState.Boot && _bootGauge != null)
@@ -517,6 +540,13 @@ namespace PereNoelDash
 
         private void HandleBack()
         {
+            // Modale d'achat ouverte : retour = fermer, jamais acheter.
+            if (_offerModal != null && _offerModal.gameObject.activeSelf)
+            {
+                CloseOfferModal();
+                PlaySfx("ui_back");
+                return;
+            }
             switch (_current)
             {
                 case GameState.Playing: PauseGame(); break;
@@ -548,6 +578,11 @@ namespace PereNoelDash
         public void ShowScreen(GameState state)
         {
             EnsureBuilt();
+            // Toute navigation ferme la modale d'offre/confirmation :
+            // elle ne doit jamais survivre à un changement d'écran
+            // (constaté en QA 3.1 : confirmation Continuer restée
+            // ouverte sur la sélection héros puis en pleine course).
+            if (state != _current) CloseOfferModal();
             if (state != GameState.Settings && state != GameState.Help &&
                 state != GameState.Playing && state != GameState.Paused &&
                 state != GameState.Countdown && state != GameState.GameOver)
@@ -580,6 +615,13 @@ namespace PereNoelDash
                 PreviewCircuit(CircuitCatalog.SelectedTrack);
 
             _current = state;
+            // Grille circuits (3.1) : le modèle héros ne doit pas rester
+            // visible derrière les cartes ; restauré sur tout autre écran
+            // (accueil/sélection/boutique/course le réaffichent).
+            SetPreviewModelVisible(state != GameState.CircuitSelect);
+            // Scène de présentation 3D (arche/anneau/lumières portrait) :
+            // sélection uniquement, jamais en course ni sur les autres menus.
+            HeroStage.SetVisible(state == GameState.CharacterSelect);
             foreach (KeyValuePair<GameState, RectTransform> pair in _screens)
             {
                 bool active = pair.Key == state;
@@ -612,7 +654,7 @@ namespace PereNoelDash
                     OnCharacterFocusChanged(_characterFocus);
                     break;
                 case GameState.Shop:
-                    _shopHeroKey = SelectedCharacter().Id;
+                    if (_shopTab == 1) _shopHeroKey = SelectedCharacter().Id;
                     RefreshShop();
                     break;
                 case GameState.CircuitSelect:
@@ -628,6 +670,15 @@ namespace PereNoelDash
                     break;
                 case GameState.Playing:
                 case GameState.Countdown: RefreshHud(); break;
+                case GameState.Settings:
+                    // Options de confidentialité UMP (RGPD) : visibles
+                    // uniquement si le statut UMP l'exige, réévalué à
+                    // chaque ouverture (le consentement arrive après la
+                    // construction de l'écran).
+                    if (_privacyOptionsButton != null)
+                        _privacyOptionsButton.gameObject.SetActive(
+                            RewardedAdService.PrivacyOptionsRequired);
+                    break;
             }
             RefreshBalances();
 
@@ -702,8 +753,10 @@ namespace PereNoelDash
 
         /// <summary>
         /// Petit message de confirmation. Positionné dans une bande libre
-        /// selon l'écran (jamais sur un bouton/texte) : bas au-dessus de la
-        /// nav en menu, zone héros en sélection, haut libre en game over.
+        /// selon l'écran (jamais sur un bouton/texte ni sur le héros) :
+        /// bas au-dessus de la nav en menu, bande de l'indice de rotation
+        /// en sélection (sous les pieds, 3.1 : avant il barrait le corps
+        /// du héros — capture Amira 3.0.0), haut libre en game over.
         /// </summary>
         public void ShowToast(string message)
         {
@@ -711,13 +764,34 @@ namespace PereNoelDash
             EnsureBuilt();
             if (_toast == null) return;
             if (_current == GameState.CharacterSelect)
-                UiFactory.SetRect(_toast, 0.5f, 0.5f, 0f, 180f, 760f, 92f);
+            {
+                // Bande de l'indice de rotation, indice masqué le temps
+                // du toast (avant : toast posé SUR l'indice, 3.1).
+                float hintY = _characterSelect != null
+                    ? _characterSelect.HintCenterY : 734f;
+                if (_characterSelect != null)
+                    _characterSelect.SetHintVisible(false);
+                UiFactory.SetRect(_toast, 0.5f, 0f, 0f, hintY, 780f, 56f);
+            }
             else if (_current == GameState.CircuitSelect)
-                UiFactory.SetRect(_toast, 0.5f, 0f, 0f, 452f, 860f, 92f);
+                // Bande libre entre navigation (<= 154) et bouton JOUER
+                // circuits (>= 234) ; le badge MODE TEST est à 380..436,
+                // la grille resserrée au-dessus : aucun recouvrement.
+                UiFactory.SetRect(_toast, 0.5f, 0f, 0f, 194f, 780f, 64f);
             else if (_current == GameState.GameOver)
-                UiFactory.SetRect(_toast, 0.5f, 1f, 0f, -96f, 760f, 80f);
+                // Sous titre/badge TEST (-168) : pas de superposition.
+                UiFactory.SetRect(_toast, 0.5f, 1f, 0f, -248f, 760f, 72f);
+            else if ((_current == GameState.Home && _safeRoot != null
+                      && _safeRoot.rect.height < 2320f)
+                     || _current == GameState.Help)
+                // Accueil non long : la bande toast habituelle est prise
+                // par le bouton JOUER resserré (bas à 161 en court, 247
+                // en long) ; aide : la carte descend à 140 en court.
+                // Le toast éphémère couvre le centre de la navigation
+                // (non interactif, 2 s).
+                UiFactory.SetRect(_toast, 0.5f, 0f, 0f, 82f, 760f, 64f);
             else
-                UiFactory.SetRect(_toast, 0.5f, 0f, 0f, 198f, 800f, 72f);
+                UiFactory.SetRect(_toast, 0.5f, 0f, 0f, 198f, 760f, 64f);
             _toastText.text = message;
             _toast.gameObject.SetActive(true);
             if (_toastRoutine != null) StopCoroutine(_toastRoutine);
@@ -974,6 +1048,10 @@ namespace PereNoelDash
             BuildGameOverScreen(NewScreen(GameState.GameOver));
             BuildCountdownScreen(NewScreen(GameState.Countdown));
             BuildOverlays();
+            // Layouts responsive une fois tous les écrans construits
+            // (l'appel dans BuildHomeScreen ne couvre que l'accueil).
+            _lastLayoutHeight = -1f;
+            ApplyResponsiveLayouts();
             RefreshAll();
         }
 
@@ -1117,22 +1195,32 @@ namespace PereNoelDash
         // ==================================================================
         private void BuildHomeScreen(RectTransform screen)
         {
-            // Présentation cinématographique : golden hour + néons +
-            // rayons derrière le héros + étincelles (composition trailer).
-            UiFactory.CinematicBackdrop(screen, DesignSystem.ElectricCyan);
-            UiFactory.HeroBurst(screen, "HomeHeroBurst", DesignSystem.PremiumGold,
-                0.5f, 0.5f, 0f, -60f, 1180f);
-            UiFactory.TopGradient(screen, 820f, 0.62f);
-            UiFactory.BottomGradient(screen, 1080f, 0.82f);
-            UiFactory.Snowfall(screen, "HomeSnow", 40);
-            UiFactory.Sparkles(screen, "HomeSparkles", 30);
+            // Présentation 3.1 : le héros 3D est derrière le Canvas, donc
+            // aucun voile UI sur sa fenêtre (avant : rayons de soleil sur
+            // le torse, dégradés 820/1080, neige/étincelles sur le visage,
+            // vignette). Ambiance en coins uniquement, dégradés bornés
+            // aux bandes logo (haut) et cartes/nav (bas).
+            // Glows de coin resserrés (3.1, comme la sélection) : bord
+            // intérieur à x ~80/1000, hors bras levés de Santa.
+            UiFactory.Glow(screen, "HomeGlowTopLeft",
+                new Color(1f, 0.62f, 0.28f, 0.13f), 0f, 1f, -150f, -110f, 460f, 460f);
+            UiFactory.Glow(screen, "HomeGlowTopRight",
+                new Color(0.15f, 0.75f, 1f, 0.12f), 1f, 1f, 150f, -110f, 460f, 460f);
+            UiFactory.Glow(screen, "HomeGlowBottomLeft",
+                new Color(0.15f, 0.75f, 1f, 0.09f), 0f, 0f, -150f, 30f, 460f, 460f);
+            UiFactory.Glow(screen, "HomeGlowBottomRight",
+                new Color(1f, 0.30f, 0.72f, 0.08f), 1f, 0f, 150f, 30f, 460f, 460f);
+            UiFactory.TopGradient(screen, 420f, 0.62f);
+            UiFactory.BottomGradient(screen, 700f, 0.82f);
             AddBalances(screen, withSettingsAndHelp: true);
 
             // Logo officiel FROST RUN (lettres de glace, contour or, ruban
             // rouge ENDLESS ADVENTURE) — repli titre texte si asset absent.
-            UiFactory.Glow(screen, "LogoGlow", new Color(0.35f, 0.80f, 1f, 0.40f),
-                0.5f, 1f, 0f, -382f, 920f, 720f);
-            RectTransform logo = UiFactory.LogoImage(screen, "HomeLogo", 0.5f, 1f, 0f, -382f, 620f);
+            _homeLogoGlow = UiFactory.Glow(screen, "LogoGlow",
+                new Color(0.35f, 0.80f, 1f, 0.28f),
+                0.5f, 1f, 0f, -370f, 780f, 560f).rectTransform;
+            RectTransform logo = UiFactory.LogoImage(screen, "HomeLogo", 0.5f, 1f, 0f, -370f, 580f);
+            _homeLogo = logo;
             if (logo != null)
             {
                 logo.gameObject.AddComponent<UiFloaty>().Amplitude = 7f;
@@ -1152,18 +1240,44 @@ namespace PereNoelDash
                 UiFactory.RibbonBanner(screen, "TitleRibbon", "ENDLESS ADVENTURE",
                     0.5f, 1f, 0f, -584f, 820f, 92f, 52);
             }
-            RectTransform taglineBg = UiFactory.Rect(screen, "TaglineBg", 0.5f, 1f, 0f, -682f, 920f, 80f);
+            // Accès Club Frost depuis l'accueil (même prix qu'en boutique).
+            // Pastille Club resserrée (3.1) : à 340 centrée -186 elle
+            // recouvrait le coin du logo en écran long ; 260 centrée
+            // -133 (échelle responsive 0,92) => x 830..1064, logo
+            // x 250..830 : zones disjointes, sous aide/réglages.
+            RectTransform clubPill = UiFactory.Rect(screen, "ClubPill", 1f, 1f, -133f, -196f, 260f, 80f);
+            _homeClubPill = clubPill;
+            UiFactory.OutlinePanel(clubPill, "ClubPillBg",
+                DesignSystem.WithAlpha(DesignSystem.Hex(0x7C3AED), 0.92f),
+                DesignSystem.PremiumGold, 40, 4f);
+            _homeClubLabel = UiFactory.Label(clubPill, "ClubPillLabel",
+                Localization.T("club_home_pill"), 38, DesignSystem.SoftWhite);
+            UiFactory.ApplyButtonFont(_homeClubLabel);
+            _homeClubLabel.rectTransform.offsetMin = new Vector2(16f, 4f);
+            _homeClubLabel.rectTransform.offsetMax = new Vector2(-16f, -4f);
+            UiFactory.FitText(_homeClubLabel, 24);
+            UiFactory.AddShadow(_homeClubLabel, 0f, -3f, 0.45f);
+            UiFactory.TapArea(clubPill, () =>
+            {
+                PlaySfx("ui_click");
+                ShowShopTab(4);
+            });
+
+            RectTransform taglineBg = UiFactory.Rect(screen, "TaglineBg", 0.5f, 1f, 0f, -662f, 920f, 80f);
+            _homeTaglineBg = taglineBg;
             UiFactory.OutlinePanel(taglineBg, "Bg",
                 DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.82f),
                 DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.65f), 36, 4f);
             Text tagline = UiFactory.LabelAt(screen, "Tagline", Localization.T("game_tagline"),
-                46, DesignSystem.ElectricCyan, 0.5f, 1f, 0f, -644f, 900f, 76f);
+                46, DesignSystem.ElectricCyan, 0.5f, 1f, 0f, -624f, 900f, 76f);
             UiFactory.ApplyButtonFont(tagline);
+            _homeTagline = tagline.rectTransform;
             UiFactory.FitText(tagline, 28);
             UiFactory.AddShadow(tagline, 0f, -4f, 0.5f);
 
             // Chip héros / circuit sélectionnés (centre bas, sous le héros 3D)
             RectTransform chip = UiFactory.Rect(screen, "HeroChip", 0.5f, 0f, 0f, 784f, 860f, 140f);
+            _homeHeroChip = chip;
             UiFactory.OutlinePanel(chip, "ChipBg", DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.88f), DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.55f), 64, 4f);
             _homeHeroAvatarHost = UiFactory.Rect(chip, "AvatarHost", 0f, 0.5f, 78f, 0f, 118f, 118f);
             _homeHeroName = UiFactory.LabelAt(chip, "HeroName", string.Empty, 56, DesignSystem.SoftWhite,
@@ -1183,6 +1297,7 @@ namespace PereNoelDash
 
             // Missions du jour (carte compacte)
             RectTransform missionsCard = UiFactory.Rect(screen, "DailyMissions", 0.5f, 0f, 0f, 558f, 940f, 300f);
+            _homeMissionsCard = missionsCard;
             UiFactory.OutlinePanel(missionsCard, "CardBg", DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.90f), DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.45f), 44, 4f);
             Text missionsTitle = UiFactory.LabelAt(missionsCard, "Title", "★  " + Localization.T("daily_missions"),
                 50, DesignSystem.PremiumGold, 0f, 1f, 44f, -34f, 700f, 56f, TextAnchor.MiddleLeft);
@@ -1219,6 +1334,7 @@ namespace PereNoelDash
 
             // Gros bouton JOUER (halo doré pulsant derrière)
             RectTransform playGlow = UiFactory.Rect(screen, "PlayGlow", 0.5f, 0f, 0f, 330f, 740f, 164f);
+            _homePlayGlow = playGlow;
             Image glowImage = UiFactory.Panel(playGlow, "GlowBg",
                 DesignSystem.WithAlpha(DesignSystem.PremiumGold, 0.35f), 105);
             playGlow.gameObject.AddComponent<UiPulse>().Amplitude = 0.06f;
@@ -1226,13 +1342,15 @@ namespace PereNoelDash
             glowPulse.Target = glowImage;
             // Pas de UiPulse sur le bouton : il écraserait l'échelle de
             // pression (UiButtonFx). Le halo doré pulse à la place.
-            UiFactory.ButtonAt(screen, "PlayButton", "▶  " + Localization.T("play"),
+            Button playButton = UiFactory.ButtonAt(screen, "PlayButton", "▶  " + Localization.T("play"),
                 DesignSystem.PremiumGold, DesignSystem.MidnightNavy,
                 0.5f, 0f, 0f, 330f, 720f, 156f, 96, StartRun, radius: 78);
+            _homePlayButton = playButton.GetComponent<RectTransform>();
 
             // Record en pastille sous le slogan (libère la bande basse :
             // nav 10..154, toast 162..234, JOUER 258..402, missions 408..708).
-            RectTransform bestPill = UiFactory.Rect(screen, "BestScorePill", 0.5f, 1f, 0f, -786f, 540f, 72f);
+            RectTransform bestPill = UiFactory.Rect(screen, "BestScorePill", 0.5f, 1f, 0f, -772f, 540f, 72f);
+            _homeBestPill = bestPill;
             UiFactory.OutlinePanel(bestPill, "PillBg",
                 DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.82f),
                 DesignSystem.WithAlpha(DesignSystem.PremiumGold, 0.65f), 36, 4f);
@@ -1243,8 +1361,8 @@ namespace PereNoelDash
             UiFactory.AddShadow(_homeBestScore, 0f, -3f, 0.45f);
 
             AddBottomNav(screen, GameState.Home);
-            // Vignette cinéma par-dessus tout (non interactive).
-            UiFactory.Vignette(screen, 0.50f);
+            // Pas de vignette plein écran : elle assombrissait le héros.
+            ApplyResponsiveLayouts();
         }
 
         private void RefreshHome()
@@ -1274,6 +1392,9 @@ namespace PereNoelDash
             }
             if (_homeBestScore != null)
                 _homeBestScore.text = "★ " + Localization.T("best_score", FormatNumber(BestScore()));
+            if (_homeClubLabel != null)
+                _homeClubLabel.text = Localization.T(PremiumAccess.IsPremium
+                    ? "club_home_pill_active" : "club_home_pill");
 
             List<MissionView> daily = MissionViews(daily: true, max: 3);
             for (int i = 0; i < daily.Count && i < _homeMissionLabels.Count; i++)
@@ -1295,6 +1416,124 @@ namespace PereNoelDash
                     _homeMissionGauges[i].Set01(mission.Target > 0 ? progress / (float)mission.Target : 1f);
                 }
             }
+        }
+
+        // ==================================================================
+        // Layouts responsive 3.1 (accueil / boutique / game over)
+        // Canvas match-width : la hauteur utile vaut 1920 en 1080x1920 et
+        // 720x1280, 2400 en 1080x2400. Les écrans sont dessinés pour
+        // 2400 ; sur écran court on resserre les blocs haut/bas pour
+        // qu'aucun élément ne recouvre le héros ni un autre élément
+        // (avant : record sur le visage et chip sur le torse à l'accueil
+        // 1080x1920, Continuer dans les missions au game over, cartes
+        // accessoires sous le toast en boutique). t = 0 (long) -> 1 (court).
+        // ==================================================================
+        private void ApplyResponsiveLayouts()
+        {
+            if (_safeRoot == null) return;
+            float height = _safeRoot.rect.height;
+            if (height < 100f) return;
+            _lastLayoutHeight = height;
+            // t aligné sur l'aspect caméra (GameBootstrap.MenuFraming
+            // interpole entre aspect 1,78 et 2,22, soit hauteur canvas
+            // 1920..2400 en match-width) : l'ancien t saturé dès 2250
+            // laissait le chip trop haut aux formats intermédiaires
+            // (marge pieds 22 à 2220, revue P0-2).
+            float t = Mathf.Clamp01((2400f - height) / 480f);
+
+            // --- Accueil : marge sous les pieds >= 60 à tous les
+            // formats (projection caméra menu FOV 56 : pieds à 897 en
+            // 2400 / 745 en 1920, haut du chip à 834 / 684) et tête
+            // libre sous la pastille record (marge >= 73). Logo, slogan
+            // et club disjoints en long comme en court.
+            if (_homeLogo != null)
+            {
+                float logoWidth = Mathf.Lerp(580f, 470f, t);
+                _homeLogo.sizeDelta = new Vector2(logoWidth, logoWidth * 1876f / 2232f);
+                Vector2 logoPos = new Vector2(0f, Mathf.Lerp(-370f, -318f, t));
+                _homeLogo.anchoredPosition = logoPos;
+                UiFloaty floaty = _homeLogo.GetComponent<UiFloaty>();
+                if (floaty != null) floaty.SetBasePosition(logoPos);
+            }
+            if (_homeLogoGlow != null)
+            {
+                _homeLogoGlow.sizeDelta = new Vector2(
+                    Mathf.Lerp(780f, 640f, t), Mathf.Lerp(560f, 480f, t));
+                _homeLogoGlow.anchoredPosition =
+                    new Vector2(0f, Mathf.Lerp(-370f, -318f, t));
+            }
+            if (_homeClubPill != null)
+            {
+                _homeClubPill.anchoredPosition = new Vector2(
+                    Mathf.Lerp(-133f, -120f, t), -196f);
+                SetResponsiveScale(_homeClubPill, Mathf.Lerp(0.92f, 0.80f, t));
+            }
+            SetRectY(_homeTaglineBg, Mathf.Lerp(-662f, -560f, t));
+            SetRectY(_homeTagline, Mathf.Lerp(-624f, -522f, t));
+            SetRectY(_homeBestPill, Mathf.Lerp(-772f, -648f, t));
+            SetRectY(_homeHeroChip, Mathf.Lerp(770f, 622f, t));
+            SetResponsiveScale(_homeHeroChip, Mathf.Lerp(0.92f, 0.88f, t));
+            SetRectY(_homeMissionsCard, Mathf.Lerp(550f, 430f, t));
+            SetResponsiveScale(_homeMissionsCard, Mathf.Lerp(0.92f, 0.80f, t));
+            SetRectY(_homePlayGlow, Mathf.Lerp(322f, 230f, t));
+            SetResponsiveScale(_homePlayGlow, Mathf.Lerp(0.96f, 0.88f, t));
+            SetRectY(_homePlayButton, Mathf.Lerp(322f, 230f, t));
+            SetResponsiveScale(_homePlayButton, Mathf.Lerp(0.96f, 0.88f, t));
+
+            // --- Sélections héros / circuits : piles resserrées en
+            // écran court (fenêtre héros et badge MODE TEST libérés).
+            if (_characterSelect != null) _characterSelect.ApplyResponsive(t);
+            if (_circuitSelect != null) _circuitSelect.ApplyResponsive(t);
+
+            // --- Boutique : contenu resserré sur écran court (cartes
+            // accessoires au-dessus du toast, chips sous les onglets).
+            if (_shopContent != null)
+                _shopContent.localScale = Vector3.one * Mathf.Lerp(1f, 0.94f, t);
+
+            // --- Game over : carte raccourcie (son contenu tient en
+            // ~1214) et boutons remontés dans la bande basse libre.
+            if (_goCard != null)
+            {
+                _goCard.sizeDelta = new Vector2(940f, Mathf.Lerp(1500f, 1300f, t));
+                SetRectY(_goCard, Mathf.Lerp(60f, 122f, t));
+            }
+            SetButtonY(_continueButton, Mathf.Lerp(432f, 360f, t), Mathf.Lerp(140f, 132f, t));
+            // Hauteur pub >= 100 : à 76 le libellé était coupé (QA multi-tailles).
+            SetButtonY(_gameOverAdButton, Mathf.Lerp(300f, 238f, t), 100f);
+            SetButtonY(_goReplayButton, Mathf.Lerp(152f, 108f, t), 140f);
+            SetButtonY(_goHomeButton, Mathf.Lerp(152f, 108f, t), 140f);
+        }
+
+        private static void SetRectY(RectTransform rt, float y)
+        {
+            if (rt == null) return;
+            Vector2 pos = rt.anchoredPosition;
+            pos.y = y;
+            rt.anchoredPosition = pos;
+        }
+
+        private static void SetButtonY(Button button, float y, float height)
+        {
+            if (button == null) return;
+            RectTransform rt = button.GetComponent<RectTransform>();
+            if (rt == null) return;
+            SetRectY(rt, y);
+            Vector2 size = rt.sizeDelta;
+            size.y = height;
+            rt.sizeDelta = size;
+        }
+
+        /// <summary>Échelle responsive + échelles de repos des animations
+        /// attachées (pression/pulsation), sinon elles reviennent à 1.</summary>
+        private static void SetResponsiveScale(RectTransform rt, float scale)
+        {
+            if (rt == null) return;
+            Vector3 value = Vector3.one * scale;
+            rt.localScale = value;
+            UiButtonFx fx = rt.GetComponent<UiButtonFx>();
+            if (fx != null) fx.SetBaseScale(value);
+            UiPulse pulse = rt.GetComponent<UiPulse>();
+            if (pulse != null) pulse.SetBaseScale(value);
         }
 
         // ==================================================================
@@ -1447,30 +1686,9 @@ namespace PereNoelDash
             UiCharacterInfo hero = FocusedCharacter();
             if (!hero.IsOwned)
             {
-                if (StarBalance() < hero.PriceStars)
-                {
-                    PlaySfx("error");
-                    Haptics.Thud();
-                    if (_characterSelect != null) _characterSelect.ShakeAction();
-                    ShowToast(Localization.T("not_enough_stars") + "  ★ "
-                        + FormatNumber(StarBalance()) + " / " + FormatNumber(hero.PriceStars));
-                    return;
-                }
-                if (TryUnlockCharacter(hero))
-                {
-                    PlaySfx("purchase");
-                    Haptics.Vibrate();
-                    ShowToast(Localization.T("hero_unlocked", hero.DisplayName));
-                    SelectCharacter(hero, celebrate: true);
-                }
-                else
-                {
-                    PlaySfx("error");
-                    if (_characterSelect != null) _characterSelect.ShakeAction();
-                }
-                RefreshCharacterSelect();
-                RefreshHome();
-                RefreshBalances();
+                if (_characterSelect != null && StarBalance() < hero.PriceStars)
+                    _characterSelect.ShakeAction();
+                RequestHeroPurchase(hero);
                 return;
             }
             SelectCharacter(hero, celebrate: true);
@@ -1485,10 +1703,9 @@ namespace PereNoelDash
             UiCharacterInfo hero = FocusedCharacter();
             if (!hero.IsOwned)
             {
-                PlaySfx("error");
-                Haptics.Thud();
                 if (_characterSelect != null) _characterSelect.ShakePlay();
-                ShowToast(Localization.T("hero_locked_hint", hero.DisplayName));
+                // Héros verrouillé : proposition commerciale claire, pas un refus sec.
+                RequestHeroPurchase(hero);
                 return;
             }
             SelectCharacter(hero, celebrate: false);
@@ -1499,24 +1716,39 @@ namespace PereNoelDash
         /// Déblocage fonctionnel : provider personnages si branché, sinon
         /// débit d'étoiles via EconomyManager réel + possession persistée.
         /// </summary>
-        private bool TryUnlockCharacter(UiCharacterInfo hero)
+        private bool TryUnlockCharacter(UiCharacterInfo hero, bool withGifts = false)
         {
             if (UiIntegration.Characters != null)
             {
-                try { return UiIntegration.Characters.TryUnlock(hero.Id); }
+                try
+                {
+                    CharacterRosterAdapter adapter = UiIntegration.Characters as CharacterRosterAdapter;
+                    if (withGifts && adapter != null) return adapter.TryUnlockWithGifts(hero.Id);
+                    if (withGifts) return false;
+                    return UiIntegration.Characters.TryUnlock(hero.Id);
+                }
                 catch { return false; }
             }
-            if (hero.PriceStars > 0)
+            int price = withGifts ? hero.PriceGifts : hero.PriceStars;
+            if (price > 0)
             {
-                object economy = ServiceObject("Economy");
-                object result;
-                bool spent = economy != null
-                    && TryCallMethod(economy, "SpendStars", out result, hero.PriceStars)
-                    && result is bool && (bool)result;
-                if (!spent)
+                if (withGifts)
                 {
-                    if (StarBalance() < hero.PriceStars) return false;
-                    AddStars(-hero.PriceStars);
+                    if (GiftBalance() < price) return false;
+                    AddGifts(-price);
+                }
+                else
+                {
+                    object economy = ServiceObject("Economy");
+                    object result;
+                    bool spent = economy != null
+                        && TryCallMethod(economy, "SpendStars", out result, price)
+                        && result is bool && (bool)result;
+                    if (!spent)
+                    {
+                        if (StarBalance() < price) return false;
+                        AddStars(-price);
+                    }
                 }
             }
             UiIntegration.MarkOwnedFallback(hero.Id);
@@ -1583,9 +1815,14 @@ namespace PereNoelDash
         // ==================================================================
         private void BuildShopScreen(RectTransform screen)
         {
-            UiFactory.TopGradient(screen, 560f, 0.82f);
-            UiFactory.BottomGradient(screen, 1500f, 0.94f);
-            UiFactory.Snowfall(screen, "ShopSnow", 24);
+            // Fond assombri uniforme (3.1) : avant, le héros 3D et la
+            // piste perçaient entre les cartes (visage en lambeau entre
+            // deux tenues, capture Redmi) — la boutique est un écran de
+            // cartes, pas de présentation héros.
+            UiFactory.Dim(screen, 0.62f);
+            UiFactory.TopGradient(screen, 420f, 0.82f);
+            UiFactory.BottomGradient(screen, 900f, 0.88f);
+            UiFactory.Snowfall(screen, "ShopSnow", 12);
             AddHeader(screen, "shop_title", () => ShowScreen(GameState.Home));
 
             Text coins = UiFactory.CoinBalancePill(screen, "ShopCoins",
@@ -1598,13 +1835,13 @@ namespace PereNoelDash
                 0.5f, 1f, 330f, -192f, 300f, 88f);
             _starBalanceTexts.Add(stars);
 
-            string[] tabKeys = { "shop_tab_heroes", "shop_tab_skins", "shop_tab_upgrades", "shop_tab_currency" };
+            string[] tabKeys = { "shop_tab_heroes", "shop_tab_skins", "shop_tab_upgrades", "shop_tab_currency", "shop_tab_club" };
             for (int i = 0; i < tabKeys.Length; i++)
             {
                 int captured = i;
                 Button tab = UiFactory.ButtonAt(screen, "ShopTab" + i, Localization.T(tabKeys[i]),
-                    DesignSystem.DeepBlue, DesignSystem.SoftWhite,
-                    0.5f, 1f, -363f + i * 242f, -308f, 230f, 104f, 42,
+                    i == 4 ? DesignSystem.Hex(0x7C3AED) : DesignSystem.DeepBlue, DesignSystem.SoftWhite,
+                    0.5f, 1f, -392f + i * 196f, -308f, 184f, 104f, 38,
                     () => { PlaySfx("ui_click"); _shopTab = captured; RefreshShop(); }, radius: 52);
                 _shopTabButtons.Add(tab);
             }
@@ -1614,10 +1851,10 @@ namespace PereNoelDash
         }
 
         /// <summary>Affiche la boutique sur un onglet (0 héros, 1 tenues,
-        /// 2 bonus, 3 monnaies) — navigation directe pour captures/tests.</summary>
+        /// 2 bonus, 3 monnaies, 4 Club Frost) — navigation directe captures/tests.</summary>
         public void ShowShopTab(int tab)
         {
-            _shopTab = Mathf.Clamp(tab, 0, 3);
+            _shopTab = Mathf.Clamp(tab, 0, 4);
             ShowScreen(GameState.Shop);
         }
 
@@ -1632,6 +1869,7 @@ namespace PereNoelDash
                 case 0: BuildShopHeroes(); break;
                 case 2: BuildShopUpgrades(); break;
                 case 3: BuildShopCurrency(); break;
+                case 4: BuildShopClub(); break;
                 default: BuildShopSkins(); break;
             }
             RefreshBalances();
@@ -1675,8 +1913,14 @@ namespace PereNoelDash
                 Text power = UiFactory.LabelAt(card, "Power", hero.PowerGlyph + " " + hero.PowerName,
                     36, DesignSystem.PremiumGold, 0f, 1f, 228f, -128f, 360f, 46f, TextAnchor.MiddleLeft);
                 UiFactory.FitText(power, 24);
-                Text track = UiFactory.LabelAt(card, "Track", "◆ " + hero.TrackName,
-                    34, DesignSystem.ElectricCyan, 0f, 1f, 228f, -172f, 360f, 42f, TextAnchor.MiddleLeft);
+                // Rareté + prix alternatif en cadeaux : mêmes chiffres en
+                // boutique, sélection et proposition commerciale.
+                string rarityLine = hero.IsOwned
+                    ? "◆ " + hero.TrackName
+                    : hero.Rarity + "  ·  ◆ " + FormatNumber(hero.PriceGifts);
+                Text track = UiFactory.LabelAt(card, "Track", rarityLine,
+                    34, hero.IsOwned ? DesignSystem.ElectricCyan : DesignSystem.PremiumGold,
+                    0f, 1f, 228f, -172f, 360f, 42f, TextAnchor.MiddleLeft);
                 UiFactory.FitText(track, 22);
 
                 string label;
@@ -1716,24 +1960,46 @@ namespace PereNoelDash
         {
             if (!hero.IsOwned)
             {
-                if (StarBalance() < hero.PriceStars || !TryUnlockCharacter(hero))
-                {
-                    PlaySfx("error");
-                    Haptics.Thud();
-                    ShowToast(Localization.T("not_enough_stars") + "  ★ "
-                        + FormatNumber(StarBalance()) + " / " + FormatNumber(hero.PriceStars));
-                    return;
-                }
-                PlaySfx("purchase");
-                ShowToast(Localization.T("hero_unlocked", hero.DisplayName));
+                RequestHeroPurchase(hero);
+                return;
             }
-            else
-            {
-                PlaySfx("equip");
-            }
+            PlaySfx("equip");
             SelectCharacter(hero, celebrate: false);
             _shopHeroKey = hero.Id;
             RefreshShop();
+            RefreshHome();
+            RefreshBalances();
+        }
+
+        /// <summary>Déblocage héros : confirmation si payable, sinon
+        /// proposition (cadeaux / échange / pub +25 / Club / Pass / gratuit).</summary>
+        private void RequestHeroPurchase(UiCharacterInfo hero)
+        {
+            RequestStarPurchase(
+                hero.DisplayName + " · " + hero.Rarity,
+                hero.PriceStars, hero.PriceGifts,
+                () => CompleteHeroUnlock(hero, withGifts: false),
+                () => CompleteHeroUnlock(hero, withGifts: true),
+                returnTab: 0);
+        }
+
+        private void CompleteHeroUnlock(UiCharacterInfo hero, bool withGifts)
+        {
+            if (TryUnlockCharacter(hero, withGifts))
+            {
+                PlaySfx("purchase");
+                Haptics.Vibrate();
+                ShowToast(Localization.T("hero_unlocked", hero.DisplayName));
+                SelectCharacter(hero, celebrate: true);
+                _shopHeroKey = hero.Id;
+            }
+            else
+            {
+                PlaySfx("error");
+                ShowToast(Localization.T(withGifts ? "not_enough_gifts" : "not_enough_stars"));
+            }
+            RefreshCharacterSelect();
+            if (_current == GameState.Shop) RefreshShop();
             RefreshHome();
             RefreshBalances();
         }
@@ -1833,20 +2099,20 @@ namespace PereNoelDash
         {
             if (!UiIntegration.IsStringItemOwned(acc.Id))
             {
-                if (StarBalance() < acc.Price)
-                {
-                    PlaySfx("error");
-                    ShowToast(Localization.T("not_enough_stars"));
-                    return;
-                }
-                AddStars(-acc.Price);
-                UiIntegration.MarkStringItemOwned(acc.Id);
-                PlaySfx("purchase");
+                RequestStarPurchase(Localization.T(acc.NameKey), acc.Price, 0,
+                    () =>
+                    {
+                        AddStars(-acc.Price);
+                        UiIntegration.MarkStringItemOwned(acc.Id);
+                        PlaySfx("purchase");
+                        UiIntegration.SetEquippedStringItem("accessory", acc.Id);
+                        ShowToast(Localization.T("toast_accessory"));
+                        RefreshShop();
+                        RefreshBalances();
+                    }, null, returnTab: 1);
+                return;
             }
-            else
-            {
-                PlaySfx("equip");
-            }
+            PlaySfx("equip");
             UiIntegration.SetEquippedStringItem("accessory", acc.Id);
             ShowToast(Localization.T("toast_accessory"));
             RefreshShop();
@@ -1951,28 +2217,24 @@ namespace PereNoelDash
                 RefreshHome();
                 return;
             }
-            if (StarBalance() < skin.Price)
-            {
-                PlaySfx("error");
-                Haptics.Thud();
-                ShowToast(Localization.T("not_enough_stars") + "  ★ " + FormatNumber(StarBalance())
-                    + " / " + FormatNumber(skin.Price));
-                return;
-            }
-            if (TryBuySkin(skin))
-            {
-                EquipSkin(skin);
-                PlaySfx("purchase");
-                ShowToast(Localization.T("toast_bought"));
-                RefreshShop();
-                RefreshHome();
-                RefreshBalances();
-            }
-            else
-            {
-                PlaySfx("error");
-                ShowToast(Localization.T("not_enough_stars"));
-            }
+            RequestStarPurchase(skin.Name, skin.Price, 0,
+                () =>
+                {
+                    if (TryBuySkin(skin))
+                    {
+                        EquipSkin(skin);
+                        PlaySfx("purchase");
+                        ShowToast(Localization.T("toast_bought"));
+                    }
+                    else
+                    {
+                        PlaySfx("error");
+                        ShowToast(Localization.T("not_enough_stars"));
+                    }
+                    RefreshShop();
+                    RefreshHome();
+                    RefreshBalances();
+                }, null, returnTab: 1);
         }
 
         // --- Onglet Bonus : améliorations de durée des power-ups ---
@@ -2041,20 +2303,21 @@ namespace PereNoelDash
             int level = UiIntegration.UpgradeLevel(upgrade.Id);
             if (level >= UiIntegration.MaxUpgradeLevel) return;
             int cost = UiIntegration.UpgradeCost(level);
-            if (StarBalance() < cost)
-            {
-                PlaySfx("error");
-                Haptics.Thud();
-                ShowToast(Localization.T("not_enough_stars"));
-                return;
-            }
-            AddStars(-cost);
-            UiIntegration.SetUpgradeLevel(upgrade.Id, level + 1);
-            PlaySfx("purchase");
-            Haptics.Vibrate();
-            ShowToast(Localization.T("upgrade_done", Localization.T(upgrade.NameKey), level + 1));
-            RefreshShop();
-            RefreshBalances();
+            RequestStarPurchase(
+                Localization.T(upgrade.NameKey) + " · "
+                    + Localization.T("upgrade_level", level + 1, UiIntegration.MaxUpgradeLevel),
+                cost, 0,
+                () =>
+                {
+                    AddStars(-cost);
+                    UiIntegration.SetUpgradeLevel(upgrade.Id, level + 1);
+                    PlaySfx("purchase");
+                    Haptics.Vibrate();
+                    ShowToast(Localization.T("upgrade_done",
+                        Localization.T(upgrade.NameKey), level + 1));
+                    RefreshShop();
+                    RefreshBalances();
+                }, null, returnTab: 2);
         }
 
         // --- Onglet Monnaies : échanges pièces/cadeaux/étoiles ---
@@ -2150,18 +2413,668 @@ namespace PereNoelDash
 
         private void OnExchangeAction(ExchangeDef exchange)
         {
+            string itemName = Localization.T(exchange.TitleKey);
+            int balance = CurrencyBalance(exchange.CostCurrency);
+            if (balance >= exchange.CostAmount)
+            {
+                ShowPurchaseConfirm(
+                    Localization.T("exchange_confirm_body",
+                        CurrencyGlyph(exchange.CostCurrency), FormatNumber(exchange.CostAmount),
+                        CurrencyGlyph(exchange.GainCurrency), FormatNumber(exchange.GainAmount)),
+                    CurrencyGlyph(exchange.CostCurrency) + " " + FormatNumber(exchange.CostAmount),
+                    Localization.T("offer_balance_after",
+                        CurrencyGlyph(exchange.CostCurrency) + " "
+                        + FormatNumber(balance - exchange.CostAmount)),
+                    () => CompleteExchange(exchange));
+                return;
+            }
+            // Solde insuffisant : même proposition commerciale (pub +25 si
+            // ce sont les étoiles qui manquent, Club/Pass, gratuit, retour).
+            var options = new List<OfferOption>();
+            if (exchange.CostCurrency == "stars" && RewardedAdService.CanWatch)
+                options.Add(Option(Localization.T("ad_offer"),
+                    Localization.T(RewardedAdService.RealAdReady ? "ad_offer_sub_real" : "ad_offer_sub", RewardedAdService.RemainingToday),
+                    DesignSystem.SuccessGreen, () => RequestRewardedAd(null)));
+            options.Add(Option(Localization.T("offer_club"),
+                Localization.T("offer_club_sub"),
+                DesignSystem.Hex(0x7C3AED), () => ShowShopTab(4)));
+            options[options.Count - 1].Fg = DesignSystem.SoftWhite;
+            options.Add(Option(Localization.T("offer_earn_free"),
+                Localization.T("offer_earn_free_sub"),
+                DesignSystem.DeepBlue, () =>
+                {
+                    _statsTabActive = false;
+                    ShowScreen(GameState.Missions);
+                }));
+            options[options.Count - 1].Fg = DesignSystem.SoftWhite;
+            options.Add(Option(Localization.T("offer_back_shop"), null,
+                DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.8f),
+                () => ShowShopTab(3)));
+            options[options.Count - 1].Fg = DesignSystem.SoftWhite;
+            string bodyKey = exchange.CostCurrency == "gifts" ? "offer_missing_gifts_body"
+                : exchange.CostCurrency == "coins" ? "offer_missing_coins_body"
+                : "offer_missing_body";
+            PlaySfx("error");
+            Haptics.Thud();
+            ShowOfferModal(Localization.T("offer_missing_title"),
+                Localization.T(bodyKey, itemName, FormatNumber(exchange.CostAmount),
+                    FormatNumber(balance), FormatNumber(exchange.CostAmount - balance)),
+                exchange.CostAmount > 0 ? balance / (float)exchange.CostAmount : 1f,
+                CurrencyGlyph(exchange.CostCurrency) + " " + FormatNumber(balance)
+                    + " / " + FormatNumber(exchange.CostAmount),
+                options, Localization.T("offer_test_note"));
+        }
+
+        private void CompleteExchange(ExchangeDef exchange)
+        {
             if (!SpendCurrency(exchange.CostCurrency, exchange.CostAmount))
             {
                 PlaySfx("error");
-                Haptics.Thud();
-                ShowToast(Localization.T(exchange.CostCurrency == "gifts" ? "not_enough_gifts"
-                    : exchange.CostCurrency == "coins" ? "not_enough_coins" : "not_enough_stars"));
+                ShowToast(Localization.T("not_enough_stars"));
                 return;
             }
             GrantCurrency(exchange.GainCurrency, exchange.GainAmount);
             PlaySfx("purchase");
             ShowToast(Localization.T("exchange_done") + "  " + CurrencyGlyph(exchange.GainCurrency)
                 + " +" + FormatNumber(exchange.GainAmount));
+            RefreshShop();
+            RefreshHome();
+            RefreshBalances();
+        }
+
+        // ==================================================================
+        // Proposition commerciale + confirmation d'achat (3.1)
+        // Règle Mustapha : aucun achat sans confirmation explicite. Si le
+        // solde ne suffit pas, proposition claire : payer avec les cadeaux
+        // disponibles, compléter par échange, pub récompensée volontaire
+        // +25 étoiles, découvrir Club Frost / Pass, gagner gratuitement
+        // (missions), ou retour boutique. Achats $ = simulation TEST.
+        // ==================================================================
+        private class OfferOption
+        {
+            public string Label;
+            public string Sub;
+            public Color Bg;
+            public Color Fg;
+            public Action OnTap;
+        }
+
+        private Coroutine _adRoutine;
+
+        private void CloseOfferModal()
+        {
+            if (_adRoutine != null) { StopCoroutine(_adRoutine); _adRoutine = null; }
+            if (_offerModal != null) _offerModal.gameObject.SetActive(false);
+        }
+
+        private void ShowOfferModal(string title, string body, float progress01,
+            string progressLabel, List<OfferOption> options, string footer)
+        {
+            if (_offerModal == null || _offerCard == null) return;
+            if (_adRoutine != null) { StopCoroutine(_adRoutine); _adRoutine = null; }
+            ClearChildren(_offerCard);
+            int count = options != null ? options.Count : 0;
+            float height = 470f + count * 146f + 84f;
+            UiFactory.SetRect(_offerCard, 0.5f, 0.5f, 0f, 0f, 960f, height);
+            UiFactory.OutlinePanel(_offerCard, "OfferBg",
+                DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.98f),
+                DesignSystem.PremiumGold, 52, 6f);
+            Text titleText = UiFactory.LabelAt(_offerCard, "OfferTitle", title, 56,
+                DesignSystem.PremiumGold, 0.5f, 1f, 0f, -44f, 800f, 72f);
+            UiFactory.ApplyButtonFont(titleText);
+            UiFactory.FitText(titleText, 34);
+            UiFactory.AddShadow(titleText, 0f, -4f, 0.5f);
+            UiFactory.IconButtonAt(_offerCard, "OfferClose", "✕",
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.9f),
+                DesignSystem.SoftWhite, 1f, 1f, -64f, -64f, 84f, 44,
+                () => { PlaySfx("ui_back"); CloseOfferModal(); });
+            Text bodyText = UiFactory.LabelAt(_offerCard, "OfferBody", body, 38,
+                DesignSystem.SoftWhite, 0.5f, 1f, 0f, -140f, 840f, 150f,
+                TextAnchor.UpperCenter, bold: false);
+            UiFactory.FitTextMultiline(bodyText, 27);
+            float y = -318f;
+            if (progress01 >= 0f)
+            {
+                UiGauge gauge = UiFactory.ProgressBar(_offerCard, "OfferProgress",
+                    DesignSystem.PremiumGold, 0.5f, 1f, 0f, y - 18f, 800f, 30f);
+                gauge.Set01(Mathf.Clamp01(progress01));
+                Text progressText = UiFactory.LabelAt(_offerCard, "OfferProgressLabel",
+                    progressLabel, 36, DesignSystem.ElectricCyan,
+                    0.5f, 1f, 0f, y - 58f, 840f, 48f);
+                UiFactory.FitText(progressText, 26);
+                y -= 128f;
+            }
+            for (int i = 0; i < count; i++)
+            {
+                OfferOption option = options[i];
+                string label = string.IsNullOrEmpty(option.Sub)
+                    ? option.Label : option.Label + "\n" + option.Sub;
+                OfferOption captured = option;
+                Button optionButton = UiFactory.ButtonAt(_offerCard,
+                    "OfferOption" + i, label,
+                    option.Bg, option.Fg, 0.5f, 1f, 0f, y - 62f, 860f, 124f, 40,
+                    () =>
+                    {
+                        PlaySfx("ui_click");
+                        CloseOfferModal();
+                        if (captured.OnTap != null) captured.OnTap();
+                    }, radius: 44);
+                if (!string.IsNullOrEmpty(option.Sub))
+                {
+                    // Libellé + sous-texte : FitText mono-ligne de ButtonAt
+                    // écrasait tout à ~18 px (capture QA proposition).
+                    // Multi-ligne borné, plancher lisible 26.
+                    Text optionLabel =
+                        optionButton.GetComponentInChildren<Text>(true);
+                    if (optionLabel != null)
+                    {
+                        UiAutoFit autoFit =
+                            optionLabel.GetComponent<UiAutoFit>();
+                        if (autoFit != null) Destroy(autoFit);
+                        optionLabel.fontSize = 36;
+                        UiFactory.FitTextMultiline(optionLabel, 26);
+                    }
+                }
+                y -= 146f;
+            }
+            if (!string.IsNullOrEmpty(footer))
+            {
+                Text footerText = UiFactory.LabelAt(_offerCard, "OfferFooter", footer, 30,
+                    DesignSystem.MutedBlue, 0.5f, 0f, 0f, 26f, 860f, 64f,
+                    TextAnchor.MiddleCenter, bold: false);
+                UiFactory.FitTextMultiline(footerText, 22);
+            }
+            _offerModal.gameObject.SetActive(true);
+            _offerModal.SetAsLastSibling();
+            StartCoroutine(UiFactory.PopIn(_offerCard, 0.28f, 0.9f));
+        }
+
+        private OfferOption Option(string label, string sub, Color bg, Action onTap)
+        {
+            return new OfferOption
+            {
+                Label = label, Sub = sub, Bg = bg,
+                Fg = DesignSystem.MidnightNavy, OnTap = onTap
+            };
+        }
+
+        /// <summary>Confirmation explicite générique (aucun débit avant ce tap).</summary>
+        private void ShowPurchaseConfirm(string itemName, string priceLabel,
+            string balanceAfterLabel, Action onConfirm)
+        {
+            var options = new List<OfferOption>
+            {
+                Option(Localization.T("offer_confirm", priceLabel), balanceAfterLabel,
+                    DesignSystem.PremiumGold, onConfirm),
+                Option(Localization.T("offer_cancel"), null,
+                    DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.8f), null),
+            };
+            options[1].Fg = DesignSystem.SoftWhite;
+            ShowOfferModal(Localization.T("offer_confirm_title"), itemName,
+                -1f, null, options, Localization.T("offer_free_note"));
+        }
+
+        /// <summary>
+        /// Point d'entrée unique des achats en étoiles (héros, tenues,
+        /// accessoires, bonus). Solde suffisant : confirmation explicite.
+        /// Solde insuffisant : proposition commerciale complète.
+        /// buyWithStars/buyWithGifts ne sont appelés qu'après confirmation.
+        /// </summary>
+        private void RequestStarPurchase(string itemName, int priceStars, int priceGifts,
+            Action buyWithStars, Action buyWithGifts, int returnTab)
+        {
+            int stars = StarBalance();
+            if (stars >= priceStars)
+            {
+                ShowPurchaseConfirm(itemName,
+                    "★ " + FormatNumber(priceStars),
+                    Localization.T("offer_balance_after",
+                        "★ " + FormatNumber(stars - priceStars)),
+                    buyWithStars);
+                return;
+            }
+            int missing = priceStars - stars;
+            var options = new List<OfferOption>();
+            // 1) Payer avec les cadeaux disponibles (héros).
+            if (buyWithGifts != null && priceGifts > 0 && GiftBalance() >= priceGifts)
+            {
+                options.Add(Option(
+                    Localization.T("offer_pay_gifts", FormatNumber(priceGifts)),
+                    Localization.T("offer_pay_gifts_sub", FormatNumber(GiftBalance())),
+                    DesignSystem.CoralRed, () => ShowPurchaseConfirm(itemName,
+                        "◆ " + FormatNumber(priceGifts),
+                        Localization.T("offer_balance_after",
+                            "◆ " + FormatNumber(GiftBalance() - priceGifts)),
+                        buyWithGifts)));
+                options[options.Count - 1].Fg = DesignSystem.SoftWhite;
+            }
+            // 2) Compléter par échange cadeaux -> étoiles (50 ◆ = 200 ★).
+            int lots = Mathf.CeilToInt(missing / 200f);
+            int giftsNeeded = lots * 50;
+            if (buyWithStars != null && GiftBalance() >= giftsNeeded)
+            {
+                options.Add(Option(
+                    Localization.T("offer_complete_exchange",
+                        FormatNumber(giftsNeeded), FormatNumber(lots * 200)),
+                    Localization.T("offer_complete_exchange_sub"),
+                    DesignSystem.ElectricCyan, () => ShowPurchaseConfirm(itemName,
+                        "◆ " + FormatNumber(giftsNeeded) + " → ★ " + FormatNumber(priceStars),
+                        Localization.T("offer_balance_after",
+                            "★ " + FormatNumber(stars + lots * 200 - priceStars)),
+                        () =>
+                        {
+                            AddGifts(-giftsNeeded);
+                            AddStars(lots * 200);
+                            buyWithStars();
+                        })));
+            }
+            // 3) Pub récompensée volontaire +25 étoiles (TEST).
+            if (RewardedAdService.CanWatch)
+            {
+                options.Add(Option(Localization.T("ad_offer"),
+                    Localization.T(RewardedAdService.RealAdReady ? "ad_offer_sub_real" : "ad_offer_sub", RewardedAdService.RemainingToday),
+                    DesignSystem.SuccessGreen, () => RequestRewardedAd(null)));
+            }
+            // 4) Offres de déblocage : Club Frost puis Pass de saison.
+            options.Add(Option(Localization.T("offer_club"),
+                Localization.T("offer_club_sub"),
+                DesignSystem.Hex(0x7C3AED), () => ShowShopTab(4)));
+            options[options.Count - 1].Fg = DesignSystem.SoftWhite;
+            options.Add(Option(Localization.T("offer_pass"),
+                Localization.T("offer_pass_sub"),
+                DesignSystem.Hex(0xB45309), () => ShowShopTab(4)));
+            options[options.Count - 1].Fg = DesignSystem.SoftWhite;
+            // 5) Progression gratuite + retour boutique.
+            options.Add(Option(Localization.T("offer_earn_free"),
+                Localization.T("offer_earn_free_sub"),
+                DesignSystem.DeepBlue, () =>
+                {
+                    _statsTabActive = false;
+                    ShowScreen(GameState.Missions);
+                }));
+            options[options.Count - 1].Fg = DesignSystem.SoftWhite;
+            options.Add(Option(Localization.T("offer_back_shop"), null,
+                DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.8f),
+                () => ShowShopTab(returnTab)));
+            options[options.Count - 1].Fg = DesignSystem.SoftWhite;
+
+            PlaySfx("error");
+            Haptics.Thud();
+            ShowOfferModal(Localization.T("offer_missing_title"),
+                Localization.T("offer_missing_body", itemName,
+                    FormatNumber(priceStars), FormatNumber(stars), FormatNumber(missing)),
+                priceStars > 0 ? stars / (float)priceStars : 1f,
+                "★ " + FormatNumber(stars) + " / " + FormatNumber(priceStars),
+                options, Localization.T("offer_test_note"));
+        }
+
+        // ------------------------------------------------------------------
+        // Pub récompensée volontaire +25 étoiles (simulation TEST)
+        // ------------------------------------------------------------------
+        /// <summary>Confirmation explicite, puis visionnage simulé complet.</summary>
+        public void RequestRewardedAd(Action afterReward)
+        {
+            if (!RewardedAdService.CanWatch)
+            {
+                PlaySfx("error");
+                ShowToast(Localization.T("ad_limit_toast"));
+                return;
+            }
+            // Mode FIGÉ à la confirmation (revue économie P1) : le texte
+            // confirmé (vraie pub AdMob ou simulation TEST) est celui qui
+            // s'exécute. Si l'état change entre-temps, on refuse proprement
+            // au lieu de basculer en silence (vraie pub non consentie, ou
+            // crédit TEST gratuit après confirmation « vraie pub »).
+            bool real = RewardedAdService.RealAdReady;
+            var options = new List<OfferOption>
+            {
+                Option(Localization.T(real ? "ad_confirm_yes_real"
+                        : "ad_confirm_yes"), null,
+                    DesignSystem.SuccessGreen,
+                    () => ShowRewardedAd(afterReward, real)),
+                Option(Localization.T("offer_cancel"), null,
+                    DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.8f), null),
+            };
+            options[1].Fg = DesignSystem.SoftWhite;
+            ShowOfferModal(Localization.T("ad_confirm_title"),
+                Localization.T(real ? "ad_confirm_body_real"
+                        : "ad_confirm_body",
+                    RewardedAdService.RemainingToday),
+                -1f, null, options,
+                real ? null : Localization.T("offer_test_note"));
+        }
+
+        /// <summary>Vraie pub AdMob si prête (crédit uniquement depuis le
+        /// callback récompense SDK), sinon simulation TEST étiquetée.</summary>
+        private void ShowRewardedAd(Action afterReward, bool confirmedReal)
+        {
+            if (!confirmedReal)
+            {
+                // Simulation TEST confirmée : jamais remplacée par la
+                // vraie pub devenue prête entre-temps.
+                if (!DevTools.Enabled)
+                {
+                    ShowToast(Localization.T("ad_failed_toast"));
+                    return;
+                }
+                ShowAdSimulation(afterReward);
+                return;
+            }
+            bool shown = RewardedAdService.TryShowRealAd(
+                () => CompleteRewardedAd(afterReward, realAd: true),
+                () =>
+                {
+                    PlaySfx("ui_back");
+                    ShowToast(Localization.T("ad_abandoned_toast"));
+                },
+                () => ShowToast(Localization.T("ad_failed_toast")));
+            if (!shown)
+            {
+                // Vraie pub confirmée mais plus prête : aucun repli
+                // simulation, aucun crédit. L'utilisateur peut retenter.
+                ShowToast(Localization.T("ad_failed_toast"));
+            }
+        }
+
+        /// <summary>Crédit +25 après visionnage complet validé (simulation
+        /// TEST terminée ou récompense SDK AdMob). Seul chemin de crédit.</summary>
+        private void CompleteRewardedAd(Action afterReward, bool realAd = false)
+        {
+            if (RewardedAdService.CompleteWatch(realAd))
+            {
+                PlaySfx("purchase");
+                Haptics.Vibrate();
+                ShowToast(Localization.T("ad_reward_toast",
+                    RewardedAdService.RemainingToday));
+            }
+            else
+            {
+                ShowToast(Localization.T("ad_limit_toast"));
+            }
+            RefreshBalances();
+            RefreshHome();
+            if (_current == GameState.Shop) RefreshShop();
+            if (_current == GameState.Missions) RefreshMissionsScreen();
+            if (_current == GameState.GameOver) RefreshGameOver();
+            if (_current == GameState.CharacterSelect) RefreshCharacterSelect();
+            if (afterReward != null) afterReward();
+        }
+
+        /// <summary>Visionnage simulé TEST : compte à rebours, abandon = rien,
+        /// récompense créditée uniquement à l'état complet.</summary>
+        private void ShowAdSimulation(Action afterReward)
+        {
+            if (_offerModal == null || _offerCard == null) return;
+            ClearChildren(_offerCard);
+            UiFactory.SetRect(_offerCard, 0.5f, 0.5f, 0f, 0f, 960f, 900f);
+            UiFactory.OutlinePanel(_offerCard, "AdBg",
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.98f),
+                DesignSystem.CoralRed, 52, 6f);
+            UiFactory.Badge(_offerCard, "AdTestBadge", "TEST",
+                DesignSystem.CoralRed, DesignSystem.SoftWhite,
+                0.5f, 1f, 0f, -84f, 240f, 76f, 42);
+            Text title = UiFactory.LabelAt(_offerCard, "AdTitle",
+                Localization.T("ad_watching_title"), 56, DesignSystem.SoftWhite,
+                0.5f, 1f, 0f, -196f, 840f, 76f);
+            UiFactory.ApplyButtonFont(title);
+            UiFactory.FitText(title, 34);
+            Text body = UiFactory.LabelAt(_offerCard, "AdBody",
+                Localization.T("ad_watching_body"), 38, DesignSystem.MutedBlue,
+                0.5f, 1f, 0f, -300f, 820f, 130f, TextAnchor.UpperCenter, bold: false);
+            UiFactory.FitTextMultiline(body, 27);
+            Text countdown = UiFactory.LabelAt(_offerCard, "AdCountdown", "★ +25", 110,
+                DesignSystem.PremiumGold, 0.5f, 1f, 0f, -470f, 700f, 140f);
+            UiFactory.ApplyButtonFont(countdown);
+            UiGauge gauge = UiFactory.ProgressBar(_offerCard, "AdGauge",
+                DesignSystem.SuccessGreen, 0.5f, 1f, 0f, -640f, 800f, 34f);
+            gauge.Set01(0f);
+            UiFactory.ButtonAt(_offerCard, "AdAbandon",
+                Localization.T("ad_abandon"),
+                DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.85f),
+                DesignSystem.SoftWhite, 0.5f, 0f, 0f, 96f, 760f, 110f, 42,
+                () =>
+                {
+                    // Abandon : aucune étoile, compteur non consommé.
+                    CloseOfferModal();
+                    PlaySfx("ui_back");
+                    ShowToast(Localization.T("ad_abandoned_toast"));
+                }, radius: 44);
+            _offerModal.gameObject.SetActive(true);
+            _offerModal.SetAsLastSibling();
+            if (_adRoutine != null) StopCoroutine(_adRoutine);
+            _adRoutine = StartCoroutine(AdSimulationRoutine(countdown, gauge, afterReward));
+        }
+
+        private IEnumerator AdSimulationRoutine(Text countdown, UiGauge gauge, Action afterReward)
+        {
+            float duration = RewardedAdService.SimulatedWatchSeconds;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float ratio = Mathf.Clamp01(elapsed / duration);
+                if (gauge != null) gauge.Set01(ratio);
+                if (countdown != null)
+                    countdown.text = "★ +25 · " + Mathf.Max(0,
+                        Mathf.CeilToInt(duration - elapsed)) + "s";
+                yield return null;
+            }
+            _adRoutine = null;
+            CloseOfferModal();
+            CompleteRewardedAd(afterReward);
+        }
+
+        // ------------------------------------------------------------------
+        // Onglet Club Frost : formules, avantages, achat TEST confirmé
+        // ------------------------------------------------------------------
+        private void BuildShopClub()
+        {
+            SubscriptionState state = AdminStore.Subscriptions.State;
+            PremiumEntitlements ent = PremiumAccess.Entitlements;
+            float y = 552f;
+            RectTransform status = ShopCard("ClubStatus", y, 132f, DesignSystem.PremiumGold);
+            string statusText;
+            if (ent.IsPremium && state.CurrentPeriodEndUtcTicks > 0)
+            {
+                SubscriptionPlan current = SubscriptionCatalog.Get(state.Plan);
+                statusText = Localization.T("club_status_active",
+                    current != null ? (Localization.IsFrench ? current.DisplayNameFr : current.DisplayNameEn) : "Club Frost",
+                    new DateTime(state.CurrentPeriodEndUtcTicks, DateTimeKind.Utc)
+                        .ToLocalTime().ToString("dd/MM/yyyy"));
+            }
+            else if (ent.IsPremium)
+            {
+                SubscriptionPlan current = SubscriptionCatalog.Get(state.Plan);
+                statusText = Localization.T("club_status_lifetime",
+                    current != null ? (Localization.IsFrench ? current.DisplayNameFr : current.DisplayNameEn) : "Club Frost");
+            }
+            else
+            {
+                statusText = Localization.T("club_status_free");
+            }
+            Text statusLabel = UiFactory.LabelAt(status, "Status", statusText, 38,
+                DesignSystem.SoftWhite, 0.5f, 0.5f, 0f, 30f, 880f, 72f);
+            UiFactory.FitTextMultiline(statusLabel, 27);
+            Text testLabel = UiFactory.LabelAt(status, "TestNote",
+                Localization.T("offer_test_note"), 30, DesignSystem.CoralRed,
+                0.5f, 0f, 0f, 8f, 880f, 38f);
+            UiFactory.FitText(testLabel, 22);
+            y -= 152f;
+
+            SubscriptionPlanId[] planIds =
+            {
+                SubscriptionPlanId.PremiumMonthly,
+                SubscriptionPlanId.SeasonPass,
+                SubscriptionPlanId.PremiumYearly,
+            };
+            foreach (SubscriptionPlanId planId in planIds)
+            {
+                SubscriptionPlan plan = SubscriptionCatalog.Get(planId);
+                if (plan == null) continue;
+                bool activePlan = ent.IsPremium && state.Plan == planId;
+                RectTransform card = ShopCard("ClubPlan_" + planId, y, 252f,
+                    activePlan ? DesignSystem.SuccessGreen : DesignSystem.Hex(0x7C3AED));
+                string planName = Localization.IsFrench ? plan.DisplayNameFr : plan.DisplayNameEn;
+                string price = Localization.IsFrench ? plan.PriceLabelFr : plan.PriceLabelEn;
+                Text name = UiFactory.LabelAt(card, "PlanName", planName, 46,
+                    DesignSystem.SoftWhite, 0f, 1f, 44f, -34f, 560f, 58f, TextAnchor.MiddleLeft);
+                UiFactory.ApplyButtonFont(name);
+                UiFactory.FitText(name, 28);
+                Text priceLabel = UiFactory.LabelAt(card, "PlanPrice", price, 40,
+                    DesignSystem.PremiumGold, 0f, 1f, 44f, -96f, 560f, 52f, TextAnchor.MiddleLeft);
+                UiFactory.FitText(priceLabel, 26);
+                string[] perks = Localization.IsFrench
+                    ? SubscriptionCatalog.PerksFr(planId)
+                    : SubscriptionCatalog.PerksEn(planId);
+                string perkText = "";
+                for (int i = 0; i < perks.Length && i < 4; i++)
+                    perkText += (i > 0 ? "\n" : "") + "✓ " + perks[i];
+                Text perksLabel = UiFactory.LabelAt(card, "PlanPerks", perkText, 28,
+                    DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.9f),
+                    0f, 1f, 44f, -148f, 560f, 96f, TextAnchor.UpperLeft, bold: false);
+                UiFactory.FitTextMultiline(perksLabel, 20);
+                SubscriptionPlan capturedPlan = plan;
+                string buttonLabel = activePlan
+                    ? "✓ " + Localization.T("club_active_badge")
+                    : Localization.T("club_activate_test", price);
+                Button button = UiFactory.ButtonAt(card, "PlanAction", buttonLabel,
+                    activePlan ? DesignSystem.SuccessGreen : DesignSystem.PremiumGold,
+                    DesignSystem.MidnightNavy, 1f, 0.5f, -186f, 42f, 340f, 108f, 34,
+                    () => RequestSubscription(capturedPlan, withTrial: false), radius: 48);
+                button.interactable = !activePlan;
+                if (!activePlan && plan.TrialDays > 0)
+                {
+                    UiFactory.ButtonAt(card, "PlanTrial", Localization.T("club_trial_test"),
+                        DesignSystem.ElectricCyan, DesignSystem.MidnightNavy,
+                        1f, 0.5f, -186f, -66f, 340f, 84f, 32,
+                        () => RequestSubscription(capturedPlan, withTrial: true), radius: 44);
+                }
+                y -= 272f;
+            }
+
+            // Pub récompensée quotidienne + gestion TEST (annuler/restaurer).
+            RectTransform adCard = ShopCard("ClubAd", y, 128f, DesignSystem.SuccessGreen);
+            UiFactory.ButtonAt(adCard, "AdAction",
+                Localization.T("ad_offer_daily", RewardedAdService.RemainingToday),
+                RewardedAdService.CanWatch
+                    ? DesignSystem.SuccessGreen
+                    : DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.65f),
+                DesignSystem.MidnightNavy, 0.5f, 0.5f, 0f, 0f, 860f, 110f, 40,
+                () => RequestRewardedAd(null), radius: 48);
+            y -= 148f;
+            RectTransform manage = ShopCard("ClubManage", y, 128f,
+                DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.7f));
+            UiFactory.ButtonAt(manage, "ClubCancel", Localization.T("club_cancel_test"),
+                DesignSystem.DeepBlue, DesignSystem.SoftWhite,
+                0f, 0.5f, 240f, 0f, 430f, 104f, 34, RequestCancelSubscription, radius: 44);
+            UiFactory.ButtonAt(manage, "ClubRestore", Localization.T("club_restore_test"),
+                DesignSystem.DeepBlue, DesignSystem.SoftWhite,
+                1f, 0.5f, -240f, 0f, 430f, 104f, 34, RestoreSubscriptionTest, radius: 44);
+        }
+
+        /// <summary>Abonnement : confirmation explicite TEST avant activation.</summary>
+        private void RequestSubscription(SubscriptionPlan plan, bool withTrial)
+        {
+            string planName = Localization.IsFrench ? plan.DisplayNameFr : plan.DisplayNameEn;
+            string price = Localization.IsFrench ? plan.PriceLabelFr : plan.PriceLabelEn;
+            string[] perks = Localization.IsFrench
+                ? SubscriptionCatalog.PerksFr(plan.Id)
+                : SubscriptionCatalog.PerksEn(plan.Id);
+            string body = Localization.T("club_confirm_body", planName, price)
+                + "\n✓ " + string.Join("\n✓ ", perks);
+            // Changement de formule averti (revue économie P1) : si un
+            // autre plan est actif, dire explicitement qu'il est remplacé
+            // et ce qui est perdu (ex. Club -> Pass : tenues retirées).
+            SubscriptionState currentState = AdminStore.Subscriptions.State;
+            if (PremiumAccess.IsPremium && currentState.Plan != plan.Id
+                && currentState.Plan != SubscriptionPlanId.None)
+            {
+                SubscriptionPlan currentPlan =
+                    SubscriptionCatalog.Get(currentState.Plan);
+                string currentName = currentPlan == null ? "Club Frost"
+                    : (Localization.IsFrench
+                        ? currentPlan.DisplayNameFr
+                        : currentPlan.DisplayNameEn);
+                body += "\n\n⚠ " + Localization.T("club_switch_warning",
+                    currentName, planName);
+                if (PremiumAccess.IsClub
+                    && plan.Id == SubscriptionPlanId.SeasonPass)
+                    body += "\n⚠ " + Localization.T(
+                        "club_switch_lose_outfits");
+            }
+            var options = new List<OfferOption>
+            {
+                Option(Localization.T("offer_confirm",
+                        withTrial ? Localization.T("club_trial_test") : price),
+                    Localization.T("offer_test_note"),
+                    DesignSystem.PremiumGold, () => ActivateSubscriptionTest(plan, withTrial)),
+                Option(Localization.T("offer_cancel"), null,
+                    DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.8f), null),
+            };
+            options[1].Fg = DesignSystem.SoftWhite;
+            ShowOfferModal(planName, body, -1f, null, options,
+                Localization.T("offer_free_note"));
+        }
+
+        private void ActivateSubscriptionTest(SubscriptionPlan plan, bool withTrial)
+        {
+            if (!DevTools.Enabled)
+            {
+                PlaySfx("error");
+                ShowToast(Localization.T("dev_only_toast"));
+                return;
+            }
+            // Changement de formule : retirer les anciens grants TEST avant
+            // d'appliquer ceux de la nouvelle (ex. Club -> Pass sans tenues).
+            AdminStore.RevertPremiumTestGrants();
+            BillingResult result = AdminStore.Subscriptions.Subscribe(plan.Id, withTrial);
+            if (result.Ok && PremiumAccess.IsPremium) AdminStore.ApplyPremiumTestGrants();
+            AdminStore.Audit("shop_subscribe_test", plan.Id + " : " + result.Message);
+            PlaySfx(result.Ok ? "purchase" : "error");
+            string planName = Localization.IsFrench ? plan.DisplayNameFr : plan.DisplayNameEn;
+            ShowToast(result.Ok
+                ? Localization.T("club_activated_toast", planName)
+                : result.Message);
+            RefreshShop();
+            RefreshHome();
+            RefreshCharacterSelect();
+            RefreshBalances();
+        }
+
+        private void RequestCancelSubscription()
+        {
+            if (!PremiumAccess.IsPremium)
+            {
+                ShowToast(Localization.T("club_status_free"));
+                return;
+            }
+            var options = new List<OfferOption>
+            {
+                Option(Localization.T("offer_confirm", "TEST"), null,
+                    DesignSystem.CoralRed, () =>
+                    {
+                        BillingResult result = AdminStore.Subscriptions.Cancel();
+                        AdminStore.Audit("shop_cancel_test", result.Message);
+                        ShowToast(Localization.T("club_cancelled_toast"));
+                        RefreshShop();
+                        RefreshHome();
+                    }),
+                Option(Localization.T("offer_cancel"), null,
+                    DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.8f), null),
+            };
+            options[0].Fg = DesignSystem.SoftWhite;
+            options[1].Fg = DesignSystem.SoftWhite;
+            ShowOfferModal(Localization.T("club_cancel_test"),
+                Localization.T("club_cancel_body"), -1f, null, options,
+                Localization.T("offer_test_note"));
+        }
+
+        private void RestoreSubscriptionTest()
+        {
+            BillingResult result = AdminStore.Subscriptions.Restore();
+            if (PremiumAccess.IsPremium) AdminStore.ApplyPremiumTestGrants();
+            AdminStore.Audit("shop_restore_test", result.Message);
+            ShowToast(Localization.T("club_restored_toast", result.Message));
             RefreshShop();
             RefreshHome();
             RefreshBalances();
@@ -2293,10 +3206,18 @@ namespace PereNoelDash
             if (_missionsResetLabel != null)
                 _missionsResetLabel.text = Localization.T("missions_reset_in", MissionsResetCountdown());
 
-            float y = 500f;
+            float y = 516f;
             y = AddMissionSection(_missionsContent, Localization.T("daily_missions"), daily, y);
             y -= 8f;
-            AddMissionSection(_missionsContent, Localization.T("long_term_missions"), longTerm, y);
+            y = AddMissionSection(_missionsContent, Localization.T("long_term_missions"), longTerm, y);
+            // Pub récompensée quotidienne volontaire +25 étoiles (TEST).
+            UiFactory.ButtonAt(_missionsContent, "DailyAdButton",
+                Localization.T("ad_offer_daily", RewardedAdService.RemainingToday),
+                RewardedAdService.CanWatch
+                    ? DesignSystem.SuccessGreen
+                    : DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.65f),
+                DesignSystem.MidnightNavy, 0.5f, 0.5f, 0f, y - 58f, 860f, 92f, 40,
+                () => RequestRewardedAd(null), radius: 44);
         }
 
         private float AddMissionSection(RectTransform host, string title, List<MissionView> missions, float startY)
@@ -2305,13 +3226,13 @@ namespace PereNoelDash
                 0f, 0.5f, 30f, startY, 800f, 64f, TextAnchor.MiddleLeft);
             UiFactory.FitText(header, 32);
             UiFactory.AddShadow(header, 0f, -3f, 0.45f);
-            float y = startY - 96f;
+            float y = startY - 82f;
             foreach (MissionView mission in missions)
             {
                 BuildMissionRow(host, mission, y);
-                y -= 160f;
+                y -= 146f;
             }
-            return y + 64f;
+            return y + 58f;
         }
 
         private void BuildMissionRow(RectTransform host, MissionView mission, float posY)
@@ -2320,7 +3241,7 @@ namespace PereNoelDash
             bool done = mission.Done;
             bool claimed = mission.Claimed;
 
-            RectTransform card = UiFactory.Rect(host, "Mission_" + mission.Id, 0.5f, 0.5f, 0f, posY, 960f, 150f);
+            RectTransform card = UiFactory.Rect(host, "Mission_" + mission.Id, 0.5f, 0.5f, 0f, posY, 960f, 138f);
             card.gameObject.AddComponent<UiEntrance>().Configure(
                 Mathf.Clamp((420f - posY) * 0.0003f, 0f, 0.3f), 0.95f, 24f, 0.3f);
             UiFactory.OutlinePanel(card, "CardBg",
@@ -2558,6 +3479,21 @@ namespace PereNoelDash
                     PersistSave();
                     ShowScreen(GameState.Help);
                 }, radius: 62);
+
+            // Options de confidentialité UMP (pubs) : bouton masqué par
+            // défaut, affiché dans ShowScreen si UMP l'exige (RGPD).
+            _privacyOptionsButton = UiFactory.ButtonAt(screen,
+                "PrivacyOptionsButton",
+                Localization.T("privacy_options"),
+                DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.22f),
+                DesignSystem.ElectricCyan,
+                0.5f, 0f, 0f, 372f, 780f, 104f, 42,
+                () =>
+                {
+                    PlaySfx("ui_click");
+                    RewardedAdService.ShowPrivacyOptions();
+                }, radius: 52);
+            _privacyOptionsButton.gameObject.SetActive(false);
 
             UiFactory.LabelAt(screen, "Version", Localization.T("version"), 36, DesignSystem.MutedBlue,
                 0.5f, 0f, 0f, 260f, 800f, 56f);
@@ -3252,6 +4188,7 @@ namespace PereNoelDash
             // Carte 1500 : avatar/capture, titre, cause, signature, étoiles,
             // record, score, stats, missions, continuer — zones réservées.
             RectTransform card = UiFactory.Rect(screen, "GameOverCard", 0.5f, 0.5f, 0f, 60f, 940f, 1500f);
+            _goCard = card;
             UiFactory.OutlinePanel(card, "CardBg",
                 DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.97f),
                 DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.35f), 56, 5f);
@@ -3331,21 +4268,23 @@ namespace PereNoelDash
             _continueButton = UiFactory.ButtonAt(screen, "ContinueButton",
                 Localization.T("continue_stars", ContinueCostValue),
                 DesignSystem.SuccessGreen, DesignSystem.MidnightNavy,
-                0.5f, 0f, 0f, 412f, 760f, 148f, 58, ContinueWithStars, radius: 74);
-            Text continueHint = UiFactory.LabelAt(screen, "ContinueHint", Localization.T("continue_hint"),
-                36, DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.88f),
-                0.5f, 0f, 0f, 282f, 900f, 52f);
-            UiFactory.FitText(continueHint, 26);
-            UiFactory.AddShadow(continueHint, 0f, -3f, 0.55f);
+                0.5f, 0f, 0f, 432f, 760f, 140f, 58, ContinueWithStars, radius: 70);
+            // Pub récompensée volontaire +25 étoiles (TEST, confirmation
+            // explicite, jamais forcée) : aide à payer le Continuer.
+            _gameOverAdButton = UiFactory.ButtonAt(screen, "GameOverAdButton",
+                Localization.T("ad_offer"),
+                DesignSystem.Hex(0x1D3A66), DesignSystem.SuccessGreen,
+                0.5f, 0f, 0f, 300f, 760f, 100f, 42,
+                () => RequestRewardedAd(null), radius: 42);
 
-            UiFactory.ButtonAt(screen, "ReplayButton", "↻  " + Localization.T("replay"),
+            _goReplayButton = UiFactory.ButtonAt(screen, "ReplayButton", "↻  " + Localization.T("replay"),
                 DesignSystem.CoralRed, DesignSystem.SoftWhite,
-                0.5f, 0f, -248f, 168f, 452f, 156f, 58, StartRun, radius: 78);
+                0.5f, 0f, -248f, 152f, 452f, 140f, 58, StartRun, radius: 70);
             // Fond opaque : le cyan à 22 % laissait transparaître les
             // panneaux du monde (« SAUTE ») et rendait ACCUEIL illisible.
-            UiFactory.ButtonAt(screen, "GameOverHomeButton", "⌂  " + Localization.T("home"),
+            _goHomeButton = UiFactory.ButtonAt(screen, "GameOverHomeButton", "⌂  " + Localization.T("home"),
                 DesignSystem.Hex(0x1D3A66), DesignSystem.ElectricCyan,
-                0.5f, 0f, 248f, 168f, 452f, 156f, 58, QuitToHome, radius: 78);
+                0.5f, 0f, 248f, 152f, 452f, 140f, 58, QuitToHome, radius: 70);
         }
 
         private Text AddGameOverStat(RectTransform card, string label, float posX)
@@ -3478,6 +4417,16 @@ namespace PereNoelDash
                     label.fontSize = canContinue ? 58 : 42;
                     label.color = canContinue ? DesignSystem.MidnightNavy : DesignSystem.SoftWhite;
                 }
+            }
+
+            if (_gameOverAdButton != null)
+            {
+                Text adLabel = _gameOverAdButton.GetComponentInChildren<Text>();
+                if (adLabel != null)
+                    adLabel.text = RewardedAdService.CanWatch
+                        ? Localization.T("ad_offer") + " (" + RewardedAdService.RemainingToday + ")"
+                        : Localization.T("ad_limit_toast");
+                _gameOverAdButton.interactable = RewardedAdService.CanWatch;
             }
 
             // Missions du jour après la course
@@ -3641,6 +4590,13 @@ namespace PereNoelDash
             UiFactory.FitText(_toastText, 26);
             UiFactory.AddShadow(_toastText, 0f, -3f, 0.45f);
             _toast.gameObject.SetActive(false);
+
+            // Modale proposition/confirmation (3.1) : voile bloquant +
+            // carte reconstruite à chaque affichage (ShowOfferModal).
+            _offerModal = UiFactory.Stretch(_safeRoot, "OfferModal");
+            UiFactory.Dim(_offerModal, 0.72f);
+            _offerCard = UiFactory.Rect(_offerModal, "OfferCard", 0.5f, 0.5f, 0f, 0f, 960f, 1240f);
+            _offerModal.gameObject.SetActive(false);
         }
 
         private IEnumerator PhraseRoutine()
@@ -3665,6 +4621,8 @@ namespace PereNoelDash
             yield return StartCoroutine(UiFactory.PopIn(_toast, 0.26f, 0.8f));
             yield return new WaitForSecondsRealtime(2.0f);
             if (_toast != null) _toast.gameObject.SetActive(false);
+            if (_characterSelect != null)
+                _characterSelect.SetHintVisible(true);
             _toastRoutine = null;
         }
 
@@ -3737,24 +4695,109 @@ namespace PereNoelDash
         {
             if (StarBalance() < ContinueCostValue)
             {
+                // Pas assez d'étoiles pour continuer : proposition claire
+                // (échange ◆→★, pub volontaire +25, Club/Pass, gratuit, retour) — le
+                // bouton Continuer payé reste, lui, une confirmation en soi.
+                var options = new List<OfferOption>();
+                // Compléter par échange cadeaux -> étoiles (50 ◆ = 200 ★),
+                // même règle que la boutique (signal économie 3.1 : cette
+                // option et le Pass manquaient sur le Continuer game-over).
+                // Confirmation d'échange explicite, puis confirmation du
+                // Continuer lui-même : aucun débit en 1 tap.
+                int missingStars = ContinueCostValue - StarBalance();
+                int lots = Mathf.CeilToInt(missingStars / 200f);
+                int giftsNeeded = lots * 50;
+                if (GiftBalance() >= giftsNeeded)
+                {
+                    options.Add(Option(
+                        Localization.T("offer_complete_exchange",
+                            FormatNumber(giftsNeeded), FormatNumber(lots * 200)),
+                        Localization.T("offer_complete_exchange_sub"),
+                        DesignSystem.ElectricCyan, () => ShowPurchaseConfirm(
+                            Localization.T("continue_stars", ContinueCostValue),
+                            "◆ " + FormatNumber(giftsNeeded) + " → ★ " + FormatNumber(lots * 200),
+                            Localization.T("offer_balance_after",
+                                "★ " + FormatNumber(StarBalance() + lots * 200)),
+                            () =>
+                            {
+                                AddGifts(-giftsNeeded);
+                                AddStars(lots * 200);
+                                RefreshBalances();
+                                ContinueWithStars();
+                            })));
+                }
+                if (RewardedAdService.CanWatch)
+                    options.Add(Option(Localization.T("ad_offer"),
+                        Localization.T(RewardedAdService.RealAdReady ? "ad_offer_sub_real" : "ad_offer_sub", RewardedAdService.RemainingToday),
+                        DesignSystem.SuccessGreen, () => RequestRewardedAd(null)));
+                options.Add(Option(Localization.T("offer_club"),
+                    Localization.T("offer_club_sub"),
+                    DesignSystem.Hex(0x7C3AED), () => ShowShopTab(4)));
+                options[options.Count - 1].Fg = DesignSystem.SoftWhite;
+                options.Add(Option(Localization.T("offer_pass"),
+                    Localization.T("offer_pass_sub"),
+                    DesignSystem.Hex(0xB45309), () => ShowShopTab(4)));
+                options[options.Count - 1].Fg = DesignSystem.SoftWhite;
+                options.Add(Option(Localization.T("offer_earn_free"),
+                    Localization.T("offer_earn_free_sub"),
+                    DesignSystem.DeepBlue, () =>
+                    {
+                        _statsTabActive = false;
+                        ShowScreen(GameState.Missions);
+                    }));
+                options[options.Count - 1].Fg = DesignSystem.SoftWhite;
+                options.Add(Option(Localization.T("offer_back"), null,
+                    DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.8f), null));
+                options[options.Count - 1].Fg = DesignSystem.SoftWhite;
                 PlaySfx("error");
-                ShowToast(Localization.T("not_enough_stars"));
+                ShowOfferModal(Localization.T("offer_missing_title"),
+                    Localization.T("offer_missing_body",
+                        Localization.T("continue_stars", ContinueCostValue),
+                        FormatNumber(ContinueCostValue), FormatNumber(StarBalance()),
+                        FormatNumber(ContinueCostValue - StarBalance())),
+                    ContinueCostValue > 0 ? StarBalance() / (float)ContinueCostValue : 1f,
+                    "★ " + FormatNumber(StarBalance()) + " / " + FormatNumber(ContinueCostValue),
+                    options, Localization.T("offer_test_note"));
                 return;
             }
-            PlaySfx("purchase");
-            if (_game != null)
+            // Confirmation explicite avant dépense (revue économie P1) :
+            // aucun achat en 1 tap, Continuer compris. Coût, solde après
+            // et effet sont affichés avant tout débit.
+            int cost = ContinueCostValue;
+            int balance = StarBalance();
+            var confirmOptions = new List<OfferOption>
             {
-                if (!_game.ContinueWithStars())
-                {
-                    PlaySfx("error");
-                    RefreshGameOver();
-                }
-            }
-            else
-            {
-                AddStars(-ContinueCostValue);
-                ShowCountdown(() => ShowScreen(GameState.Playing));
-            }
+                Option(Localization.T("offer_confirm",
+                        Localization.T("continue_stars", cost)),
+                    Localization.T("offer_balance_after",
+                        "★ " + FormatNumber(balance - cost)),
+                    DesignSystem.SuccessGreen, () =>
+                    {
+                        PlaySfx("purchase");
+                        if (_game != null)
+                        {
+                            if (!_game.ContinueWithStars())
+                            {
+                                PlaySfx("error");
+                                RefreshGameOver();
+                            }
+                        }
+                        else
+                        {
+                            AddStars(-cost);
+                            ShowCountdown(() => ShowScreen(GameState.Playing));
+                        }
+                    }),
+                Option(Localization.T("offer_cancel"), null,
+                    DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.8f), null),
+            };
+            confirmOptions[0].Fg = DesignSystem.MidnightNavy;
+            confirmOptions[1].Fg = DesignSystem.SoftWhite;
+            ShowOfferModal(Localization.T("offer_confirm_title"),
+                Localization.T("continue_confirm_body",
+                    FormatNumber(cost), FormatNumber(balance),
+                    FormatNumber(balance - cost)),
+                -1f, null, confirmOptions, null);
         }
 
         private void ActivateAbility()
@@ -3952,6 +4995,7 @@ namespace PereNoelDash
         private bool IsSkinOwned(SkinDef skin)
         {
             if (skin.Index == 0) return true;
+            if (PremiumAccess.Entitlements.AllSkinsUnlocked) return true; // Club Frost
             if (skin.HeroKey != null)
                 return UiIntegration.IsStringItemOwned(skin.Id)
                     || PlayerPrefs.GetInt("pnd_skin_" + skin.Id, 0) == 1;
@@ -4024,6 +5068,18 @@ namespace PereNoelDash
 
         private bool TryBuySkin(SkinDef skin)
         {
+            // Santa (3.1) : achat via EconomyManager.TryBuySkin(CharacterId)
+            // — prix Santa (600/1 500 ou surcharge OWNER), possession
+            // "4:<skin>" et équipement "frost:skin:4:<skin>" gérés là.
+            // Avant : débit UI hors EconomyManager (double passe boutique).
+            if (skin.HeroKey == UiIntegration.SantaId)
+            {
+                if (!EconomyManager.Instance.TryBuySkin(CharacterId.Santa, skin.Index))
+                    return false;
+                MarkSkinOwned(skin);
+                PersistSave();
+                return true;
+            }
             if (skin.HeroKey == null)
             {
                 object economy = ServiceObject("Economy");
@@ -4037,7 +5093,7 @@ namespace PereNoelDash
                     return true;
                 }
             }
-            // Repli / Santa : l'UI débite les étoiles elle-même.
+            // Repli (Economy introuvable par réflexion) : débit UI.
             if (StarBalance() < skin.Price) return false;
             AddStars(-skin.Price);
             MarkSkinOwned(skin);

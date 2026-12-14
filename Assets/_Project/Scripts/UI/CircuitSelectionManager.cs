@@ -31,10 +31,16 @@ namespace PereNoelDash
         private Button _playButton;
         private Text _playButtonLabel;
         private Text _testModeLabel;
+        private RectTransform _testModeBackdrop;
+        private RectTransform _detailPanel;
+        private Text _hintLabel;
 
         private class CardRefs
         {
             public TrackId Track;
+            public RectTransform Card;
+            public int Col;
+            public int Row;
             public Image Outline;
             public GameObject LockOverlay;
             public GameObject SelectedBadge;
@@ -56,12 +62,23 @@ namespace PereNoelDash
                 Localization.T("circuit_tap_hint"), 34,
                 DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.92f),
                 0.5f, 1f, 0f, -500f, 980f, 46f);
+            _hintLabel = hint;
             UiFactory.FitText(hint, 22);
             UiFactory.AddShadow(hint, 0f, -3f, 0.65f);
 
+            // Badge MODE TEST sur pastille sombre (lisible sur la piste
+            // claire) dans la bande libre 380..436 : entre JOUER
+            // (<= 366) et la grille resserrée écran court (>= 587 du
+            // bas en 1080x1920, ApplyResponsive) — avant, le libellé
+            // mordait sur la rangée basse de la grille en écran court.
+            _testModeBackdrop = UiFactory.PanelAt(screen, "CircuitTestModeBg",
+                0.5f, 0f, 0f, 408f, 660f, 56f,
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.78f), 28)
+                .rectTransform;
+            _testModeBackdrop.gameObject.SetActive(false);
             _testModeLabel = UiFactory.LabelAt(screen, "CircuitTestMode",
                 Localization.T("circuit_test_mode"), 34, DesignSystem.CoralRed,
-                0.5f, 0f, 0f, 408f, 900f, 48f);
+                0.5f, 0f, 0f, 386f, 640f, 44f);
             UiFactory.FitText(_testModeLabel, 22);
             _testModeLabel.gameObject.SetActive(false);
 
@@ -80,6 +97,7 @@ namespace PereNoelDash
         {
             RectTransform panel = UiFactory.Rect(screen, "CircuitDetail",
                 0.5f, 1f, 0f, -330f, 1004f, 316f);
+            _detailPanel = panel;
             UiFactory.OutlinePanel(panel, "DetailBg",
                 DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.92f),
                 DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.55f), 44, 4f);
@@ -184,6 +202,9 @@ namespace PereNoelDash
                 _cards.Add(new CardRefs
                 {
                     Track = track,
+                    Card = card,
+                    Col = col,
+                    Row = row,
                     Outline = outlineImage,
                     LockOverlay = lockHost.gameObject,
                     SelectedBadge = badge.gameObject,
@@ -295,6 +316,42 @@ namespace PereNoelDash
                     : "🔒  " + Localization.T("circuit_locked");
             if (_testModeLabel != null)
                 _testModeLabel.gameObject.SetActive(CircuitCatalog.TestModeActive);
+            if (_testModeBackdrop != null)
+                _testModeBackdrop.gameObject.SetActive(CircuitCatalog.TestModeActive);
+        }
+
+        /// <summary>
+        /// Layout écran court (t : 0 long 2400 -> 1 court 1920).
+        /// Détail/indice/grille resserrés : en 1080x1920 la grille
+        /// finit à 587 du bas (avant 444 : elle recouvrait le badge
+        /// MODE TEST 380..436 et frôlait JOUER), le détail reste sous
+        /// le titre (haut à -173) et l'indice entre les deux.
+        /// </summary>
+        public void ApplyResponsive(float t)
+        {
+            t = Mathf.Clamp01(t);
+            float scale = Mathf.Lerp(1f, 0.92f, t);
+            if (_detailPanel != null)
+            {
+                _detailPanel.anchoredPosition =
+                    new Vector2(0f, Mathf.Lerp(-330f, -318f, t));
+                _detailPanel.localScale = Vector3.one * scale;
+            }
+            if (_hintLabel != null)
+            {
+                Vector2 pos = _hintLabel.rectTransform.anchoredPosition;
+                pos.y = Mathf.Lerp(-500f, -476f, t);
+                _hintLabel.rectTransform.anchoredPosition = pos;
+            }
+            foreach (CardRefs card in _cards)
+            {
+                if (card.Card == null) continue;
+                float x = (card.Col - 1) * Mathf.Lerp(338f, 311f, t);
+                float y = Mathf.Lerp(-712f - card.Row * 310f,
+                    -663f - card.Row * 272f, t);
+                card.Card.anchoredPosition = new Vector2(x, y);
+                card.Card.localScale = Vector3.one * scale;
+            }
         }
 
         private static string DifficultyStars(int difficulty)
