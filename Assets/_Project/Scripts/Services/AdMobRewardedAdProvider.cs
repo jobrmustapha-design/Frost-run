@@ -34,7 +34,38 @@ namespace PereNoelDash
     //    réservé aux builds dev (DevTools) ; en build store, aucune
     //    pub prête = aucun crédit, jamais de grant gratuit.
     //  - Aucun interstitiel, aucune bannière : seul ce format existe.
+    //    (Interstitiel ABSENT par décision, pas « limité » : aucun code,
+    //    aucun bloc console à créer. Lifetime/Club = aucune pub
+    //    classique ; la récompensée reste facultative pour tous.)
+    //  - Aucune pub affichée au démarrage, dans les menus ni en pleine
+    //    action : seul l'écran d'offre explicite (confirmation UI dans
+    //    UIManager, hors course) appelle TryShow. Au démarrage on ne
+    //    fait que consentement UMP (si la loi l'exige) + préchargement.
+    //
+    // ENVIRONNEMENTS (V4, séparation stricte TEST vs PRODUCTION) :
+    //  - DEV     : éditeur / build de développement / QA (DevTools) ->
+    //              IDs de TEST officiels Google, pubs fictives.
+    //  - STAGING : build release compilé avec le define
+    //              FROST_ENV_STAGING (test fermé Play, pré-prod) ->
+    //              IDs de TEST officiels Google aussi : JAMAIS de clic
+    //              de test sur le bloc de production (trafic invalide,
+    //              risque de suspension du compte AdMob de Mustapha).
+    //  - PROD    : build store release sans define staging -> IDs
+    //              réels de Mustapha ci-dessous, uniquement.
+    //  Aucun define ne peut forcer PROD dans un build dev : la garde
+    //  DevTools prime toujours (protection anti-clic-accidentel).
+    //
+    // iOS / ATT (documenté, pas encore actif) : aucune app iOS AdMob
+    // créée, donc aucun ID iOS de production et aucune pub réelle iOS
+    // (DEV/STAGING iOS = bloc de test Google). Quand Mustapha créera
+    // l'app iOS : (1) renseigner IosAppId/IosRewardedUnitId réels,
+    // (2) ajouter NSUserTrackingUsageDescription dans l'Info.plist et
+    // demander l'autorisation App Tracking Transparency AVANT toute
+    // pub personnalisée (refus = pubs non personnalisées, jamais de
+    // blocage du jeu), (3) UMP reste la porte RGPD des deux plateformes.
     // =====================================================================
+    /// <summary>Environnement publicitaire (voir en-tête).</summary>
+    public enum AdEnvironment { Dev = 0, Staging = 1, Prod = 2 }
     public class AdMobRewardedAdProvider : IRewardedAdProvider
     {
         public const string AndroidAppId =
@@ -42,14 +73,50 @@ namespace PereNoelDash
         public const string AndroidRewardedUnitId =
             "ca-app-pub-9995479950894538/8475326049";
         // Pas d'app iOS créée pour l'instant : sur iOS aucune pub réelle
-        // (offre absente en build store, simulation TEST en dev only)
-        // tant que Mustapha n'a pas créé l'app iOS AdMob.
+        // en PROD (offre absente en build store) tant que Mustapha n'a
+        // pas créé l'app iOS AdMob (voir ATT dans l'en-tête).
+        public const string IosAppId = "";
         public const string IosRewardedUnitId = "";
-        // Bloc de TEST officiel Google (pubs fictives) : utilisé dans
-        // les builds de développement pour ne jamais générer de trafic
-        // invalide sur le vrai bloc (revue économie P1, appareil test).
+        // IDs de TEST OFFICIELS Google (pubs fictives, compte de test
+        // 3940256099942544) : DEV + STAGING uniquement, jamais PROD.
+        public const string AndroidTestAppId =
+            "ca-app-pub-3940256099942544~3347511713";
         public const string AndroidTestRewardedUnitId =
             "ca-app-pub-3940256099942544/5224354917";
+        public const string IosTestAppId =
+            "ca-app-pub-3940256099942544~1458002511";
+        public const string IosTestRewardedUnitId =
+            "ca-app-pub-3940256099942544/1712485313";
+
+        /// <summary>Environnement courant. DEV si DevTools (éditeur/
+        /// debug/QA), STAGING si define FROST_ENV_STAGING, sinon PROD.
+        /// La garde DEV prime sur tout define.</summary>
+        public static AdEnvironment Environment
+        {
+            get
+            {
+                if (DevTools.Enabled) return AdEnvironment.Dev;
+#if FROST_ENV_STAGING
+                return AdEnvironment.Staging;
+#else
+                return AdEnvironment.Prod;
+#endif
+            }
+        }
+
+        public static string EnvironmentName
+        {
+            get
+            {
+                switch (Environment)
+                {
+                    case AdEnvironment.Dev: return "DEV (bloc TEST Google)";
+                    case AdEnvironment.Staging:
+                        return "STAGING (bloc TEST Google)";
+                    default: return "PROD (bloc réel Mustapha)";
+                }
+            }
+        }
 
         public string SourceName { get { return "admob"; } }
         public bool IsSimulation { get { return false; } }
@@ -59,14 +126,7 @@ namespace PereNoelDash
         /// une vraie pub monétisée.</summary>
         public bool UsingTestUnit
         {
-            get
-            {
-#if UNITY_ANDROID
-                return DevTools.Enabled;
-#else
-                return false;
-#endif
-            }
+            get { return Environment != AdEnvironment.Prod; }
         }
 
         private static AdMobRewardedAdProvider _instance;
@@ -102,13 +162,18 @@ namespace PereNoelDash
             get
             {
 #if UNITY_ANDROID
-                // Build dev/éditeur/QA (APK de test Mustapha) : bloc de
-                // test Google, jamais le vrai bloc (aucun trafic invalide,
-                // y compris depuis l'éditeur). Build store : vrai bloc.
-                return DevTools.Enabled
+                // DEV/STAGING : bloc de test Google, jamais le vrai bloc
+                // (aucun trafic invalide, aucun clic de test sur prod).
+                // PROD store : vrai bloc de Mustapha, uniquement là.
+                return Environment != AdEnvironment.Prod
                     ? AndroidTestRewardedUnitId : AndroidRewardedUnitId;
+#elif UNITY_IOS
+                // iOS : test Google en DEV/STAGING ; PROD vide tant que
+                // l'app iOS AdMob n'existe pas (aucune pub réelle).
+                return Environment != AdEnvironment.Prod
+                    ? IosTestRewardedUnitId : IosRewardedUnitId;
 #else
-                return IosRewardedUnitId;
+                return "";
 #endif
             }
         }
@@ -235,8 +300,7 @@ namespace PereNoelDash
                 if (_ad != null) _ad.Destroy(); // jamais deux pubs en vie
                 _ad = ad;
                 Debug.Log("[AdMob] Pub récompensée prête (" +
-                    (UsingTestUnit ? "bloc TEST Google, build dev"
-                                   : "bloc réel") + ").");
+                    EnvironmentName + ").");
             });
         }
 

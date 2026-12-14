@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using UnityEngine;
 
 namespace PereNoelDash
@@ -9,7 +11,7 @@ namespace PereNoelDash
     [Serializable]
     public class SaveData
     {
-        public int SaveVersion = 1;
+        public int SaveVersion = 2; // V4 : champs additifs ci-dessous, v1 lisible
 
         // Économie / progression
         public int Stars = 0;
@@ -63,6 +65,83 @@ namespace PereNoelDash
         public string RewardedAdDate = "";    // "yyyy-MM-dd" (UTC)
         public int RewardedAdCountToday = 0;
         public int RewardedAdTotalWatched = 0;
+
+        // ---- V4 (additif, anciennes sauvegardes compatibles) ----
+        // XP joueur (niveau dérivé, EconomyManager.LevelForXp) : gagné en
+        // course et via missions, jamais achetable, jamais dépensé.
+        public int PlayerXp = 0;
+        // Registre anti-double-récompense : ids uniques déjà crédités
+        // ("mission:<id>:<période>", "season-tier:...", "reward:...").
+        // Marqué dans la MÊME écriture que le crédit (voir EconomyManager).
+        public List<string> ClaimedRewardIds = new List<string>();
+        // Missions hebdomadaires (reset semaine ISO) et saisonnières
+        // (reset mois UTC = saison), même encodage "id=progress".
+        public string LastWeeklyKey = "";     // "yyyy-Www" ISO
+        public List<string> WeeklyProgress = new List<string>();
+        public List<string> WeeklyMissionsClaimed = new List<string>();
+        public string LastSeasonKey = "";     // "yyyy-MM" UTC
+        public List<string> SeasonalProgress = new List<string>();
+        public List<string> SeasonalMissionsClaimed = new List<string>();
+        // Progression saisonnière (piste gratuite + premium Season Pass) :
+        // XP de saison et paliers déjà réclamés, reset à chaque saison.
+        public int SeasonXp = 0;
+        public List<int> SeasonTiersClaimed = new List<int>();
+        public List<int> SeasonPremiumTiersClaimed = new List<int>();
+        // Intégrité : SHA-256 du JSON avec ce champ vide (détection de
+        // corruption/altération locale, PAS une protection anti-triche :
+        // aucun secret client ne peut l'être ; les droits payants
+        // exigeront une vérification serveur, voir SubscriptionService).
+        public string Checksum = "";
+    }
+
+    /// <summary>Intégrité + écriture sûre partagées (save/meta/admin) :
+    /// écriture atomique tmp -> remplacement, copie .bak de la dernière
+    /// version valide, restauration automatique depuis .bak si le
+    /// fichier principal est corrompu ou altéré.</summary>
+    public static class EconomySaveIntegrity
+    {
+        public static string ComputeChecksum(string jsonWithEmptyChecksum)
+        {
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(
+                    Encoding.UTF8.GetBytes(jsonWithEmptyChecksum ?? ""));
+                var sb = new StringBuilder(hash.Length * 2);
+                foreach (byte b in hash) sb.Append(b.ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
+        /// <summary>Écrit atomiquement et conserve l'ancienne version en .bak.</summary>
+        public static void WriteAtomicWithBackup(string path, string json)
+        {
+            string dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, json);
+            if (File.Exists(path))
+            {
+                string bak = path + ".bak";
+                if (File.Exists(bak)) File.Delete(bak);
+                File.Copy(path, bak);
+                File.Delete(path);
+            }
+            File.Move(tmp, path);
+        }
+
+        /// <summary>Lit le fichier principal, sinon sa sauvegarde .bak.</summary>
+        public static string ReadWithBackup(string path)
+        {
+            if (File.Exists(path)) return File.ReadAllText(path);
+            string bak = path + ".bak";
+            return File.Exists(bak) ? File.ReadAllText(bak) : null;
+        }
+
+        public static string ReadBackup(string path)
+        {
+            string bak = path + ".bak";
+            return File.Exists(bak) ? File.ReadAllText(bak) : null;
+        }
     }
 
     /// <summary>
@@ -87,18 +166,50 @@ namespace PereNoelDash
             }
         }
 
+        /// <summary>True si la dernière lecture a restauré le .bak
+        /// (fichier principal corrompu/altéré) — affichable en support.</summary>
+        public static bool LastLoadRestoredFromBackup { get; private set; }
+
+        private static SaveData TryParseVerified(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            SaveData parsed = JsonUtility.FromJson<SaveData>(json);
+            if (parsed == null) return null;
+            // Sauvegarde legacy (v1, sans checksum) : acceptée, migrée à
+            // la prochaine écriture. Avec checksum : vérification stricte.
+            if (!string.IsNullOrEmpty(parsed.Checksum))
+            {
+                string claimed = parsed.Checksum;
+                parsed.Checksum = "";
+                string computed = EconomySaveIntegrity.ComputeChecksum(
+                    JsonUtility.ToJson(Sanitize(parsed), true));
+                if (computed != claimed) return null; // altéré/corrompu
+                parsed.Checksum = claimed;
+            }
+            return Sanitize(parsed);
+        }
+
         public static SaveData Load()
         {
             _loaded = true;
+            LastLoadRestoredFromBackup = false;
             try
             {
-                if (File.Exists(FilePath))
+                string json = EconomySaveIntegrity.ReadWithBackup(FilePath);
+                SaveData parsed = TryParseVerified(json);
+                if (parsed != null) { _data = parsed; return _data; }
+                if (json != null)
                 {
-                    string json = File.ReadAllText(FilePath);
-                    SaveData parsed = JsonUtility.FromJson<SaveData>(json);
-                    if (parsed != null)
+                    // Principal illisible/altéré : restauration .bak.
+                    SaveData backup = TryParseVerified(
+                        EconomySaveIntegrity.ReadBackup(FilePath));
+                    if (backup != null)
                     {
-                        _data = Sanitize(parsed);
+                        LastLoadRestoredFromBackup = true;
+                        Debug.LogWarning("[SaveManager] Sauvegarde principale "
+                            + "corrompue/altérée : restaurée depuis la copie de secours.");
+                        _data = backup;
+                        Save(); // réécrit un principal valide + checksum
                         return _data;
                     }
                     Debug.LogWarning("[SaveManager] Sauvegarde illisible, valeurs par défaut utilisées.");
@@ -117,12 +228,13 @@ namespace PereNoelDash
             if (!_loaded) Load();
             try
             {
+                Sanitize(_data);
+                _data.SaveVersion = 2;
+                _data.Checksum = "";
+                _data.Checksum = EconomySaveIntegrity.ComputeChecksum(
+                    JsonUtility.ToJson(_data, true));
                 string json = JsonUtility.ToJson(_data, true);
-                // Écriture atomique : fichier temporaire puis remplacement.
-                string tmp = FilePath + ".tmp";
-                File.WriteAllText(tmp, json);
-                if (File.Exists(FilePath)) File.Delete(FilePath);
-                File.Move(tmp, FilePath);
+                EconomySaveIntegrity.WriteAtomicWithBackup(FilePath, json);
             }
             catch (Exception e)
             {
@@ -190,6 +302,22 @@ namespace PereNoelDash
             if (d.RewardedAdDate == null) d.RewardedAdDate = "";
             d.RewardedAdCountToday = Mathf.Max(0, d.RewardedAdCountToday);
             d.RewardedAdTotalWatched = Mathf.Max(0, d.RewardedAdTotalWatched);
+            d.PlayerXp = Mathf.Max(0, d.PlayerXp);
+            if (d.ClaimedRewardIds == null) d.ClaimedRewardIds = new List<string>();
+            // Registre borné : les ids de période ancienne ne servent plus
+            // (missions reset par période), on garde les 2 000 plus récents.
+            if (d.ClaimedRewardIds.Count > 2000)
+                d.ClaimedRewardIds.RemoveRange(0, d.ClaimedRewardIds.Count - 2000);
+            if (d.LastWeeklyKey == null) d.LastWeeklyKey = "";
+            if (d.WeeklyProgress == null) d.WeeklyProgress = new List<string>();
+            if (d.WeeklyMissionsClaimed == null) d.WeeklyMissionsClaimed = new List<string>();
+            if (d.LastSeasonKey == null) d.LastSeasonKey = "";
+            if (d.SeasonalProgress == null) d.SeasonalProgress = new List<string>();
+            if (d.SeasonalMissionsClaimed == null) d.SeasonalMissionsClaimed = new List<string>();
+            d.SeasonXp = Mathf.Max(0, d.SeasonXp);
+            if (d.SeasonTiersClaimed == null) d.SeasonTiersClaimed = new List<int>();
+            if (d.SeasonPremiumTiersClaimed == null) d.SeasonPremiumTiersClaimed = new List<int>();
+            if (d.Checksum == null) d.Checksum = "";
             return d;
         }
     }

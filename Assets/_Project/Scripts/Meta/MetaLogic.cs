@@ -352,7 +352,8 @@ namespace PereNoelDash
             // second droit ne peut naître dans MetaData.
             if (product.Kind == MetaProductKind.SeasonPass
                 || product.Kind == MetaProductKind.ClubMonthly
-                || product.Kind == MetaProductKind.ClubYearly)
+                || product.Kind == MetaProductKind.ClubYearly
+                || product.Kind == MetaProductKind.Lifetime)
                 return Denied("subscription_single_shop");
 
             var reward = new MetaReward

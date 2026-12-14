@@ -93,6 +93,12 @@ namespace PereNoelDash
         private int _nextSfxIndex, _nextSpatialIndex;
         private float _musicVolume = 0.8f, _sfxVolume = 1f;
         private bool _musicPaused, _musicWanted;
+        // Pause UTILISATEUR (lecteur radio V4) distincte de la pause
+        // gameplay : GameManager PauseMusic(false) à la reprise ne doit
+        // jamais relancer une musique que le joueur a mise en pause.
+        private bool _userMusicPaused;
+        private bool EffectiveMusicPaused
+        { get { return _musicPaused || _userMusicPaused; } }
         private float _musicFade01;
         private float _musicFadeB;
         private bool _activeMusicB;
@@ -116,6 +122,8 @@ namespace PereNoelDash
             }
         }
         public string CurrentMusicId { get { return _currentMusicId; } }
+        /// <summary>Pause demandée par le joueur (lecteur radio).</summary>
+        public bool IsUserMusicPaused { get { return _userMusicPaused; } }
         /// <summary>Intensité musicale courante 0..1 (vitesse + poursuite).</summary>
         public float MusicIntensity { get { return _intensity; } }
         public float ChaseThreat { get { return _chaseThreat; } }
@@ -258,7 +266,7 @@ namespace PereNoelDash
         {
             if (clip == null) return false;
             _musicWanted = true;
-            _musicPaused = false;
+            _musicPaused = false; // pause gameplay levée, pas celle du joueur
             _crossfadeSeconds = Mathf.Clamp(fadeSeconds, 0.25f, 4f);
             AudioSource active = _activeMusicB ? _musicSourceB : _musicSource;
             if (active.clip != clip || _currentMusicId != musicId)
@@ -266,12 +274,13 @@ namespace PereNoelDash
                 AudioSource next = _activeMusicB ? _musicSource : _musicSourceB;
                 next.clip = clip;
                 next.pitch = active.pitch;
-                if (!next.isPlaying) next.Play();
+                if (!next.isPlaying && !_userMusicPaused) next.Play();
                 _activeMusicB = !_activeMusicB;
                 _currentMusicId = musicId ?? "";
             }
-            else if (!active.isPlaying) active.Play();
-            if (_tensionSource.clip != null && !_tensionSource.isPlaying)
+            else if (!active.isPlaying && !_userMusicPaused) active.Play();
+            if (_tensionSource.clip != null && !_tensionSource.isPlaying
+                && !_userMusicPaused)
                 _tensionSource.Play();
             if (_rumbleSource != null && _rumbleSource.clip != null
                 && !_rumbleSource.isPlaying)
@@ -286,9 +295,22 @@ namespace PereNoelDash
 
         public void PauseMusic(bool paused)
         {
-            if (_musicSource == null) return;
             _musicPaused = paused;
-            if (paused)
+            ApplyMusicPauseState();
+        }
+
+        /// <summary>Play/pause du lecteur radio (choix du joueur,
+        /// prioritaire sur les reprises gameplay).</summary>
+        public void SetUserMusicPaused(bool paused)
+        {
+            _userMusicPaused = paused;
+            ApplyMusicPauseState();
+        }
+
+        private void ApplyMusicPauseState()
+        {
+            if (_musicSource == null) return;
+            if (EffectiveMusicPaused)
             {
                 if (_musicSource.isPlaying) _musicSource.Pause();
                 if (_musicSourceB != null && _musicSourceB.isPlaying) _musicSourceB.Pause();
@@ -366,8 +388,8 @@ namespace PereNoelDash
                 1f - Mathf.Exp(-1.8f * dt));
 
             if (_musicSource == null) return;
-            float fadeTargetA = _musicWanted && !_musicPaused && !_activeMusicB ? 1f : 0f;
-            float fadeTargetB = _musicWanted && !_musicPaused && _activeMusicB ? 1f : 0f;
+            float fadeTargetA = _musicWanted && !EffectiveMusicPaused && !_activeMusicB ? 1f : 0f;
+            float fadeTargetB = _musicWanted && !EffectiveMusicPaused && _activeMusicB ? 1f : 0f;
             float fadeRate = dt / Mathf.Max(0.25f, _crossfadeSeconds);
             _musicFade01 = Mathf.MoveTowards(_musicFade01, fadeTargetA, fadeRate);
             _musicFadeB = Mathf.MoveTowards(_musicFadeB, fadeTargetB, fadeRate);
@@ -396,7 +418,7 @@ namespace PereNoelDash
             }
             // Battement de coeur quand Givre est en zone de danger :
             // de plus en plus rapide et fort à mesure qu'il approche.
-            if (_chaseThreat > 0.62f && _musicWanted && !_musicPaused
+            if (_chaseThreat > 0.62f && _musicWanted && !EffectiveMusicPaused
                 && Time.unscaledTime >= _nextHeartbeat)
             {
                 float t = Mathf.InverseLerp(0.62f, 1f, _chaseThreat);

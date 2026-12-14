@@ -67,6 +67,7 @@ namespace PereNoelDash
 
         // ---------- état UI ----------
         private RectTransform _root;
+        private CanvasScaler _scaler;
         private RectTransform _entryChip;
         private RectTransform _testBadge;
         private Text _testBadgeLabel;
@@ -123,11 +124,13 @@ namespace PereNoelDash
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 500; // au-dessus de l'UI joueur (100)
             CanvasScaler scaler = canvasGo.GetComponent<CanvasScaler>();
+            _scaler = scaler;
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1080f, 1920f);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            // Aligné sur le canvas joueur (match-width) : la pastille garde
-            // la même place relative en 1080x1920 et 1080x2400.
+            // Aligné sur le canvas joueur V4 : match width si écran plus
+            // haut que 16:9, match height si plus large/court (petits
+            // écrans) — le badge garde la même place relative que l'UI.
             scaler.matchWidthOrHeight = 0f;
             // Racine safe-area (3.1) : la pastille suit la même zone que
             // l'UI joueur, sinon elle glissait sur la navigation sur les
@@ -181,6 +184,13 @@ namespace PereNoelDash
 
         private void RefreshChrome()
         {
+            if (_scaler != null && Screen.height > 0)
+            {
+                float match = Screen.width / (float)Screen.height
+                    > 1080f / 1920f ? 1f : 0f;
+                if (Mathf.Abs(_scaler.matchWidthOrHeight - match) > 0.01f)
+                    _scaler.matchWidthOrHeight = match;
+            }
             bool dashboardOpen = _dashboardScreen != null && _dashboardScreen.activeSelf;
             bool pinOpen = _pinScreen != null && _pinScreen.activeSelf;
             GameManager gm = GameManager.Instance;
@@ -189,6 +199,9 @@ namespace PereNoelDash
             float height = _root != null ? _root.rect.height : 0f;
             int key = ((int)state * 31 + (testActive ? 1 : 0)) * 31
                 + (SuppressEntryChip ? 1 : 0);
+            // Profil / Mon abonnement superposés (V4) : le GameState ne
+            // change pas, la clé doit inclure la superposition.
+            key = key * 31 + (UIManager.IsOverlayOpen ? 1 : 0);
             key = key * 31 + (dashboardOpen ? 1 : 0);
             key = key * 31 + (pinOpen ? 1 : 0);
             key = key * 31 + Mathf.RoundToInt(height / 10f);
@@ -197,7 +210,7 @@ namespace PereNoelDash
 
             // Accueil + réglages uniquement : seuls écrans où la bande
             // bas-gauche est libre à tous les formats (voir BuildEntryChip).
-            bool chipScreen = gm != null
+            bool chipScreen = gm != null && !UIManager.IsOverlayOpen
                 && (state == GameState.Home || state == GameState.Settings);
             if (_entryChip != null)
                 _entryChip.gameObject.SetActive(
@@ -218,6 +231,14 @@ namespace PereNoelDash
             const string wide = "MODE TEST — aucun paiement réel";
             const string stacked = "MODE TEST\naucun paiement réel";
             float t = Mathf.Clamp01((2400f - height) / 480f);
+            // Profil / Mon abonnement (V4) : coin haut-droit réservé par
+            // l'en-tête (titre borné à 640, défilement dès -250) : le
+            // badge ne recouvre ni titre, ni contenu, ni navigation.
+            if (UIManager.IsOverlayOpen)
+            {
+                SetBadge(1f, 1f, -125f, -114f, 230f, 104f, stacked);
+                return true;
+            }
             switch (state)
             {
                 case GameState.Home:

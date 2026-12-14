@@ -185,7 +185,8 @@ namespace PereNoelDash
                 if (_auth == null)
                 {
                     _auth = new LocalSimulatedAuthService(Data.SimulatedUsers,
-                        onPersist: users => { Data.SimulatedUsers = users; Save(); });
+                        onPersist: users => { Data.SimulatedUsers = users; Save(); },
+                        seedTestUsersIfEmpty: EnvironmentConfig.AllowsTestGrants);
                     // Première initialisation : figer les utilisateurs TEST semés.
                     if (Data.SimulatedUsers == null || Data.SimulatedUsers.Count == 0)
                     {
@@ -247,10 +248,21 @@ namespace PereNoelDash
             _loaded = true;
             try
             {
-                if (File.Exists(FilePath))
+                string json = EconomySaveIntegrity.ReadWithBackup(FilePath);
+                if (json != null)
                 {
-                    AdminData parsed = JsonUtility.FromJson<AdminData>(File.ReadAllText(FilePath));
+                    AdminData parsed = JsonUtility.FromJson<AdminData>(json);
                     if (parsed != null) { _data = Sanitize(parsed); return _data; }
+                    string bak = EconomySaveIntegrity.ReadBackup(FilePath);
+                    AdminData backup = bak != null
+                        ? JsonUtility.FromJson<AdminData>(bak) : null;
+                    if (backup != null)
+                    {
+                        Debug.LogWarning("[AdminStore] owner_admin.json corrompu : restauré depuis la copie de secours.");
+                        _data = Sanitize(backup);
+                        Save();
+                        return _data;
+                    }
                     Debug.LogWarning("[AdminStore] owner_admin.json illisible, état admin réinitialisé.");
                 }
             }
@@ -267,10 +279,8 @@ namespace PereNoelDash
             if (!_loaded) Load();
             try
             {
-                string tmp = FilePath + ".tmp";
-                File.WriteAllText(tmp, JsonUtility.ToJson(_data, true));
-                if (File.Exists(FilePath)) File.Delete(FilePath);
-                File.Move(tmp, FilePath);
+                EconomySaveIntegrity.WriteAtomicWithBackup(
+                    FilePath, JsonUtility.ToJson(_data, true));
             }
             catch (Exception e)
             {
@@ -478,9 +488,11 @@ namespace PereNoelDash
             EffectsManager fx = EffectsManager.Instance;
             if (fx == null || o == null) return;
             fx.AutoEffectsEnabled = o.EffectsEnabled;
-            bool snow = o.WeatherEnabled
+            // Météo stricte V4 : neige UNIQUEMENT Royaume de glace /
+            // Village de Noël, même en forçage OWNER Snow.
+            bool snow = o.WeatherEnabled && CircuitCatalog.SnowAllowed(track)
                 && (o.WeatherMode == (int)WeatherMode.Snow
-                    || (o.WeatherMode == (int)WeatherMode.Auto && track == TrackId.IceKingdom));
+                    || o.WeatherMode == (int)WeatherMode.Auto);
             fx.SetAmbientSnow(snow && o.EffectsEnabled, 1f);
         }
     }

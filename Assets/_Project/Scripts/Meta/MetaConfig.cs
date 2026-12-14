@@ -23,8 +23,9 @@ namespace PereNoelDash
     {
         RemoveAds,      // achat unique : suppression des pubs (confort)
         SeasonPass,     // pass saison 30 jours (cosmétique + bonus doux)
-        ClubMonthly,    // abonnement Club Frost mensuel
-        ClubYearly,     // abonnement Club Frost annuel
+        ClubMonthly,    // abonnement Frost Club mensuel 3,49 €/mois
+        ClubYearly,     // LEGACY V4 : annuel retiré de la vente (plus dans Products)
+        Lifetime,       // achat unique définitif 19,99 €, jamais renouvelé
         StarterPack,    // pack de démarrage (une seule fois)
         Skin,           // cosmétique à l'unité (aussi gagnable en jouant)
     }
@@ -47,12 +48,16 @@ namespace PereNoelDash
 
         public string Name(bool fr) { return fr ? NameFr : NameEn; }
         public string Desc(bool fr) { return fr ? DescFr : DescEn; }
+        // V4 : prix catalogue en EUROS (champ historique PriceUsdCents
+        // conservé pour compatibilité, il contient des centimes EUR ;
+        // le store fournira le prix localisé réel au branchement billing).
+        public int PriceEurCents { get { return PriceUsdCents; } }
         public string PriceLabel(bool fr)
         {
-            double dollars = PriceUsdCents / 100.0;
+            double euros = PriceUsdCents / 100.0;
             return fr
-                ? dollars.ToString("0.00").Replace('.', ',') + " $"
-                : "$" + dollars.ToString("0.00");
+                ? euros.ToString("0.00").Replace('.', ',') + " €"
+                : "€" + euros.ToString("0.00");
         }
     }
 
@@ -113,6 +118,62 @@ namespace PereNoelDash
         public string Name(bool fr) { return fr ? NameFr : NameEn; }
     }
 
+
+    /// <summary>Les 7 catégories de la boutique V4 (ordre d'onglets).</summary>
+    public enum ShopCategory
+    {
+        Heroes = 0, Outfits = 1, Bonuses = 2, Currencies = 3,
+        VehiclesPowers = 4, AudioRadio = 5, PremiumClub = 6
+    }
+
+    /// <summary>Statut d'une carte boutique pour le joueur courant.</summary>
+    public enum ShopCardStatus { Owned = 0, Available = 1, Locked = 2 }
+
+    /// <summary>Définition statique d'une carte (bonus/monnaies).</summary>
+    public class ShopCardDefinition
+    {
+        public string Id;
+        public ShopCategory Category;
+        public string NameFr; public string NameEn;
+        public string DescFr; public string DescEn;
+        public string[] BenefitsFr; public string[] BenefitsEn;
+        public int BaseStarPrice;   // bonus/accessoire (niveau 1)
+        public int MaxLevel;        // 1 = achat unique, 5 = amélioration
+        public int CostStars; public int CostGifts; public int CostCoins;
+        public int GainStars; public int GainGifts; public int GainCoins;
+        public int PriceEurCents;   // pack € (TEST tant que billing non branché)
+        public bool OneTimeOnly;
+    }
+
+    /// <summary>
+    /// Carte boutique complète, prête à afficher (V4) : nom, description,
+    /// prix (étoiles/cadeaux/€), avantages, statut possédé/disponible/
+    /// verrouillé + raison du verrouillage. Construite par
+    /// EconomyManager.BuildShopCards() avec les soldes temps réel.
+    /// </summary>
+    public class ShopCard
+    {
+        public string Id;
+        public ShopCategory Category;
+        public string NameFr; public string NameEn;
+        public string DescFr; public string DescEn;
+        public string[] BenefitsFr; public string[] BenefitsEn;
+        public int PriceStars;      // -1 = non vendu en étoiles
+        public int PriceGifts;      // -1 = non vendu en cadeaux
+        public int PriceEurCents;   // 0 = pas de prix €
+        public string PriceLabelFr; public string PriceLabelEn;
+        public ShopCardStatus Status;
+        public string LockReasonFr; // si Locked (ex. niveau, Club requis)
+        public string LockReasonEn;
+        public bool IsTestSimulation; // achat € simulé TEST (billing non branché)
+        public bool Affordable;     // solde actuel suffisant (monnaie de jeu)
+        public string Name(bool fr) { return fr ? NameFr : NameEn; }
+        public string Desc(bool fr) { return fr ? DescFr : DescEn; }
+        public string[] Benefits(bool fr) { return fr ? BenefitsFr : BenefitsEn; }
+        public string PriceLabel(bool fr) { return fr ? PriceLabelFr : PriceLabelEn; }
+        public string LockReason(bool fr) { return fr ? LockReasonFr : LockReasonEn; }
+    }
+
     /// <summary>
     /// Configuration centrale Méta / monétisation. Source unique de vérité
     /// pour les prix simulés et les récompenses ; lisible par l'admin via
@@ -159,8 +220,8 @@ namespace PereNoelDash
             new MetaProduct {
                 Id = "frost_season_pass_30d", Kind = MetaProductKind.SeasonPass,
                 NameFr = "Pass de saison (30 jours)", NameEn = "Season Pass (30 days)",
-                DescFr = "Les 5 héros + les 9 circuits pendant 30 jours, étoiles x2. Sans renouvellement, tenues non incluses.",
-                DescEn = "All 5 heroes + all 9 tracks for 30 days, 2x stars. No auto-renewal, outfits not included.",
+                DescFr = "Progression saisonnière premium + 5 héros et 9 circuits pendant 30 jours, étoiles x2. Sans renouvellement, tenues du catalogue non incluses.",
+                DescEn = "Premium seasonal progression + all 5 heroes and 9 tracks for 30 days, 2x stars. No auto-renewal, catalogue outfits not included.",
                 PriceUsdCents = 599, DurationDays = 30,
                 // Fusion 3.1 : référence prix uniquement, vendu dans la
                 // boutique principale (onglet Club) via SubscriptionCatalog.
@@ -173,18 +234,19 @@ namespace PereNoelDash
                 PriceUsdCents = 349, DurationDays = 30,
                 GrantStars = 0, GrantGifts = 0 },
             new MetaProduct {
-                Id = "frost_club_yearly", Kind = MetaProductKind.ClubYearly,
-                NameFr = "Club Frost — annuel", NameEn = "Club Frost — Yearly",
-                DescFr = "Le Club Frost pour un an au meilleur prix.",
-                DescEn = "Club Frost for a year at the best price.",
-                PriceUsdCents = 1999, DurationDays = 365, // plafond 19,99 $ appliqué (cible 24,99 $ : voir note ci-dessous)
-                GrantStars = 0, GrantGifts = 0 },
+                Id = "frost_premium_lifetime", Kind = MetaProductKind.Lifetime,
+                NameFr = "Frost Lifetime", NameEn = "Frost Lifetime",
+                DescFr = "Tout Frost Club pour toujours, futurs héros/circuits/saisons inclus. Un seul paiement de 19,99 € : pas un abonnement annuel, aucun renouvellement, droits jamais expirés.",
+                DescEn = "All of Frost Club forever, future heroes/tracks/seasons included. One single €19.99 payment: not a yearly subscription, no renewal, rights never expire.",
+                PriceUsdCents = 1999, DurationDays = 0,
+                // Vendu dans la boutique principale (onglet Club Premium)
+                // via SubscriptionCatalog, comme Club/Pass.
+                GrantStars = 0, GrantGifts = 0, OneTimeOnly = true },
         };
 
-        // NOTE prix Club annuel : la cible produit est 24,99 $/an, mais le
-        // plafond dur de cette mission est « rien > 19,99 $ ». La config
-        // applique donc 19,99 $ tant que le plafond n'est pas relevé par le
-        // propriétaire. Le champ ci-dessus vaut 1999 centimes.
+        // V4 : l'ancien Club annuel 19,99 €/an est supprimé du catalogue.
+        // 19,99 € = Lifetime définitif (une fois). Ne jamais réintroduire
+        // un annuel au même prix : confusion joueur garantie.
 
         public static MetaProduct Product(string id)
         {
@@ -344,7 +406,7 @@ namespace PereNoelDash
             var sb = new StringBuilder();
             sb.AppendLine(fr ? "CONFIG MÉTA (SIMULATION TEST — aucun encaissement)"
                              : "META CONFIG (TEST SIMULATION — no real charges)");
-            sb.AppendLine((fr ? "Plafond prix : " : "Price cap: ") + (MaxPriceCents / 100.0).ToString("0.00") + " $");
+            sb.AppendLine((fr ? "Plafond prix : " : "Price cap: ") + (MaxPriceCents / 100.0).ToString("0.00") + " €");
             for (int i = 0; i < Products.Length; i++)
             {
                 MetaProduct p = Products[i];
@@ -352,12 +414,12 @@ namespace PereNoelDash
                     + (p.DurationDays > 0 ? " / " + p.DurationDays + (fr ? " j" : "d") : "")
                     + (p.OneTimeOnly ? (fr ? " (une fois)" : " (one-time)") : ""));
             }
-            sb.AppendLine(fr ? "Traîneaux (étoiles / raccourci $) :" : "Sleds (stars / $ shortcut):");
+            sb.AppendLine(fr ? "Traîneaux (étoiles / raccourci €) :" : "Sleds (stars / € shortcut):");
             for (int i = 0; i < Sleds.Length; i++)
             {
                 SledDefinition s = Sleds[i];
                 sb.AppendLine("- " + s.Id + " : " + s.StarPrice + " ★"
-                    + (s.PriceUsdCents > 0 ? " / " + (s.PriceUsdCents / 100.0).ToString("0.00") + " $" : ""));
+                    + (s.PriceUsdCents > 0 ? " / " + (s.PriceUsdCents / 100.0).ToString("0.00") + " €" : ""));
             }
             sb.AppendLine((fr ? "Connexion 7 jours (étoiles) : " : "7-day login (stars): ")
                 + string.Join(", ", Array.ConvertAll(LoginRewardStars, v => v.ToString())));
@@ -373,5 +435,161 @@ namespace PereNoelDash
                 if (Sleds[i].PriceUsdCents > MaxPriceCents) return false;
             return true;
         }
+
+        // =================================================================
+        // BOUTIQUE V4 — 7 catégories, cartes données complètes.
+        // Les cartes héros/tenues/véhicules/audio/club sont assemblées
+        // par EconomyManager.BuildShopCards() depuis leurs sources
+        // uniques (CharacterCatalog, GetSkinPrice, Sleds, RadioCatalog,
+        // SubscriptionCatalog) pour que prix affiché == prix débité.
+        // Bonus/accessoires/échanges/packs sont définis ici (source unique
+        // V4 ; l'UI doit lire ces définitions, plus de copie locale).
+        // =================================================================
+        public static string CategoryLabelFr(ShopCategory c)
+        {
+            switch (c)
+            {
+                case ShopCategory.Heroes: return "Héros";
+                case ShopCategory.Outfits: return "Tenues";
+                case ShopCategory.Bonuses: return "Bonus";
+                case ShopCategory.Currencies: return "Monnaies";
+                case ShopCategory.VehiclesPowers: return "Véhicules / pouvoirs";
+                case ShopCategory.AudioRadio: return "Audio / radio";
+                default: return "Club Premium";
+            }
+        }
+        public static string CategoryLabelEn(ShopCategory c)
+        {
+            switch (c)
+            {
+                case ShopCategory.Heroes: return "Heroes";
+                case ShopCategory.Outfits: return "Outfits";
+                case ShopCategory.Bonuses: return "Bonuses";
+                case ShopCategory.Currencies: return "Currencies";
+                case ShopCategory.VehiclesPowers: return "Vehicles / powers";
+                case ShopCategory.AudioRadio: return "Audio / radio";
+                default: return "Premium Club";
+            }
+        }
+
+        /// <summary>Bonus permanents (améliorations) + accessoires.
+        /// Prix étoiles gagnables en jouant ; niveaux bonus 1..5,
+        /// coût du niveau n = BaseStarPrice * n (voir EconomyManager).</summary>
+        public static readonly ShopCardDefinition[] BonusCards =
+        {
+            new ShopCardDefinition { Id = "upgrade_magnet", Category = ShopCategory.Bonuses,
+                NameFr = "Aimant à cadeaux", NameEn = "Gift Magnet",
+                DescFr = "Attire cadeaux et étoiles proches pendant la course.",
+                DescEn = "Pulls nearby gifts and stars toward you during runs.",
+                BenefitsFr = new[] { "Durée +15 % par niveau", "5 niveaux, permanent" },
+                BenefitsEn = new[] { "+15% duration per level", "5 levels, permanent" },
+                BaseStarPrice = 300, MaxLevel = 5 },
+            new ShopCardDefinition { Id = "upgrade_shield", Category = ShopCategory.Bonuses,
+                NameFr = "Bouclier de glace", NameEn = "Ice Shield",
+                DescFr = "Absorbe un choc sans que Givre gagne du terrain.",
+                DescEn = "Absorbs one hit without the Frost gaining ground.",
+                BenefitsFr = new[] { "Durée +15 % par niveau", "5 niveaux, permanent" },
+                BenefitsEn = new[] { "+15% duration per level", "5 levels, permanent" },
+                BaseStarPrice = 350, MaxLevel = 5 },
+            new ShopCardDefinition { Id = "upgrade_boots", Category = ShopCategory.Bonuses,
+                NameFr = "Bottes turbo", NameEn = "Turbo Boots",
+                DescFr = "Sprint plus long et plus rapide.",
+                DescEn = "Longer, faster sprint.",
+                BenefitsFr = new[] { "Durée +15 % par niveau", "5 niveaux, permanent" },
+                BenefitsEn = new[] { "+15% duration per level", "5 levels, permanent" },
+                BaseStarPrice = 300, MaxLevel = 5 },
+            new ShopCardDefinition { Id = "upgrade_score_x2", Category = ShopCategory.Bonuses,
+                NameFr = "Score x2", NameEn = "Score x2",
+                DescFr = "Double les points pendant son activation.",
+                DescEn = "Doubles points while active.",
+                BenefitsFr = new[] { "Durée +15 % par niveau", "5 niveaux, permanent" },
+                BenefitsEn = new[] { "+15% duration per level", "5 levels, permanent" },
+                BaseStarPrice = 500, MaxLevel = 5 },
+            new ShopCardDefinition { Id = "acc_glasses", Category = ShopCategory.Bonuses,
+                NameFr = "Lunettes aurore", NameEn = "Aurora Glasses",
+                DescFr = "Accessoire cosmétique pour tous les héros.",
+                DescEn = "Cosmetic accessory for every hero.",
+                BenefitsFr = new[] { "Cosmétique, aucun avantage de gameplay" },
+                BenefitsEn = new[] { "Cosmetic, no gameplay advantage" },
+                BaseStarPrice = 250, MaxLevel = 1 },
+            new ShopCardDefinition { Id = "acc_scarf", Category = ShopCategory.Bonuses,
+                NameFr = "Écharpe tempête", NameEn = "Storm Scarf",
+                DescFr = "Accessoire cosmétique pour tous les héros.",
+                DescEn = "Cosmetic accessory for every hero.",
+                BenefitsFr = new[] { "Cosmétique, aucun avantage de gameplay" },
+                BenefitsEn = new[] { "Cosmetic, no gameplay advantage" },
+                BaseStarPrice = 400, MaxLevel = 1 },
+            new ShopCardDefinition { Id = "acc_helmet", Category = ShopCategory.Bonuses,
+                NameFr = "Casque néon", NameEn = "Neon Helmet",
+                DescFr = "Accessoire cosmétique pour tous les héros.",
+                DescEn = "Cosmetic accessory for every hero.",
+                BenefitsFr = new[] { "Cosmétique, aucun avantage de gameplay" },
+                BenefitsEn = new[] { "Cosmetic, no gameplay advantage" },
+                BaseStarPrice = 600, MaxLevel = 1 },
+            new ShopCardDefinition { Id = "acc_crown", Category = ShopCategory.Bonuses,
+                NameFr = "Couronne de givre", NameEn = "Frost Crown",
+                DescFr = "Accessoire cosmétique légendaire pour tous les héros.",
+                DescEn = "Legendary cosmetic accessory for every hero.",
+                BenefitsFr = new[] { "Cosmétique, aucun avantage de gameplay" },
+                BenefitsEn = new[] { "Cosmetic, no gameplay advantage" },
+                BaseStarPrice = 1200, MaxLevel = 1 },
+        };
+
+        /// <summary>Monnaies : échanges entre monnaies gagnées en jouant
+        /// (taux publics, aucun piège) + packs. Taux : 1 cadeau = 4 étoiles,
+        /// 1 étoile = 4 pièces. Les packs € sont en simulation TEST tant
+        /// que le billing store n'est pas branché (jamais présentés réels).</summary>
+        public static readonly ShopCardDefinition[] CurrencyCards =
+        {
+            new ShopCardDefinition { Id = "ex_gifts_stars", Category = ShopCategory.Currencies,
+                NameFr = "50 cadeaux → 200 étoiles", NameEn = "50 gifts → 200 stars",
+                DescFr = "Échange au taux public 1 cadeau = 4 étoiles.",
+                DescEn = "Exchange at the public rate 1 gift = 4 stars.",
+                BenefitsFr = new[] { "Confirmation avant échange", "Aucun argent réel" },
+                BenefitsEn = new[] { "Confirmation before exchange", "No real money" },
+                CostGifts = 50, GainStars = 200 },
+            new ShopCardDefinition { Id = "ex_stars_gifts", Category = ShopCategory.Currencies,
+                NameFr = "300 étoiles → 60 cadeaux", NameEn = "300 stars → 60 gifts",
+                DescFr = "Échange inverse, taux public affiché avant confirmation.",
+                DescEn = "Reverse exchange, public rate shown before confirmation.",
+                BenefitsFr = new[] { "Confirmation avant échange", "Aucun argent réel" },
+                BenefitsEn = new[] { "Confirmation before exchange", "No real money" },
+                CostStars = 300, GainGifts = 60 },
+            new ShopCardDefinition { Id = "ex_stars_coins", Category = ShopCategory.Currencies,
+                NameFr = "125 étoiles → 500 pièces", NameEn = "125 stars → 500 coins",
+                DescFr = "Échange au taux public 1 étoile = 4 pièces.",
+                DescEn = "Exchange at the public rate 1 star = 4 coins.",
+                BenefitsFr = new[] { "Confirmation avant échange", "Aucun argent réel" },
+                BenefitsEn = new[] { "Confirmation before exchange", "No real money" },
+                CostStars = 125, GainCoins = 500 },
+            new ShopCardDefinition { Id = "ex_coins_gifts", Category = ShopCategory.Currencies,
+                NameFr = "750 pièces → 40 cadeaux", NameEn = "750 coins → 40 gifts",
+                DescFr = "Échange au taux public affiché avant confirmation.",
+                DescEn = "Exchange at the public rate shown before confirmation.",
+                BenefitsFr = new[] { "Confirmation avant échange", "Aucun argent réel" },
+                BenefitsEn = new[] { "Confirmation before exchange", "No real money" },
+                CostCoins = 750, GainGifts = 40 },
+            new ShopCardDefinition { Id = "frost_starter_pack", Category = ShopCategory.Currencies,
+                NameFr = "Pack de démarrage", NameEn = "Starter Pack",
+                DescFr = "800 étoiles + 60 cadeaux + traîneau Lutin. Une seule fois. Simulation TEST tant que le billing n'est pas branché.",
+                DescEn = "800 stars + 60 gifts + Elf Sled. One time only. TEST simulation until store billing is connected.",
+                BenefitsFr = new[] { "De quoi débloquer Zia", "Une seule fois" },
+                BenefitsEn = new[] { "Enough to unlock Zia", "One time only" },
+                PriceEurCents = 199, GainStars = 800, GainGifts = 60, OneTimeOnly = true },
+            new ShopCardDefinition { Id = "frost_stars_1000", Category = ShopCategory.Currencies,
+                NameFr = "1 000 étoiles", NameEn = "1,000 stars",
+                DescFr = "Pack d'étoiles. Simulation TEST tant que le billing n'est pas branché ; les étoiles restent gagnables gratuitement.",
+                DescEn = "Star pack. TEST simulation until store billing is connected; stars stay earnable for free.",
+                BenefitsFr = new[] { "Crédit immédiat après confirmation" },
+                BenefitsEn = new[] { "Credited right after confirmation" },
+                PriceEurCents = 199, GainStars = 1000 },
+            new ShopCardDefinition { Id = "frost_stars_3000", Category = ShopCategory.Currencies,
+                NameFr = "3 000 étoiles", NameEn = "3,000 stars",
+                DescFr = "Pack d'étoiles. Simulation TEST tant que le billing n'est pas branché ; les étoiles restent gagnables gratuitement.",
+                DescEn = "Star pack. TEST simulation until store billing is connected; stars stay earnable for free.",
+                BenefitsFr = new[] { "Crédit immédiat après confirmation" },
+                BenefitsEn = new[] { "Credited right after confirmation" },
+                PriceEurCents = 499, GainStars = 3000 },
+        };
     }
 }

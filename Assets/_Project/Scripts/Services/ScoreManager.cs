@@ -7,6 +7,18 @@ namespace PereNoelDash
     /// le tout multiplié par le combo (x1..x5) et le power-up x2 éventuel.
     /// Aucune allocation : à appeler chaque frame pour AddDistance sans souci.
     /// </summary>
+    /// <summary>Résumé économique d'une course (écran de fin, V4).</summary>
+    public struct RunSummary
+    {
+        public int Score;
+        public float Distance;
+        public int Gifts;
+        public int Stars;
+        public int NearMisses;
+        public int XpEarned;       // formule MissionManager.NotifyRun
+        public int SeasonXpEarned; // +5 par course terminée
+    }
+
     public class ScoreManager
     {
         private static ScoreManager _instance;
@@ -87,6 +99,30 @@ namespace PereNoelDash
         public void SetScoreX2(bool active)
         {
             ScoreX2Active = active;
+        }
+
+        /// <summary>XP de la course (plafonnée) : distance/50 (max 40)
+        /// + cadeaux (max 20). Même formule que MissionManager.</summary>
+        public int XpEarned
+        {
+            get
+            {
+                return Mathf.Min(40, Mathf.FloorToInt(Distance / 50f))
+                    + Mathf.Min(20, Gifts);
+            }
+        }
+
+        public RunSummary Summary
+        {
+            get
+            {
+                return new RunSummary
+                {
+                    Score = Score, Distance = Distance, Gifts = Gifts,
+                    Stars = Stars, NearMisses = NearMisses,
+                    XpEarned = XpEarned, SeasonXpEarned = 5
+                };
+            }
         }
     }
 }

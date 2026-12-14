@@ -45,12 +45,24 @@ namespace PereNoelDash
             _loaded = true;
             try
             {
-                if (File.Exists(FilePath))
+                string json = EconomySaveIntegrity.ReadWithBackup(FilePath);
+                if (json != null)
                 {
-                    MetaData parsed = JsonUtility.FromJson<MetaData>(File.ReadAllText(FilePath));
+                    MetaData parsed = JsonUtility.FromJson<MetaData>(json);
                     if (parsed != null)
                     {
                         _data = MetaLogic.Sanitize(parsed);
+                        return _data;
+                    }
+                    // Principal corrompu : restauration copie de secours.
+                    string bak = EconomySaveIntegrity.ReadBackup(FilePath);
+                    MetaData backup = bak != null
+                        ? JsonUtility.FromJson<MetaData>(bak) : null;
+                    if (backup != null)
+                    {
+                        Debug.LogWarning("[MetaStore] meta.json corrompu : restauré depuis la copie de secours.");
+                        _data = MetaLogic.Sanitize(backup);
+                        Save();
                         return _data;
                     }
                     Debug.LogWarning("[MetaStore] meta.json illisible, état Méta réinitialisé.");
@@ -69,12 +81,8 @@ namespace PereNoelDash
             if (!_loaded) Load();
             try
             {
-                string dir = Path.GetDirectoryName(FilePath);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                string tmp = FilePath + ".tmp";
-                File.WriteAllText(tmp, JsonUtility.ToJson(_data, true));
-                if (File.Exists(FilePath)) File.Delete(FilePath);
-                File.Move(tmp, FilePath);
+                EconomySaveIntegrity.WriteAtomicWithBackup(
+                    FilePath, JsonUtility.ToJson(_data, true));
             }
             catch (Exception e)
             {

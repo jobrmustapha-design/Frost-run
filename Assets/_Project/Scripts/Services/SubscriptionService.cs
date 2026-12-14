@@ -26,11 +26,30 @@ namespace PereNoelDash
     // pas DateTime.
     // =====================================================================
 
-    /// <summary>Formules proposées (prix indicatifs cahier V4 §12, à créer
-    /// dans les stores). Valeurs 1/2 conservées pour les sauvegardes :
-    /// PremiumMonthly = Club Frost mensuel, PremiumYearly = Club annuel.
-    /// SeasonPass (4) ajouté en 3.1 : 30 jours, NON récurrent.</summary>
-    public enum SubscriptionPlanId { None = 0, PremiumMonthly = 1, PremiumYearly = 2, PremiumLifetimeTest = 3, SeasonPass = 4 }
+    /// <summary>Formules V4 — TROIS offres réellement différentes, et elles
+    /// seules sont vendables (SubscriptionCatalog.Offers) :
+    ///  - PremiumMonthly (1) : Frost Club 3,49 €/mois, abonnement
+    ///    récurrent, annulable, droits jusqu'à la fin du mois payé ;
+    ///  - SeasonPass (4) : 5,99 € / 30 jours, achat unique temporaire
+    ///    SANS renouvellement, centré sur la progression saisonnière ;
+    ///  - PremiumLifetime (5) : 19,99 €, achat unique DÉFINITIF, ni
+    ///    annuel, ni renouvellement, droits qui n'expirent JAMAIS.
+    /// PremiumYearly (2) est un LEGACY retiré de la vente en V4 : un
+    /// détenteur existant garde ses droits jusqu'au terme déjà payé,
+    /// sans renouvellement automatique. PremiumLifetimeTest (3) reste
+    /// l'octroi OWNER/QA gratuit, jamais vendu. Valeurs conservées
+    /// pour les sauvegardes existantes.</summary>
+    public enum SubscriptionPlanId { None = 0, PremiumMonthly = 1, PremiumYearly = 2, PremiumLifetimeTest = 3, SeasonPass = 4, PremiumLifetime = 5 }
+
+    /// <summary>Nature commerciale d'une offre (comparateur V4).</summary>
+    public enum SubscriptionOfferKind
+    {
+        MonthlySubscription = 0, // Frost Club : récurrent mensuel
+        SeasonPass30Days = 1,    // Season Pass : 30 j, sans renouvellement
+        LifetimeOneTime = 2,     // Lifetime : unique, définitif, sans expiration
+        LegacyYearly = 3,        // annuel retiré de la vente (droits honorés)
+        OwnerTest = 4            // octroi OWNER/QA, jamais vendu
+    }
 
     /// <summary>
     /// Cycle de vie d'un abonnement, aligné sur les états réels des stores :
@@ -60,52 +79,160 @@ namespace PereNoelDash
         public string DisplayNameEn;
         public string PriceLabelFr;       // indicatif tant que le store ne fournit pas le prix localisé
         public string PriceLabelEn;
-        public int PeriodDays;            // 30 / 365 ; 0 = à vie (TEST uniquement)
+        public int PeriodDays;            // 30 (Club/Pass) ; 0 = sans fin (Lifetime)
         public int TrialDays;
-        public bool Recurring;            // true = renouvellement auto (Club) ; false = pass 30 j
-        public bool TestOnly;             // jamais vendable en production
+        public bool Recurring;            // true = renouvellement auto (Club seul)
+        public bool TestOnly;             // jamais vendable (octroi OWNER/QA)
+        // ---- V4 : comparateur complet, données de carte ----
+        public SubscriptionOfferKind Kind;
+        public int PriceEurCents;         // prix catalogue EUR (le store localisera)
+        public bool Sellable;             // true = une des 3 offres V4 en vente
+        public string TaglineFr;
+        public string TaglineEn;
+        public string DurationLabelFr;    // "1 mois renouvelable" / "30 jours" / "À vie"
+        public string DurationLabelEn;
+        public string TypeLabelFr;        // abonnement / achat unique temporaire / achat unique définitif
+        public string TypeLabelEn;
+        public string RenewalFr;          // règle de renouvellement explicite
+        public string RenewalEn;
+        public string CancellationFr;     // règle de résiliation explicite
+        public string CancellationEn;
+    }
+
+    /// <summary>Une ligne du comparateur V4 (même critère, 3 offres).</summary>
+    public class SubscriptionComparatorRow
+    {
+        public string LabelFr;
+        public string LabelEn;
+        public string ClubFr;
+        public string ClubEn;
+        public string PassFr;
+        public string PassEn;
+        public string LifetimeFr;
+        public string LifetimeEn;
+        public string Label(bool fr) { return fr ? LabelFr : LabelEn; }
+        public string Club(bool fr) { return fr ? ClubFr : ClubEn; }
+        public string Pass(bool fr) { return fr ? PassFr : PassEn; }
+        public string Lifetime(bool fr) { return fr ? LifetimeFr : LifetimeEn; }
     }
 
     public static class SubscriptionCatalog
     {
-        // Prix alignés cahier V4 §12 + MetaConfig (mêmes montants partout) :
-        // Club Frost 3,49 $/mois, Pass de saison 5,99 $/30 j. Annuel :
-        // cible cahier 24,99 $/an ramenée à 19,99 $ par le plafond dur
-        // MetaConfig.MaxPriceCents (arbitrage Mustapha si le plafond saute).
+        // Prix V4 (EUR, indicatifs tant que le store ne fournit pas le
+        // prix localisé ; mêmes montants dans MetaConfig) :
+        // Frost Club 3,49 €/mois récurrent, Season Pass 5,99 €/30 j
+        // sans renouvellement, Lifetime 19,99 € une seule fois, définitif.
+        // L'ancien annuel 19,99 €/an est RETIRÉ : ce n'est pas le Lifetime.
         public static readonly SubscriptionPlan[] Plans =
         {
             new SubscriptionPlan { Id = SubscriptionPlanId.PremiumMonthly,
                 ProductId = "frost_club_monthly",
-                DisplayNameFr = "Club Frost — mensuel", DisplayNameEn = "Club Frost — Monthly",
-                PriceLabelFr = "3,49 $/mois (indicatif)", PriceLabelEn = "$3.49/month (indicative)",
-                PeriodDays = 30, TrialDays = 7, Recurring = true, TestOnly = false },
-            new SubscriptionPlan { Id = SubscriptionPlanId.PremiumYearly,
-                ProductId = "frost_club_yearly",
-                DisplayNameFr = "Club Frost — annuel", DisplayNameEn = "Club Frost — Yearly",
-                PriceLabelFr = "19,99 $/an (indicatif)", PriceLabelEn = "$19.99/year (indicative)",
-                PeriodDays = 365, TrialDays = 7, Recurring = true, TestOnly = false },
+                DisplayNameFr = "Frost Club", DisplayNameEn = "Frost Club",
+                PriceLabelFr = "3,49 €/mois", PriceLabelEn = "€3.49/month",
+                PeriodDays = 30, TrialDays = 7, Recurring = true, TestOnly = false,
+                Kind = SubscriptionOfferKind.MonthlySubscription,
+                PriceEurCents = 349, Sellable = true,
+                TaglineFr = "Tout le jeu, chaque mois, sans engagement.",
+                TaglineEn = "The whole game, every month, no commitment.",
+                DurationLabelFr = "1 mois, renouvelable", DurationLabelEn = "1 month, renewable",
+                TypeLabelFr = "Abonnement mensuel", TypeLabelEn = "Monthly subscription",
+                RenewalFr = "Renouvellement automatique chaque mois au même prix, jusqu'à résiliation.",
+                RenewalEn = "Auto-renews monthly at the same price until cancelled.",
+                CancellationFr = "Résiliable à tout moment dans le store ; droits conservés jusqu'à la fin du mois payé, aucun remboursement du mois en cours.",
+                CancellationEn = "Cancel anytime in the store; rights kept until the end of the paid month, no refund for the current month." },
             new SubscriptionPlan { Id = SubscriptionPlanId.SeasonPass,
                 ProductId = "frost_season_pass_30d",
-                DisplayNameFr = "Pass de saison (30 jours)", DisplayNameEn = "Season Pass (30 days)",
-                PriceLabelFr = "5,99 $ / 30 jours (indicatif)", PriceLabelEn = "$5.99 / 30 days (indicative)",
-                PeriodDays = 30, TrialDays = 0, Recurring = false, TestOnly = false },
+                DisplayNameFr = "Season Pass", DisplayNameEn = "Season Pass",
+                PriceLabelFr = "5,99 € / 30 jours", PriceLabelEn = "€5.99 / 30 days",
+                PeriodDays = 30, TrialDays = 0, Recurring = false, TestOnly = false,
+                Kind = SubscriptionOfferKind.SeasonPass30Days,
+                PriceEurCents = 599, Sellable = true,
+                TaglineFr = "La saison en entier : progression saisonnière premium pendant 30 jours.",
+                TaglineEn = "The full season: premium seasonal progression for 30 days.",
+                DurationLabelFr = "30 jours, puis fin automatique", DurationLabelEn = "30 days, then ends automatically",
+                TypeLabelFr = "Achat unique temporaire (30 jours)", TypeLabelEn = "One-time purchase (30 days)",
+                RenewalFr = "Aucun renouvellement automatique : jamais débité à nouveau sans un nouvel achat confirmé par vous.",
+                RenewalEn = "No auto-renewal: never charged again without a new purchase confirmed by you.",
+                CancellationFr = "Rien à résilier : le pass s'arrête seul au bout de 30 jours. Les récompenses saisonnières déjà gagnées restent acquises.",
+                CancellationEn = "Nothing to cancel: the pass ends by itself after 30 days. Seasonal rewards already earned stay yours." },
+            new SubscriptionPlan { Id = SubscriptionPlanId.PremiumLifetime,
+                ProductId = "frost_premium_lifetime",
+                DisplayNameFr = "Frost Lifetime", DisplayNameEn = "Frost Lifetime",
+                PriceLabelFr = "19,99 € une seule fois", PriceLabelEn = "€19.99 one time",
+                PeriodDays = 0, TrialDays = 0, Recurring = false, TestOnly = false,
+                Kind = SubscriptionOfferKind.LifetimeOneTime,
+                PriceEurCents = 1999, Sellable = true,
+                TaglineFr = "Payé une fois, à vous pour toujours. Pas un abonnement annuel.",
+                TaglineEn = "Pay once, yours forever. Not a yearly subscription.",
+                DurationLabelFr = "À vie, sans date de fin", DurationLabelEn = "Lifetime, no end date",
+                TypeLabelFr = "Achat unique définitif", TypeLabelEn = "One-time purchase, permanent",
+                RenewalFr = "Aucun renouvellement, jamais : un seul paiement, aucun débit futur.",
+                RenewalEn = "No renewal, ever: a single payment, no future charge.",
+                CancellationFr = "Rien à résilier et droits jamais expirés. Remboursement uniquement selon la politique du store (les droits sont alors retirés).",
+                CancellationEn = "Nothing to cancel and rights never expire. Refunds only under store policy (rights are then removed)." },
+            // LEGACY : plus vendu (Sellable=false, absent de Offers et du
+            // comparateur). Droits existants honorés jusqu'au terme payé,
+            // renouvellement automatique coupé en V4 (voir Refresh).
+            new SubscriptionPlan { Id = SubscriptionPlanId.PremiumYearly,
+                ProductId = "frost_club_yearly",
+                DisplayNameFr = "Club Frost — annuel (retiré)", DisplayNameEn = "Frost Club — Yearly (discontinued)",
+                PriceLabelFr = "Retiré de la vente", PriceLabelEn = "No longer sold",
+                PeriodDays = 365, TrialDays = 0, Recurring = false, TestOnly = false,
+                Kind = SubscriptionOfferKind.LegacyYearly,
+                PriceEurCents = 1999, Sellable = false,
+                TaglineFr = "Ancienne formule : droits honorés jusqu'au terme payé.",
+                TaglineEn = "Former plan: rights honoured until the paid term ends.",
+                DurationLabelFr = "Jusqu'au terme déjà payé", DurationLabelEn = "Until the already-paid term ends",
+                TypeLabelFr = "Ancien abonnement annuel (retiré)", TypeLabelEn = "Former yearly subscription (discontinued)",
+                RenewalFr = "Ne se renouvelle plus.",
+                RenewalEn = "No longer renews.",
+                CancellationFr = "Rien à faire : fin automatique au terme payé, puis choix Frost Club / Season Pass / Lifetime.",
+                CancellationEn = "Nothing to do: ends automatically at the paid term, then choose Frost Club / Season Pass / Lifetime." },
             new SubscriptionPlan { Id = SubscriptionPlanId.PremiumLifetimeTest,
                 ProductId = "frost_premium_lifetime_TEST",
                 DisplayNameFr = "Premium à vie (TEST OWNER)", DisplayNameEn = "Premium Lifetime (OWNER TEST)",
                 PriceLabelFr = "TEST — aucun paiement", PriceLabelEn = "TEST — no payment",
-                PeriodDays = 0, TrialDays = 0, Recurring = false, TestOnly = true },
+                PeriodDays = 0, TrialDays = 0, Recurring = false, TestOnly = true,
+                Kind = SubscriptionOfferKind.OwnerTest,
+                PriceEurCents = 0, Sellable = false,
+                TaglineFr = "Octroi de test propriétaire, jamais vendu.",
+                TaglineEn = "Owner test grant, never sold.",
+                DurationLabelFr = "À vie (TEST)", DurationLabelEn = "Lifetime (TEST)",
+                TypeLabelFr = "Simulation TEST", TypeLabelEn = "TEST simulation",
+                RenewalFr = "Aucun.", RenewalEn = "None.",
+                CancellationFr = "Retrait par le OWNER (dashboard).",
+                CancellationEn = "Removed by the OWNER (dashboard)." },
         };
 
-        /// <summary>Avantages Club Frost (mensuel/annuel) — accès rapide complet.
-        /// Tout reste aussi déblocable gratuitement en jouant (cahier §11).</summary>
+        /// <summary>Les 3 seules offres vendables V4, dans l'ordre
+        /// d'affichage boutique : Frost Club, Season Pass, Lifetime.</summary>
+        public static SubscriptionPlan[] Offers
+        {
+            get
+            {
+                var list = new List<SubscriptionPlan>();
+                foreach (SubscriptionPlan p in Plans) if (p.Sellable) list.Add(p);
+                return list.ToArray();
+            }
+        }
+
+        public static bool IsLifetimePlan(SubscriptionPlanId id)
+        {
+            return id == SubscriptionPlanId.PremiumLifetime
+                || id == SubscriptionPlanId.PremiumLifetimeTest;
+        }
+
+        /// <summary>Avantages Frost Club (mensuel). Tout reste aussi
+        /// déblocable gratuitement en jouant (cahier §11).</summary>
         public static readonly string[] PremiumPerksFr =
         {
             "Les 5 héros débloqués tout de suite",
             "Toutes les tenues incluses",
             "Les 9 circuits ouverts",
             "Étoiles et cadeaux x2 en course",
+            "Piste premium de progression saisonnière incluse",
             "Aucune pub forcée + radios premium (pub volontaire +25 conservée)",
-            "Badge Club Frost sur le profil",
+            "Badge Frost Club sur le profil",
         };
         public static readonly string[] PremiumPerksEn =
         {
@@ -113,37 +240,133 @@ namespace PereNoelDash
             "All outfits included",
             "All 9 tracks open",
             "2x stars and gifts in runs",
+            "Premium seasonal progression track included",
             "No forced ads + premium radio (voluntary +25 ad kept)",
-            "Club Frost profile badge",
+            "Frost Club profile badge",
         };
 
-        /// <summary>Avantages Pass de saison (30 jours, sans renouvellement) :
-        /// accès rapide héros + circuits, tenues NON incluses (différence Club).</summary>
+        /// <summary>Avantages Season Pass — DIFFÉRENTS du Club : le cœur
+        /// est la progression saisonnière (missions de saison + piste
+        /// premium de paliers), pas le catalogue complet. Tenues du
+        /// catalogue, suppression des pubs et radios premium NON incluses.</summary>
         public static readonly string[] PassPerksFr =
         {
-            "Les 5 héros débloqués pendant 30 jours",
-            "Les 9 circuits ouverts pendant 30 jours",
-            "Étoiles et cadeaux x2 en course",
-            "Sans renouvellement automatique",
-            "Tenues non incluses (voir Club Frost)",
+            "Progression saisonnière premium : paliers et récompenses de saison exclusifs à gagner en jouant",
+            "Missions saisonnières premium pendant 30 jours",
+            "Les 5 héros et les 9 circuits ouverts pendant 30 jours",
+            "Étoiles et cadeaux x2 en course pendant 30 jours",
+            "Récompenses de saison déjà gagnées conservées après la fin du pass",
+            "Sans renouvellement automatique, rien à résilier",
+            "Tenues du catalogue, sans-pub et radios premium non inclus (voir Frost Club / Lifetime)",
         };
         public static readonly string[] PassPerksEn =
         {
-            "All 5 heroes unlocked for 30 days",
-            "All 9 tracks open for 30 days",
-            "2x stars and gifts in runs",
-            "No auto-renewal",
-            "Outfits not included (see Club Frost)",
+            "Premium seasonal progression: exclusive season tiers and rewards earned by playing",
+            "Premium seasonal missions for 30 days",
+            "All 5 heroes and all 9 tracks open for 30 days",
+            "2x stars and gifts in runs for 30 days",
+            "Season rewards already earned are kept after the pass ends",
+            "No auto-renewal, nothing to cancel",
+            "Catalogue outfits, ad removal and premium radio not included (see Frost Club / Lifetime)",
+        };
+
+        /// <summary>Avantages Lifetime — tout le Club, définitivement,
+        /// y compris les futurs héros/circuits/saisons, sans expiration.</summary>
+        public static readonly string[] LifetimePerksFr =
+        {
+            "Tout Frost Club, pour toujours : 5 héros, toutes les tenues, 9 circuits",
+            "Futurs héros, circuits et saisons inclus sans repayer",
+            "Étoiles et cadeaux x2 en course, à vie",
+            "Piste premium de progression saisonnière incluse chaque saison",
+            "Aucune pub forcée + radios premium, à vie (pub volontaire +25 conservée)",
+            "Badge Frost Lifetime sur le profil",
+            "Un seul paiement : aucun renouvellement, aucune expiration, rien à résilier",
+        };
+        public static readonly string[] LifetimePerksEn =
+        {
+            "All of Frost Club, forever: 5 heroes, all outfits, 9 tracks",
+            "Future heroes, tracks and seasons included at no extra cost",
+            "2x stars and gifts in runs, for life",
+            "Premium seasonal progression track included every season",
+            "No forced ads + premium radio, for life (voluntary +25 ad kept)",
+            "Frost Lifetime profile badge",
+            "One single payment: no renewal, no expiry, nothing to cancel",
         };
 
         public static string[] PerksFr(SubscriptionPlanId id)
         {
-            return id == SubscriptionPlanId.SeasonPass ? PassPerksFr : PremiumPerksFr;
+            if (id == SubscriptionPlanId.SeasonPass) return PassPerksFr;
+            if (IsLifetimePlan(id)) return LifetimePerksFr;
+            return PremiumPerksFr;
         }
         public static string[] PerksEn(SubscriptionPlanId id)
         {
-            return id == SubscriptionPlanId.SeasonPass ? PassPerksEn : PremiumPerksEn;
+            if (id == SubscriptionPlanId.SeasonPass) return PassPerksEn;
+            if (IsLifetimePlan(id)) return LifetimePerksEn;
+            return PremiumPerksEn;
         }
+
+        /// <summary>Comparateur complet V4 : prix / durée / type /
+        /// avantages / renouvellement / résiliation, ligne par critère.
+        /// Source unique pour l'UI boutique (aucun texte prix en dur ailleurs).</summary>
+        public static readonly SubscriptionComparatorRow[] Comparator =
+        {
+            new SubscriptionComparatorRow {
+                LabelFr = "Prix", LabelEn = "Price",
+                ClubFr = "3,49 €/mois", ClubEn = "€3.49/month",
+                PassFr = "5,99 € / 30 jours", PassEn = "€5.99 / 30 days",
+                LifetimeFr = "19,99 € une seule fois", LifetimeEn = "€19.99 one time" },
+            new SubscriptionComparatorRow {
+                LabelFr = "Durée", LabelEn = "Duration",
+                ClubFr = "1 mois, renouvelable", ClubEn = "1 month, renewable",
+                PassFr = "30 jours", PassEn = "30 days",
+                LifetimeFr = "À vie, sans fin", LifetimeEn = "Lifetime, no end" },
+            new SubscriptionComparatorRow {
+                LabelFr = "Type", LabelEn = "Type",
+                ClubFr = "Abonnement mensuel", ClubEn = "Monthly subscription",
+                PassFr = "Achat unique temporaire", PassEn = "One-time purchase (temporary)",
+                LifetimeFr = "Achat unique définitif", LifetimeEn = "One-time purchase (permanent)" },
+            new SubscriptionComparatorRow {
+                LabelFr = "Héros + circuits", LabelEn = "Heroes + tracks",
+                ClubFr = "5 héros + 9 circuits", ClubEn = "5 heroes + 9 tracks",
+                PassFr = "5 héros + 9 circuits (30 j)", PassEn = "5 heroes + 9 tracks (30 days)",
+                LifetimeFr = "5 héros + 9 circuits + futurs, à vie", LifetimeEn = "5 heroes + 9 tracks + future ones, for life" },
+            new SubscriptionComparatorRow {
+                LabelFr = "Tenues", LabelEn = "Outfits",
+                ClubFr = "Toutes incluses", ClubEn = "All included",
+                PassFr = "Non incluses (récompenses de saison à gagner)", PassEn = "Not included (season rewards to earn)",
+                LifetimeFr = "Toutes incluses, à vie", LifetimeEn = "All included, for life" },
+            new SubscriptionComparatorRow {
+                LabelFr = "Progression saisonnière premium", LabelEn = "Premium seasonal progression",
+                ClubFr = "Incluse", ClubEn = "Included",
+                PassFr = "Incluse (cœur du pass, 30 j)", PassEn = "Included (core of the pass, 30 days)",
+                LifetimeFr = "Incluse chaque saison, à vie", LifetimeEn = "Included every season, for life" },
+            new SubscriptionComparatorRow {
+                LabelFr = "Étoiles / cadeaux en course", LabelEn = "Stars / gifts in runs",
+                ClubFr = "x2", ClubEn = "2x",
+                PassFr = "x2 (30 j)", PassEn = "2x (30 days)",
+                LifetimeFr = "x2, à vie", LifetimeEn = "2x, for life" },
+            new SubscriptionComparatorRow {
+                LabelFr = "Pub forcée / radios premium", LabelEn = "Forced ads / premium radio",
+                ClubFr = "Aucune pub forcée, radios premium", ClubEn = "No forced ads, premium radio",
+                PassFr = "Non inclus", PassEn = "Not included",
+                LifetimeFr = "Aucune pub forcée, radios premium, à vie", LifetimeEn = "No forced ads, premium radio, for life" },
+            new SubscriptionComparatorRow {
+                LabelFr = "Renouvellement", LabelEn = "Renewal",
+                ClubFr = "Automatique chaque mois", ClubEn = "Automatic every month",
+                PassFr = "Aucun : fin après 30 jours", PassEn = "None: ends after 30 days",
+                LifetimeFr = "Aucun, jamais", LifetimeEn = "None, ever" },
+            new SubscriptionComparatorRow {
+                LabelFr = "Résiliation", LabelEn = "Cancellation",
+                ClubFr = "À tout moment dans le store, droits jusqu'à la fin du mois payé", ClubEn = "Anytime in the store, rights until the end of the paid month",
+                PassFr = "Rien à résilier", PassEn = "Nothing to cancel",
+                LifetimeFr = "Rien à résilier, droits jamais expirés", LifetimeEn = "Nothing to cancel, rights never expire" },
+            new SubscriptionComparatorRow {
+                LabelFr = "Essai gratuit", LabelEn = "Free trial",
+                ClubFr = "7 jours (store, si éligible)", ClubEn = "7 days (store, if eligible)",
+                PassFr = "Non", PassEn = "No",
+                LifetimeFr = "Non", LifetimeEn = "No" },
+        };
 
         public static SubscriptionPlan Get(SubscriptionPlanId id)
         {
@@ -191,6 +414,8 @@ namespace PereNoelDash
         public bool AllTracksUnlocked;
         public float RewardMultiplier; // 2 en Premium, 1 sinon
         public bool AdsDisabled;
+        public bool IsLifetime;        // droits définitifs, sans expiration
+        public bool SeasonPremiumTrack; // piste premium de progression saisonnière
 
         public static PremiumEntitlements None
         {
@@ -247,6 +472,25 @@ namespace PereNoelDash
         void Refresh();                    // applique expiration / fin de grâce selon l'horloge
     }
 
+
+    /// <summary>
+    /// Confirmation d'achat en attente (V4, PRIORITAIRE) : un simple clic
+    /// sur une offre ne crée que CET objet, sans aucun droit. Le Premium
+    /// ne s'active qu'après ConfirmPurchase(token, userConfirmed: true),
+    /// c'est-à-dire après la modale explicite (offre, prix, durée,
+    /// renouvellement, résiliation, mention TEST tant que le billing
+    /// store n'est pas branché). Jeton à usage unique.
+    /// </summary>
+    public class PurchaseConfirmation
+    {
+        public string Token;
+        public SubscriptionPlanId Plan;
+        public bool WithTrial;
+        public bool IsTestSimulation; // true tant que le billing réel n'est pas branché
+        public string SummaryFr;
+        public string SummaryEn;
+    }
+
     /// <summary>
     /// Implémentation LOCALE SIMULÉE (TEST). Reproduit fidèlement le cycle
     /// de vie store (essai, renouvellement, annulation, grâce, expiration,
@@ -294,11 +538,15 @@ namespace PereNoelDash
                     IsPremium = true,
                     IsTest = _state.IsTest,
                     AllCharactersUnlocked = true,
-                    // Pass : tenues et sans-pub réservés au Club Frost.
+                    // Pass : tenues et sans-pub réservés au Club/Lifetime.
                     AllSkinsUnlocked = !isPass,
                     AllTracksUnlocked = true,
                     RewardMultiplier = 2f,
-                    AdsDisabled = !isPass
+                    AdsDisabled = !isPass,
+                    IsLifetime = SubscriptionCatalog.IsLifetimePlan(_state.Plan),
+                    // Les 3 offres incluent la piste saisonnière premium ;
+                    // chez le Pass c'est le cœur, Club/Lifetime l'incluent.
+                    SeasonPremiumTrack = true
                 };
             }
         }
@@ -320,6 +568,15 @@ namespace PereNoelDash
             SubscriptionPlan plan = SubscriptionCatalog.Get(planId);
             if (plan == null) return BillingResult.Of(BillingResultCode.Error, "Formule inconnue.");
             Refresh();
+            // V4 : l'annuel legacy n'est plus vendu, même en simulation.
+            if (planId == SubscriptionPlanId.PremiumYearly)
+                return BillingResult.Of(BillingResultCode.Error,
+                    "Formule annuelle retirée de la vente (V4) : Frost Club, Season Pass ou Lifetime.");
+            // Lifetime actif : définitif. Aucune autre formule ne peut le
+            // remplacer, le raccourcir ou le faire expirer.
+            if (Entitlements.IsPremium && SubscriptionCatalog.IsLifetimePlan(_state.Plan))
+                return BillingResult.Of(BillingResultCode.AlreadyOwned,
+                    "Frost Lifetime déjà actif : droits définitifs, rien d'autre à acheter (TEST).");
             if (Entitlements.IsPremium && _state.Plan == planId)
                 return BillingResult.Of(BillingResultCode.AlreadyOwned, "Déjà abonné à cette formule (TEST).");
 
@@ -349,6 +606,14 @@ namespace PereNoelDash
             Refresh();
             if (!Entitlements.IsPremium)
                 return BillingResult.Of(BillingResultCode.NotOwned, "Aucun abonnement actif à annuler.");
+            // Lifetime / Pass : achats uniques, rien à résilier, et la
+            // résiliation ne doit JAMAIS retirer des droits définitifs.
+            if (SubscriptionCatalog.IsLifetimePlan(_state.Plan))
+                return BillingResult.Of(BillingResultCode.AlreadyOwned,
+                    "Frost Lifetime : achat unique définitif, rien à résilier, droits conservés à vie (TEST).");
+            if (_state.Plan == SubscriptionPlanId.SeasonPass)
+                return BillingResult.Of(BillingResultCode.AlreadyOwned,
+                    "Season Pass : aucun renouvellement, rien à résilier ; fin automatique après 30 jours (TEST).");
             _state.AutoRenew = false;
             if (_state.StatusEnum == SubscriptionStatus.Active || _state.StatusEnum == SubscriptionStatus.Trial)
                 _state.Status = (int)SubscriptionStatus.Cancelled;
@@ -374,6 +639,57 @@ namespace PereNoelDash
         public BillingResult Purchase(SubscriptionPlanId plan) { return Subscribe(plan, withTrial: true); }
         public BillingResult RestorePurchases() { return Restore(); }
 
+
+        // ---------------- achat confirmé (jamais sur simple clic) ----------------
+        private PurchaseConfirmation _pendingPurchase;
+        private int _pendingNonce;
+
+        /// <summary>Étape 1 (clic sur l'offre) : prépare la confirmation,
+        /// n'active RIEN, ne débite RIEN. Retourne null si formule
+        /// inconnue/non vendable (annuel legacy, TEST OWNER).</summary>
+        public PurchaseConfirmation BeginPurchase(SubscriptionPlanId planId, bool withTrial)
+        {
+            SubscriptionPlan plan = SubscriptionCatalog.Get(planId);
+            if (plan == null || !plan.Sellable) { _pendingPurchase = null; return null; }
+            _pendingNonce++;
+            bool trial = withTrial && plan.TrialDays > 0;
+            _pendingPurchase = new PurchaseConfirmation
+            {
+                Token = "confirm-" + planId + "-" + _pendingNonce + "-" + Now.Ticks.ToString("X"),
+                Plan = planId,
+                WithTrial = trial,
+                IsTestSimulation = true, // billing store non branché
+                SummaryFr = plan.DisplayNameFr + " — " + plan.PriceLabelFr + " · "
+                    + plan.DurationLabelFr + ". " + plan.RenewalFr + " " + plan.CancellationFr
+                    + " SIMULATION TEST : aucun paiement réel, aucun débit.",
+                SummaryEn = plan.DisplayNameEn + " — " + plan.PriceLabelEn + " · "
+                    + plan.DurationLabelEn + ". " + plan.RenewalEn + " " + plan.CancellationEn
+                    + " TEST SIMULATION: no real payment, no charge.",
+            };
+            return _pendingPurchase;
+        }
+
+        /// <summary>Étape 2 : activation uniquement si l'utilisateur a
+        /// explicitement confirmé (userConfirmed) avec le jeton en cours.
+        /// Sans confirmation, mauvais jeton ou rejeu : refus, aucun droit.</summary>
+        public BillingResult ConfirmPurchase(string token, bool userConfirmed)
+        {
+            if (_pendingPurchase == null || token == null || token != _pendingPurchase.Token)
+                return BillingResult.Of(BillingResultCode.Error,
+                    "Confirmation expirée ou invalide : aucun achat effectué.");
+            PurchaseConfirmation pending = _pendingPurchase;
+            _pendingPurchase = null; // usage unique, même en cas de refus
+            if (!userConfirmed)
+                return BillingResult.Of(BillingResultCode.UserCancelled,
+                    "Achat non confirmé : aucun droit activé, aucun débit.");
+            return Subscribe(pending.Plan, pending.WithTrial);
+        }
+
+        /// <summary>Abandon de la modale (retour Android inclus) : aucun achat.</summary>
+        public void CancelPendingPurchase() { _pendingPurchase = null; }
+
+        public bool HasPendingPurchase { get { return _pendingPurchase != null; } }
+
         // ---------------- simulations OWNER (dashboard) ----------------
         // Chaque méthode reproduit un événement store pour tester le jeu
         // dans tous les états. Toutes sont étiquetées TEST et journalisées.
@@ -381,6 +697,9 @@ namespace PereNoelDash
         /// <summary>Renouvellement réussi : prolonge d'une période.</summary>
         public BillingResult SimulateRenewal()
         {
+            if (SubscriptionCatalog.IsLifetimePlan(_state.Plan))
+                return BillingResult.Of(BillingResultCode.AlreadyOwned,
+                    "Frost Lifetime : aucun renouvellement, droits définitifs (TEST).");
             SubscriptionPlan plan = SubscriptionCatalog.Get(_state.Plan);
             // Renouvellement possible aussi depuis GracePeriod/OnHold :
             // c'est le paiement de rattrapage qui réactive les droits.
@@ -423,6 +742,9 @@ namespace PereNoelDash
         {
             if (_state.StatusEnum == SubscriptionStatus.None)
                 return BillingResult.Of(BillingResultCode.NotOwned, "Aucun abonnement.");
+            if (SubscriptionCatalog.IsLifetimePlan(_state.Plan))
+                return BillingResult.Of(BillingResultCode.AlreadyOwned,
+                    "Frost Lifetime n'expire jamais : expiration refusée (TEST).");
             _state.Status = (int)SubscriptionStatus.Expired;
             _state.AutoRenew = false;
             Log("expired", "Expiration simulée (TEST) ; droits Premium retirés.");
@@ -522,7 +844,10 @@ namespace PereNoelDash
                      && _state.CurrentPeriodEndUtcTicks > 0
                      && now.Ticks > _state.CurrentPeriodEndUtcTicks)
             {
-                if (_state.AutoRenew && s != SubscriptionStatus.Cancelled)
+                // V4 : l'annuel legacy ne se renouvelle plus, même si un
+                // ancien état porte encore AutoRenew=true.
+                if (_state.AutoRenew && s != SubscriptionStatus.Cancelled
+                    && _state.Plan != SubscriptionPlanId.PremiumYearly)
                 {
                     // En production, ce renouvellement viendrait du store +
                     // vérification serveur, jamais d'une horloge locale.
@@ -644,7 +969,7 @@ namespace PereNoelDash
         {
             get { return _service != null ? _service.State.Plan : SubscriptionPlanId.None; }
         }
-        /// <summary>Club Frost actif (mensuel/annuel/à vie TEST) : tenues,
+        /// <summary>Club/Lifetime actif (mensuel, Lifetime, legacy annuel, à vie TEST) : tenues,
         /// sans-pub et radios premium inclus. Le Pass n'est PAS un Club.</summary>
         public static bool IsClub
         {
@@ -654,6 +979,13 @@ namespace PereNoelDash
         public static bool IsPass
         {
             get { return Entitlements.IsPremium && Plan == SubscriptionPlanId.SeasonPass; }
+        }
+        /// <summary>Lifetime actif : droits définitifs, jamais expirés.</summary>
+        public static bool IsLifetime { get { return Entitlements.IsLifetime; } }
+        /// <summary>Piste premium de progression saisonnière (3 offres).</summary>
+        public static bool HasSeasonPremiumTrack
+        {
+            get { return Entitlements.SeasonPremiumTrack; }
         }
         /// <summary>True si les droits viennent d'une simulation locale (badge TEST obligatoire).</summary>
         public static bool IsTestPremium { get { return Entitlements.IsPremium && Entitlements.IsTest; } }

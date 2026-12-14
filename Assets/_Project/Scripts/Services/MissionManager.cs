@@ -4,7 +4,17 @@ using UnityEngine;
 
 namespace PereNoelDash
 {
-    /// <summary>Une mission (palier permanent ou quotidienne).</summary>
+    /// <summary>Familles de missions V4.</summary>
+    public enum MissionKind
+    {
+        Daily = 0,       // reset minuit UTC
+        Weekly = 1,      // reset semaine ISO (lundi UTC)
+        Seasonal = 2,    // reset à chaque saison (mois UTC)
+        Challenge = 3,   // défi en une course, permanent jusqu'à réussite
+        Achievement = 4  // succès permanent cumulé
+    }
+
+    /// <summary>Une mission (quotidienne/hebdo/saisonnière/défi/succès).</summary>
     public class Mission
     {
         public string Id;
@@ -13,8 +23,12 @@ namespace PereNoelDash
         public int Target;
         public int Progress;
         public int RewardStars;
+        public int RewardXp;
+        public int RewardSeasonXp;
         public bool Claimed;
-        public bool IsDaily;
+        public bool IsDaily;          // compat : Kind == Daily
+        public MissionKind Kind;
+        public bool PremiumOnly;      // mission saisonnière premium (Season Pass/Club/Lifetime)
 
         public bool IsComplete { get { return Progress >= Target; } }
         public float Progress01 { get { return Target > 0 ? Mathf.Clamp01((float)Progress / Target) : 1f; } }
@@ -36,12 +50,13 @@ namespace PereNoelDash
             get { return _instance ?? (_instance = new MissionManager()); }
         }
 
-        private enum Metric { Gifts, Stars, Distance, SingleRunDistance, NearMisses, Jumps, Abilities }
+        private enum Metric { Gifts, Stars, Distance, SingleRunDistance, NearMisses, Jumps, Abilities, Runs, SingleRunGifts, SingleRunStars, SingleRunNearMisses, SingleRunScore }
 
         private class Definition
         {
             public string Id; public string TitleFr; public string TitleEn;
             public Metric Metric; public int Target; public int RewardStars; public bool IsDaily;
+            public MissionKind Kind = MissionKind.Achievement; public bool PremiumOnly;
         }
 
         // Récompenses 3.1 : relevées x3 en même temps que les prix héros
@@ -94,6 +109,47 @@ namespace PereNoelDash
                 TitleFr = "Aujourd'hui : sauter 15 fois", TitleEn = "Today: jump 15 times" },
             new Definition { Id = "daily_ability_3",   Metric = Metric.Abilities,         Target = 3,   RewardStars = 45, IsDaily = true,
                 TitleFr = "Aujourd'hui : pouvoir x3", TitleEn = "Today: ability x3" },
+
+            // Succès permanents supplémentaires (V4)
+            new Definition { Id = "runs_25", Metric = Metric.Runs, Target = 25, RewardStars = 300,
+                TitleFr = "Terminer 25 courses", TitleEn = "Finish 25 runs" },
+            new Definition { Id = "runs_100", Metric = Metric.Runs, Target = 100, RewardStars = 900,
+                TitleFr = "Terminer 100 courses", TitleEn = "Finish 100 runs" },
+            new Definition { Id = "distance_25000", Metric = Metric.Distance, Target = 25000, RewardStars = 900,
+                TitleFr = "Courir 25 000 m au total", TitleEn = "Run 25,000 m in total" },
+            new Definition { Id = "stars_250", Metric = Metric.Stars, Target = 250, RewardStars = 600,
+                TitleFr = "Ramasser 250 étoiles", TitleEn = "Collect 250 stars" },
+
+            // Défis en une course (permanents jusqu'à réussite, V4)
+            new Definition { Id = "challenge_run_750", Metric = Metric.SingleRunDistance, Target = 750, RewardStars = 250, Kind = MissionKind.Challenge,
+                TitleFr = "Défi : 750 m en une course", TitleEn = "Challenge: 750 m in one run" },
+            new Definition { Id = "challenge_gifts_30", Metric = Metric.SingleRunGifts, Target = 30, RewardStars = 250, Kind = MissionKind.Challenge,
+                TitleFr = "Défi : 30 cadeaux en une course", TitleEn = "Challenge: 30 gifts in one run" },
+            new Definition { Id = "challenge_nearmiss_12", Metric = Metric.SingleRunNearMisses, Target = 12, RewardStars = 300, Kind = MissionKind.Challenge,
+                TitleFr = "Défi : 12 frôlements en une course", TitleEn = "Challenge: 12 near misses in one run" },
+            new Definition { Id = "challenge_score_8000", Metric = Metric.SingleRunScore, Target = 8000, RewardStars = 400, Kind = MissionKind.Challenge,
+                TitleFr = "Défi : 8 000 points en une course", TitleEn = "Challenge: 8,000 points in one run" },
+
+            // Hebdomadaires (reset semaine ISO, V4)
+            new Definition { Id = "weekly_gifts_120", Metric = Metric.Gifts, Target = 120, RewardStars = 350, Kind = MissionKind.Weekly,
+                TitleFr = "Cette semaine : 120 cadeaux", TitleEn = "This week: 120 gifts" },
+            new Definition { Id = "weekly_distance_6000", Metric = Metric.Distance, Target = 6000, RewardStars = 350, Kind = MissionKind.Weekly,
+                TitleFr = "Cette semaine : courir 6 000 m", TitleEn = "This week: run 6,000 m" },
+            new Definition { Id = "weekly_runs_15", Metric = Metric.Runs, Target = 15, RewardStars = 300, Kind = MissionKind.Weekly,
+                TitleFr = "Cette semaine : 15 courses", TitleEn = "This week: 15 runs" },
+            new Definition { Id = "weekly_nearmiss_40", Metric = Metric.NearMisses, Target = 40, RewardStars = 400, Kind = MissionKind.Weekly,
+                TitleFr = "Cette semaine : 40 frôlements", TitleEn = "This week: 40 near misses" },
+
+            // Saisonnières (reset chaque saison = mois UTC, V4).
+            // Gratuites pour tous ; premium = piste Season Pass/Club/Lifetime.
+            new Definition { Id = "season_gifts_300", Metric = Metric.Gifts, Target = 300, RewardStars = 500, Kind = MissionKind.Seasonal,
+                TitleFr = "Saison : 300 cadeaux", TitleEn = "Season: 300 gifts" },
+            new Definition { Id = "season_distance_15000", Metric = Metric.Distance, Target = 15000, RewardStars = 500, Kind = MissionKind.Seasonal,
+                TitleFr = "Saison : courir 15 000 m", TitleEn = "Season: run 15,000 m" },
+            new Definition { Id = "season_premium_runs_40", Metric = Metric.Runs, Target = 40, RewardStars = 800, Kind = MissionKind.Seasonal, PremiumOnly = true,
+                TitleFr = "Saison premium : 40 courses", TitleEn = "Premium season: 40 runs" },
+            new Definition { Id = "season_premium_stars_200", Metric = Metric.Stars, Target = 200, RewardStars = 800, Kind = MissionKind.Seasonal, PremiumOnly = true,
+                TitleFr = "Saison premium : 200 étoiles ramassées", TitleEn = "Premium season: collect 200 stars" },
         };
 
         private readonly List<Mission> _missions = new List<Mission>();
@@ -107,10 +163,21 @@ namespace PereNoelDash
         {
             foreach (Definition def in Definitions)
             {
+                MissionKind kind = def.IsDaily ? MissionKind.Daily : def.Kind;
                 Mission m = new Mission
                 {
                     Id = def.Id, TitleFr = def.TitleFr, TitleEn = def.TitleEn,
-                    Target = def.Target, RewardStars = def.RewardStars, IsDaily = def.IsDaily,
+                    Target = def.Target, RewardStars = def.RewardStars,
+                    IsDaily = kind == MissionKind.Daily, Kind = kind,
+                    PremiumOnly = def.PremiumOnly,
+                    // XP joueur + XP de saison par famille (documentés doc V4)
+                    RewardXp = kind == MissionKind.Daily ? 20
+                        : kind == MissionKind.Weekly ? 80
+                        : kind == MissionKind.Seasonal ? 120
+                        : kind == MissionKind.Challenge ? 100 : 60,
+                    RewardSeasonXp = kind == MissionKind.Daily ? 10
+                        : kind == MissionKind.Weekly ? 40
+                        : kind == MissionKind.Seasonal ? 60 : 0,
                 };
                 _missions.Add(m);
                 _byId[def.Id] = m;
@@ -167,7 +234,18 @@ namespace PereNoelDash
             AddProgress(Metric.Stars, stars);
             AddProgress(Metric.Distance, Mathf.FloorToInt(distance));
             AddProgress(Metric.NearMisses, nearMisses);
+            AddProgress(Metric.Runs, 1);
             SetProgressAtLeast(Metric.SingleRunDistance, Mathf.FloorToInt(distance));
+            SetProgressAtLeast(Metric.SingleRunGifts, gifts);
+            SetProgressAtLeast(Metric.SingleRunStars, stars);
+            SetProgressAtLeast(Metric.SingleRunNearMisses, nearMisses);
+            SetProgressAtLeast(Metric.SingleRunScore, score);
+
+            // XP de course (plafonnée anti-farm) + XP de saison par course.
+            int runXp = Mathf.Min(40, Mathf.FloorToInt(distance / 50f))
+                + Mathf.Min(20, gifts);
+            d.PlayerXp += runXp;
+            d.SeasonXp += 5;
 
             PersistProgress();
             SaveManager.Save();
@@ -197,11 +275,26 @@ namespace PereNoelDash
             SaveManager.Save();
         }
 
-        // ---------------- Claim ----------------
+        // ---------------- Claim (anti-double) ----------------
+
+        private string PeriodKeyFor(MissionKind kind)
+        {
+            SaveData d = SaveManager.Data;
+            switch (kind)
+            {
+                case MissionKind.Daily: return d.LastDailyDate;
+                case MissionKind.Weekly: return d.LastWeeklyKey;
+                case MissionKind.Seasonal: return d.LastSeasonKey;
+                default: return "perm";
+            }
+        }
 
         /// <summary>
-        /// Réclame une mission terminée : crédite les étoiles et retourne le montant.
-        /// Retourne 0 si inconnue, incomplète ou déjà réclamée.
+        /// Réclame une mission terminée : crédite étoiles + XP (+ XP de
+        /// saison) et retourne les étoiles. 0 si inconnue, incomplète,
+        /// déjà réclamée, ou mission premium sans piste premium active.
+        /// Anti-double : registre ClaimedRewardIds marqué dans la même
+        /// écriture que le crédit (double tap/rejeu/redémarrage = rien).
         /// </summary>
         public int Claim(string id)
         {
@@ -213,19 +306,103 @@ namespace PereNoelDash
                 return 0;
             }
             if (!m.IsComplete || m.Claimed) return 0;
+            if (m.PremiumOnly && !PremiumAccess.HasSeasonPremiumTrack) return 0;
 
+            string rewardId = "mission:" + m.Id + ":" + PeriodKeyFor(m.Kind);
+            // Marquer réclamée AVANT le crédit, persisté avec lui.
             m.Claimed = true;
-            List<string> claimed = m.IsDaily
-                ? SaveManager.Data.DailyMissionsClaimed
-                : SaveManager.Data.MissionsClaimed;
+            List<string> claimed = ClaimedListFor(m.Kind);
             if (!claimed.Contains(m.Id)) claimed.Add(m.Id);
-
+            if (m.RewardSeasonXp > 0)
+                SaveManager.Data.SeasonXp += m.RewardSeasonXp;
             PersistProgress();
-            SaveManager.Save();
-            EconomyManager.Instance.AddStars(m.RewardStars);
-            Debug.Log("[MissionManager] Mission réclamée : " + m.Id + " (+" + m.RewardStars + " étoiles).");
+            bool credited = EconomyManager.Instance.TryCreditRewardOnce(
+                rewardId, m.RewardStars, 0, m.RewardXp);
+            if (!credited)
+            {
+                // Déjà crédité (registre) : ne jamais re-créditer.
+                SaveManager.Save();
+                NotifyChanged();
+                return 0;
+            }
+            Debug.Log("[MissionManager] Mission réclamée : " + m.Id
+                + " (+" + m.RewardStars + " étoiles, +" + m.RewardXp + " XP).");
             NotifyChanged();
             return m.RewardStars;
+        }
+
+        // ---------------- Progression saisonnière (paliers) ----------------
+        // 10 paliers par saison. Piste gratuite pour tous, piste premium
+        // Season Pass / Frost Club / Lifetime. Récompenses déjà gagnées
+        // conservées après la fin du pass ; reset XP/paliers chaque saison.
+        public static readonly int[] SeasonTierXp =
+            { 50, 120, 220, 350, 520, 720, 960, 1250, 1600, 2000 };
+        public static readonly int[] SeasonTierFreeStars =
+            { 50, 75, 100, 150, 200, 250, 300, 400, 500, 750 };
+        public static readonly int[] SeasonTierPremiumStars =
+            { 100, 150, 200, 300, 400, 500, 600, 800, 1000, 1500 };
+
+        public int SeasonXp { get { CheckDailyReset(); return SaveManager.Data.SeasonXp; } }
+        public string SeasonKey { get { CheckDailyReset(); return SaveManager.Data.LastSeasonKey; } }
+
+        public int SeasonTierReached
+        {
+            get
+            {
+                int xp = SeasonXp, tier = 0;
+                while (tier < SeasonTierXp.Length && xp >= SeasonTierXp[tier]) tier++;
+                return tier; // 0..10
+            }
+        }
+
+        /// <summary>Réclame un palier de saison (1..10). Anti-double par
+        /// registre + listes persistées ; premium exige la piste premium.</summary>
+        public int ClaimSeasonTier(int tier, bool premium)
+        {
+            CheckDailyReset();
+            if (tier < 1 || tier > SeasonTierXp.Length) return 0;
+            if (SeasonXp < SeasonTierXp[tier - 1]) return 0;
+            if (premium && !PremiumAccess.HasSeasonPremiumTrack) return 0;
+            List<int> claimed = premium
+                ? SaveManager.Data.SeasonPremiumTiersClaimed
+                : SaveManager.Data.SeasonTiersClaimed;
+            if (claimed.Contains(tier)) return 0;
+            claimed.Add(tier);
+            int stars = premium
+                ? SeasonTierPremiumStars[tier - 1]
+                : SeasonTierFreeStars[tier - 1];
+            string rewardId = "season-tier:" + SaveManager.Data.LastSeasonKey
+                + ":" + (premium ? "premium:" : "free:") + tier;
+            bool credited = EconomyManager.Instance.TryCreditRewardOnce(
+                rewardId, stars, 0, 0);
+            if (!credited) { SaveManager.Save(); return 0; }
+            NotifyChanged();
+            return stars;
+        }
+
+        public int ClaimableSeasonTiers
+        {
+            get
+            {
+                CheckDailyReset();
+                int count = 0;
+                for (int tier = 1; tier <= SeasonTierReached; tier++)
+                {
+                    if (!SaveManager.Data.SeasonTiersClaimed.Contains(tier)) count++;
+                    if (PremiumAccess.HasSeasonPremiumTrack
+                        && !SaveManager.Data.SeasonPremiumTiersClaimed.Contains(tier))
+                        count++;
+                }
+                return count;
+            }
+        }
+
+        public List<Mission> MissionsOfKind(MissionKind kind)
+        {
+            CheckDailyReset();
+            var list = new List<Mission>();
+            foreach (Mission m in _missions) if (m.Kind == kind) list.Add(m);
+            return list;
         }
 
         // ---------------- Interne ----------------
@@ -249,41 +426,101 @@ namespace PereNoelDash
             }
         }
 
+        private List<string> ProgressListFor(MissionKind kind)
+        {
+            SaveData d = SaveManager.Data;
+            switch (kind)
+            {
+                case MissionKind.Daily: return d.DailyProgress;
+                case MissionKind.Weekly: return d.WeeklyProgress;
+                case MissionKind.Seasonal: return d.SeasonalProgress;
+                default: return d.MissionProgress; // défis + succès permanents
+            }
+        }
+
+        private List<string> ClaimedListFor(MissionKind kind)
+        {
+            SaveData d = SaveManager.Data;
+            switch (kind)
+            {
+                case MissionKind.Daily: return d.DailyMissionsClaimed;
+                case MissionKind.Weekly: return d.WeeklyMissionsClaimed;
+                case MissionKind.Seasonal: return d.SeasonalMissionsClaimed;
+                default: return d.MissionsClaimed;
+            }
+        }
+
+        /// <summary>Resets de période : jour UTC, semaine ISO, saison
+        /// (mois UTC). Nom historique conservé (appelants internes).</summary>
         private void CheckDailyReset()
         {
-            string today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+            DateTime now = DateTime.UtcNow;
             SaveData d = SaveManager.Data;
-            if (d.LastDailyDate == today) return;
-            d.LastDailyDate = today;
-            d.DailyProgress.Clear();
-            d.DailyMissionsClaimed.Clear();
+            bool changed = false;
+
+            string today = now.ToString("yyyy-MM-dd");
+            if (d.LastDailyDate != today)
+            {
+                d.LastDailyDate = today;
+                d.DailyProgress.Clear();
+                d.DailyMissionsClaimed.Clear();
+                ResetKind(MissionKind.Daily);
+                changed = true;
+            }
+            string week = MetaLogic.WeekKey(now);
+            if (d.LastWeeklyKey != week)
+            {
+                d.LastWeeklyKey = week;
+                d.WeeklyProgress.Clear();
+                d.WeeklyMissionsClaimed.Clear();
+                ResetKind(MissionKind.Weekly);
+                changed = true;
+            }
+            string season = now.ToString("yyyy-MM");
+            if (d.LastSeasonKey != season)
+            {
+                d.LastSeasonKey = season;
+                d.SeasonalProgress.Clear();
+                d.SeasonalMissionsClaimed.Clear();
+                d.SeasonXp = 0;
+                d.SeasonTiersClaimed.Clear();
+                d.SeasonPremiumTiersClaimed.Clear();
+                ResetKind(MissionKind.Seasonal);
+                changed = true;
+            }
+            if (changed)
+            {
+                SaveManager.Save();
+                Debug.Log("[MissionManager] Périodes missions à jour ("
+                    + today + " / " + week + " / saison " + season + " UTC).");
+            }
+        }
+
+        private void ResetKind(MissionKind kind)
+        {
             foreach (Mission m in _missions)
             {
-                if (!m.IsDaily) continue;
+                if (m.Kind != kind) continue;
                 m.Progress = 0;
                 m.Claimed = false;
             }
-            SaveManager.Save();
-            Debug.Log("[MissionManager] Missions quotidiennes réinitialisées (" + today + " UTC).");
         }
 
         private void LoadProgress()
         {
-            ApplyProgress(SaveManager.Data.MissionProgress, daily: false);
-            ApplyProgress(SaveManager.Data.DailyProgress, daily: true);
-            foreach (string id in SaveManager.Data.MissionsClaimed)
+            foreach (MissionKind kind in Enum.GetValues(typeof(MissionKind)))
             {
-                Mission m = GetMission(id);
-                if (m != null && !m.IsDaily) { m.Claimed = true; m.Progress = m.Target; }
-            }
-            foreach (string id in SaveManager.Data.DailyMissionsClaimed)
-            {
-                Mission m = GetMission(id);
-                if (m != null && m.IsDaily) { m.Claimed = true; m.Progress = m.Target; }
+                ApplyProgress(ProgressListFor(kind), kind);
+                foreach (string id in ClaimedListFor(kind))
+                {
+                    Mission m = GetMission(id);
+                    if (m != null && m.Kind == kind)
+                    { m.Claimed = true; m.Progress = m.Target; }
+                }
             }
         }
 
-        private void ApplyProgress(List<string> encoded, bool daily)
+        private void ApplyProgress(List<string> encoded, MissionKind kind)
         {
             foreach (string entry in encoded)
             {
@@ -291,7 +528,7 @@ namespace PereNoelDash
                 if (sep <= 0) continue;
                 Mission m = GetMission(entry.Substring(0, sep));
                 int value;
-                if (m == null || m.IsDaily != daily) continue;
+                if (m == null || m.Kind != kind) continue;
                 if (int.TryParse(entry.Substring(sep + 1), out value))
                     m.Progress = Mathf.Clamp(value, 0, m.Target);
             }
@@ -302,12 +539,12 @@ namespace PereNoelDash
             SaveData d = SaveManager.Data;
             d.MissionProgress.Clear();
             d.DailyProgress.Clear();
+            d.WeeklyProgress.Clear();
+            d.SeasonalProgress.Clear();
             foreach (Mission m in _missions)
             {
                 if (m.Progress <= 0) continue;
-                string entry = m.Id + "=" + m.Progress.ToString();
-                if (m.IsDaily) d.DailyProgress.Add(entry);
-                else d.MissionProgress.Add(entry);
+                ProgressListFor(m.Kind).Add(m.Id + "=" + m.Progress.ToString());
             }
         }
 

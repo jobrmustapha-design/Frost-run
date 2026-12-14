@@ -103,15 +103,33 @@ namespace PereNoelDash
 
         public event Action OnUsersChanged;
 
+        // V4 (agent 6) : seedTestUsersIfEmpty doit être FALSE en
+        // STAGING/PRODUCTION (l'intégrateur passe
+        // EnvironmentConfig.AllowsTestGrants) : un build store ne doit
+        // jamais semer ni afficher d'utilisateurs fictifs. Le défaut
+        // true préserve le comportement DEV existant.
         public LocalSimulatedAuthService(List<UserAccount> restoredSimulatedUsers,
-            Action<List<UserAccount>> onPersist = null)
+            Action<List<UserAccount>> onPersist = null,
+            bool seedTestUsersIfEmpty = true)
         {
             _users = new List<UserAccount>();
             if (restoredSimulatedUsers != null && restoredSimulatedUsers.Count > 0)
                 _users.AddRange(restoredSimulatedUsers);
-            else
+            else if (seedTestUsersIfEmpty)
                 _users.AddRange(SeedTestUsers());
             _onPersist = onPersist;
+        }
+
+        /// <summary>Retire tous les utilisateurs simulés (bascule
+        /// production, nettoyage avant soumission store). Le joueur
+        /// local réel n'est pas touché.</summary>
+        public int PurgeSimulatedUsers()
+        {
+            int removed = _users.Count;
+            if (removed == 0) return 0;
+            _users.Clear();
+            Commit();
+            return removed;
         }
 
         public bool IsSimulation { get { return true; } }

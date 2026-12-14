@@ -23,6 +23,14 @@ namespace PereNoelDash
     //    rebours local clairement étiqueté TEST, jamais présenté comme
     //    vraie pub. IsSimulation reflète l'état réel au moment de
     //    l'affichage, l'UI adapte ses textes.
+    //  - Politique formats (V4) : interstitiel ABSENT (aucun code, aucun
+    //    bloc), aucune bannière, aucune pub au démarrage/menu/en course.
+    //    Lifetime/Club : aucune pub classique (il n'y en a pour
+    //    personne) ; la récompensée +25 reste 100 % facultative pour
+    //    tous, y compris Lifetime — jamais forcée, jamais un péage.
+    //  - Environnements DEV/STAGING (IDs test Google) vs PROD (IDs
+    //    Mustapha) : voir AdMobRewardedAdProvider.Environment. Jamais
+    //    de clic de test sur le bloc de production.
     //  - App AdMob non publiée : examen app + profil paiement = Mustapha
     //    après publication Play. Idéalement SSV AdMob si un backend
     //    arrive ; en local, limite quotidienne + compteur.
@@ -54,6 +62,23 @@ namespace PereNoelDash
         public const int DefaultDailyLimit = 5;
         /// <summary>Durée du visionnage simulé TEST (secondes).</summary>
         public const float SimulatedWatchSeconds = 5f;
+        /// <summary>Interstitiel : absent par décision (jamais intrusif
+        /// car inexistant). Constante de politique, pas un réglage.</summary>
+        public const bool InterstitialEnabled = false;
+        /// <summary>Bannières/pubs classiques : absentes pour tous,
+        /// Lifetime/Club compris.</summary>
+        public const bool ClassicAdsEnabled = false;
+
+        /// <summary>Environnement AdMob courant (DEV/STAGING/PROD).</summary>
+        public static AdEnvironment Environment
+        {
+            get { return AdMobRewardedAdProvider.Environment; }
+        }
+
+        public static string EnvironmentName
+        {
+            get { return AdMobRewardedAdProvider.EnvironmentName; }
+        }
 
         /// <summary>Vraie pub AdMob prête à afficher maintenant ?</summary>
         public static bool RealAdReady
@@ -167,9 +192,7 @@ namespace PereNoelDash
             SaveManager.Save();
             EconomyManager.Instance.AddStars(RewardStars);
             string source = !realAd ? "SIMULATION TEST"
-                : AdMobRewardedAdProvider.Instance.UsingTestUnit
-                    ? "admob BLOC TEST Google (build dev, non monétisé)"
-                    : "admob réel";
+                : "admob " + EnvironmentName;
             Debug.Log("[RewardedAd] Visionnage complet (" + source
                 + ") : +" + RewardStars + " étoiles ("
                 + data.RewardedAdCountToday + "/" + DailyLimit + " aujourd'hui).");

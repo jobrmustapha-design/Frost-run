@@ -1,7 +1,13 @@
 // =============================================================================
 // FROST RUN — RadioManager.cs
-// Radio musicale type GTA : 6 stations originales synthétisées (aucun
-// échantillon tiers), 3 gratuites, 3 déblocables Club Frost ou achat
+// Radio musicale type GTA : bibliothèque V4 de 11 stations originales
+// synthétisées (aucun échantillon tiers, droits dans RadioCatalog),
+// une par ambiance (hiver/synthwave/tropical/rock/chill/funk/
+// electronic/EDM/ambient/futuriste/épique), 5 gratuites, 6 déblocables
+// Club Frost ou achat. Lecteur : play/pause, précédent/suivant (stations
+// débloquées), favoris + historique persistés (PlayerPrefs, hors
+// SaveData), filtre par ambiance, pagination, volumes musique/effets
+// indépendants. Station auto par circuit : voir RadioCatalog.
 // (achat SIMULÉ TEST étiqueté, builds dev uniquement, tant que Google
 // Play Billing / StoreKit ne sont pas branchés — aucun paiement réel,
 // aucun bouton d'achat TEST en build store). Aperçu verrouillé 12 s,
@@ -34,6 +40,14 @@ namespace PereNoelDash
         // (voir RadioCatalog.MaxPreviewsPerStationPerSession).
         private readonly Dictionary<string, int> _previewsUsed =
             new Dictionary<string, int>();
+        // Favoris/historique V4 : PlayerPrefs (clés propres radio, aucun
+        // champ SaveData requis), ids séparés par ';'.
+        private const string FavoritesKey = "frost_radio_favorites";
+        private const string HistoryKey = "frost_radio_history";
+        private List<string> _favorites;
+        private List<string> _history;
+        private int _page;
+        private int _filterAmbiance = -1; // -1 = toutes
         private TrackId _lastTrack;
         private bool _trackKnown;
         private float _pollTimer;
@@ -81,6 +95,91 @@ namespace PereNoelDash
         {
             int used;
             return _previewsUsed.TryGetValue(stationId, out used) ? used : 0;
+        }
+
+        private static List<string> LoadIdList(string key)
+        {
+            List<string> list = new List<string>();
+            string raw = PlayerPrefs.GetString(key, "");
+            if (!string.IsNullOrEmpty(raw))
+                foreach (string id in raw.Split(';'))
+                    if (!string.IsNullOrEmpty(id)
+                        && RadioCatalog.Get(id).Id == id
+                        && !list.Contains(id)) list.Add(id);
+            return list;
+        }
+
+        private static void SaveIdList(string key, List<string> list)
+        {
+            PlayerPrefs.SetString(key, string.Join(";", list.ToArray()));
+            PlayerPrefs.Save();
+        }
+
+        public List<string> Favorites
+        {
+            get
+            {
+                if (_favorites == null) _favorites = LoadIdList(FavoritesKey);
+                return _favorites;
+            }
+        }
+
+        /// <summary>Historique d'écoute, plus récent en tête (max 10).</summary>
+        public List<string> History
+        {
+            get
+            {
+                if (_history == null) _history = LoadIdList(HistoryKey);
+                return _history;
+            }
+        }
+
+        public bool IsFavorite(string stationId)
+        {
+            return Favorites.Contains(stationId);
+        }
+
+        public bool ToggleFavorite(string stationId)
+        {
+            bool now = RadioCatalog.ToggleFavorite(Favorites, stationId);
+            SaveIdList(FavoritesKey, Favorites);
+            RefreshUi();
+            return now;
+        }
+
+        private void RecordHistory(string stationId)
+        {
+            _history = RadioCatalog.PushHistory(History, stationId, 10);
+            SaveIdList(HistoryKey, _history);
+        }
+
+        /// <summary>Lecteur : musique en pause par le joueur ?</summary>
+        public bool IsPlayerPaused
+        {
+            get { return AudioManager.Instance.IsUserMusicPaused; }
+        }
+
+        /// <summary>Play/pause du lecteur (ne touche pas aux effets).</summary>
+        public void TogglePlayPause()
+        {
+            if (IsPlayerPaused)
+            {
+                AudioManager.Instance.SetUserMusicPaused(false);
+                PlaySelected();
+            }
+            else AudioManager.Instance.SetUserMusicPaused(true);
+            RefreshUi();
+        }
+
+        /// <summary>Station débloquée suivante/précédente (bouclage,
+        /// stations verrouillées/désactivées sautées).</summary>
+        public bool StepStation(int direction)
+        {
+            int current = RadioCatalog.IndexOf(SelectedStation.Id);
+            int next = RadioCatalog.StepIndex(current, direction,
+                st => IsUnlocked(st));
+            if (next == current) return false;
+            return SelectStation(RadioCatalog.Stations[next].Id);
         }
 
         /// <summary>Aperçu encore disponible pour cette station ?</summary>
@@ -183,6 +282,8 @@ namespace PereNoelDash
             if (!IsUnlocked(station)) return false;
             _previewStationId = null;
             _previewUntil = -1f;
+            AudioManager.Instance.SetUserMusicPaused(false);
+            RecordHistory(station.Id);
             if (save)
             {
                 SaveManager.Data.RadioStationId = station.Id;
@@ -207,6 +308,7 @@ namespace PereNoelDash
             if (IsPreviewing) return false; // pas de prolongation/re-tap
             if (!RadioCatalog.PreviewAllowed(PreviewsUsed(station.Id)))
                 return false;
+            AudioManager.Instance.SetUserMusicPaused(false);
             _previewsUsed[station.Id] = PreviewsUsed(station.Id) + 1;
             _previewStationId = station.Id;
             _previewUntil = Time.unscaledTime + PreviewSeconds;
@@ -351,35 +453,93 @@ namespace PereNoelDash
                 (IsPreviewing
                     ? (fr ? "  ·  aperçu verrouillé 12 s" : "  ·  locked preview 12s")
                     : ""),
-                38, DesignSystem.ElectricCyan, 0.5f, 1f, 0f, -118f, 880f, 54f);
+                38, DesignSystem.ElectricCyan, 0.5f, 1f, 0f, -112f, 880f, 48f);
             UiFactory.FitText(_statusLabel, 28);
 
-            // Sélection automatique par circuit.
-            Text autoLabel = UiFactory.LabelAt(_modalCard, "AutoLabel",
-                fr ? "Station selon le circuit" : "Station by circuit",
-                40, DesignSystem.SoftWhite, 0f, 1f, 52f, -184f, 620f, 58f,
-                TextAnchor.MiddleLeft);
-            UiFactory.FitText(autoLabel, 30);
-            UiFactory.ToggleAt(_modalCard, "AutoToggle", 1f, 1f, -150f, -212f,
-                SaveManager.Data.RadioAutoByCircuit, SetAutoByCircuit);
+            BuildPlayerBar(current, fr);
 
-            // Grille stations 2 x 3 : pochette, nom, style, accès/action.
-            for (int i = 0; i < RadioCatalog.Stations.Length; i++)
+            // Sélection automatique par circuit + filtre par ambiance.
+            Text autoLabel = UiFactory.LabelAt(_modalCard, "AutoLabel",
+                fr ? "Auto par circuit" : "Auto by circuit",
+                36, DesignSystem.SoftWhite, 0f, 1f, 52f, -292f, 340f, 54f,
+                TextAnchor.MiddleLeft);
+            UiFactory.FitText(autoLabel, 26);
+            UiFactory.ToggleAt(_modalCard, "AutoToggle", 0f, 1f, 495f, -316f,
+                SaveManager.Data.RadioAutoByCircuit, SetAutoByCircuit);
+            string filterLabel = _filterAmbiance < 0
+                ? (fr ? "Ambiance : toutes" : "Mood: all")
+                : RadioCatalog.AmbianceLabel(
+                    (RadioAmbiance)_filterAmbiance, fr);
+            UiFactory.ButtonAt(_modalCard, "AmbianceFilter", filterLabel,
+                DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.22f),
+                DesignSystem.ElectricCyan,
+                1f, 1f, -205f, -316f, 330f, 64f, 30,
+                () =>
+                {
+                    _filterAmbiance++;
+                    if (_filterAmbiance > (int)RadioAmbiance.Epique)
+                        _filterAmbiance = -1;
+                    _page = 0;
+                    RebuildModal();
+                }, radius: 32);
+
+            // Grille stations 2 x 3 paginée (11 stations / filtre).
+            List<RadioStation> visible = VisibleStations();
+            int pages = Mathf.Max(1, (visible.Count + 5) / 6);
+            _page = Mathf.Clamp(_page, 0, pages - 1);
+            for (int i = 0; i < 6; i++)
             {
-                RadioStation station = RadioCatalog.Stations[i];
+                int index = _page * 6 + i;
+                if (index >= visible.Count) break;
                 int col = i % 2, row = i / 2;
                 float x = col == 0 ? -232f : 232f;
-                float y = -405f - row * 270f;
-                BuildStationCard(station, x, y, fr);
+                float y = -486f - row * 240f;
+                BuildStationCard(visible[index], x, y, fr);
+            }
+            if (pages > 1)
+            {
+                UiFactory.ButtonAt(_modalCard, "PagePrev", "‹",
+                    DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.85f),
+                    DesignSystem.SoftWhite,
+                    0.5f, 1f, -150f, -1116f, 110f, 60f, 40,
+                    () => { _page = (_page + pages - 1) % pages; RebuildModal(); },
+                    radius: 30);
+                Text pageLabel = UiFactory.LabelAt(_modalCard, "PageLabel",
+                    (_page + 1) + " / " + pages, 34,
+                    DesignSystem.MutedBlue, 0.5f, 1f, 0f, -1096f, 160f, 48f);
+                UiFactory.FitText(pageLabel, 26);
+                UiFactory.ButtonAt(_modalCard, "PageNext", "›",
+                    DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.85f),
+                    DesignSystem.SoftWhite,
+                    0.5f, 1f, 150f, -1116f, 110f, 60f, 40,
+                    () => { _page = (_page + 1) % pages; RebuildModal(); },
+                    radius: 30);
+            }
+
+            // Historique d'écoute (3 dernières, noms seulement).
+            if (History.Count > 0)
+            {
+                List<string> names = new List<string>();
+                for (int i = 0; i < Mathf.Min(3, History.Count); i++)
+                {
+                    RadioStation h = RadioCatalog.Get(History[i]);
+                    names.Add(fr ? h.NameFr : h.NameEn);
+                }
+                Text historyLabel = UiFactory.LabelAt(_modalCard, "History",
+                    (fr ? "Récentes : " : "Recent: ")
+                        + string.Join(" · ", names.ToArray()),
+                    30, DesignSystem.MutedBlue, 0.5f, 1f, 0f, -1152f,
+                    880f, 44f);
+                UiFactory.FitText(historyLabel, 22);
             }
 
             // Volumes séparés musique / effets (plus de volume voix :
             // réactions vocales supprimées le 2026-12-13).
-            float sliderY = -1196f;
+            float sliderY = -1224f;
             AddVolumeRow(fr ? "Musique" : "Music", sliderY,
                 AudioManager.Instance.MusicVolume,
                 v => AudioManager.Instance.SetMusicVolume(v));
-            AddVolumeRow(fr ? "Effets" : "Effects", sliderY - 92f,
+            AddVolumeRow(fr ? "Effets" : "Effects", sliderY - 84f,
                 AudioManager.Instance.SfxVolume,
                 v => AudioManager.Instance.SetSfxVolume(v));
 
@@ -387,13 +547,50 @@ namespace PereNoelDash
                 fr ? "Fermer" : "Close",
                 DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.22f),
                 DesignSystem.ElectricCyan,
-                0.5f, 0f, 0f, 58f, 780f, 100f, 48, CloseMenu, radius: 50);
+                0.5f, 0f, 0f, 92f, 780f, 100f, 44, CloseMenu, radius: 50);
+        }
+
+        private List<RadioStation> VisibleStations()
+        {
+            if (_filterAmbiance < 0)
+                return new List<RadioStation>(RadioCatalog.Stations);
+            return RadioCatalog.ByAmbiance((RadioAmbiance)_filterAmbiance);
+        }
+
+        /// <summary>Barre lecteur V4 : précédent, play/pause, suivant,
+        /// favori de la station en écoute. Volumes ci-dessous, séparés
+        /// musique/effets.</summary>
+        private void BuildPlayerBar(RadioStation current, bool fr)
+        {
+            Color bg = DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.22f);
+            UiFactory.ButtonAt(_modalCard, "PlayerPrev", fr ? "Préc." : "Prev", bg,
+                DesignSystem.SoftWhite, 0.5f, 1f, -300f, -232f, 130f, 72f, 30,
+                () => { StepStation(-1); RebuildModal(); }, radius: 36);
+            UiFactory.ButtonAt(_modalCard, "PlayerPlayPause",
+                IsPlayerPaused ? (fr ? "Lecture" : "Play") : "Pause",
+                DesignSystem.PremiumGold, DesignSystem.MidnightNavy,
+                0.5f, 1f, -120f, -232f, 150f, 72f, 30,
+                () => { TogglePlayPause(); RebuildModal(); }, radius: 36);
+            UiFactory.ButtonAt(_modalCard, "PlayerNext", fr ? "Suiv." : "Next", bg,
+                DesignSystem.SoftWhite, 0.5f, 1f, 60f, -232f, 130f, 72f, 30,
+                () => { StepStation(1); RebuildModal(); }, radius: 36);
+            bool fav = IsFavorite(current.Id);
+            UiFactory.ButtonAt(_modalCard, "PlayerFavorite",
+                fav ? "♥" : "♡",
+                fav ? DesignSystem.CoralRed : bg,
+                DesignSystem.SoftWhite, 0.5f, 1f, 240f, -232f, 130f, 72f, 44,
+                () => { ToggleFavorite(current.Id); RebuildModal(); },
+                radius: 36);
+            Text rights = UiFactory.LabelAt(_modalCard, "Rights",
+                fr ? current.RightsFr : current.RightsEn, 24,
+                DesignSystem.MutedBlue, 0.5f, 1f, 0f, -160f, 880f, 32f);
+            UiFactory.FitText(rights, 18);
         }
 
         private void BuildStationCard(RadioStation station, float x, float y, bool fr)
         {
             RectTransform card = UiFactory.Rect(_modalCard, "Station_" + station.Id,
-                0.5f, 1f, x, y, 432f, 262f);
+                0.5f, 1f, x, y, 432f, 238f);
             bool selected = SelectedStation.Id == station.Id && !IsPreviewing;
             bool preview = IsPreviewing && _previewStationId == station.Id;
             UiFactory.OutlinePanel(card, "Bg",
@@ -439,7 +636,9 @@ namespace PereNoelDash
                 TextAnchor.MiddleLeft);
             UiFactory.FitText(style, 24);
             Text hint = UiFactory.LabelAt(card, "Hint",
-                fr ? station.CircuitHintFr : station.CircuitHintEn, 28,
+                RadioCatalog.AmbianceLabel(station.Ambiance, fr) + " · "
+                    + (fr ? station.CircuitHintFr : station.CircuitHintEn)
+                    + (IsFavorite(station.Id) ? "  ♥" : ""), 28,
                 DesignSystem.MutedBlue, 0f, 1f, 158f, -138f, 258f, 42f,
                 TextAnchor.MiddleLeft);
             UiFactory.FitText(hint, 22);

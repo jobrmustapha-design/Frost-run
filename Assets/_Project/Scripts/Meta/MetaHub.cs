@@ -362,7 +362,7 @@ namespace PereNoelDash
         {
             CloseOverlay();
             GameManager game = GameManager.Instance;
-            if (game != null && game.UI != null) game.UI.ShowShopTab(4);
+            if (game != null && game.UI != null) game.UI.ShowShopTab(6); // onglet Club (7 catégories V4)
         }
 
         // ------------------------------------------------------------------
@@ -931,7 +931,7 @@ namespace PereNoelDash
                 || (product.OneTimeOnly && data.StarterPackOwnedSimulated);
             bool active = (product.Kind == MetaProductKind.SeasonPass && MetaLogic.SeasonPassActive(data, now))
                 || ((product.Kind == MetaProductKind.ClubMonthly
-                     || product.Kind == MetaProductKind.ClubYearly) && MetaLogic.ClubActive(data, now));
+                     || product.Kind == MetaProductKind.Lifetime) && MetaLogic.ClubActive(data, now));
 
             RectTransform row = UiFactory.Rect(root, "Product_" + product.Id,
                 0.5f, 1f, 0f, -y - 86f, 920f, 172f);
@@ -949,7 +949,7 @@ namespace PereNoelDash
 
             bool subscription = product.Kind == MetaProductKind.SeasonPass
                 || product.Kind == MetaProductKind.ClubMonthly
-                || product.Kind == MetaProductKind.ClubYearly;
+                || product.Kind == MetaProductKind.Lifetime;
             string buttonLabel = owned ? T("POSSÉDÉ ✓", "OWNED ✓")
                 : active ? T("ACTIF ✓", "ACTIVE ✓") + "\n" + product.PriceLabel(Fr)
                 : subscription ? T("Boutique\nClub →", "Shop\nClub →")
