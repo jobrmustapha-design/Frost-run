@@ -238,6 +238,9 @@ namespace PereNoelDash
         {
             if (!IsEnabled(track)) return false;
             if (TestModeActive) return true; // OWNER TEST : tout débloqué
+            // Club Frost / Pass actif : circuits ouverts temporairement
+            // (RefreshUnlocks ne les fige pas : expiration = retour progression).
+            if (PremiumAccess.Entitlements.AllTracksUnlocked) return true;
             if (OwnerForceUnlocked != null && OwnerForceUnlocked(track)) return true;
             SaveData data = SaveManager.Data;
             if (data.UnlockedCircuits != null && data.UnlockedCircuits.Contains((int)track))

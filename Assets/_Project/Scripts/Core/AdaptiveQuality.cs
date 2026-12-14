@@ -51,6 +51,15 @@ namespace PereNoelDash
         private static readonly float[] ShadowCullDistances = { 42f, 36f, 30f, 24f };
         private static readonly float[] CullDistances = { 130f, 112f, 98f, 86f };
         private static readonly float[] BloomScales = { 1f, 1f, 0.8f, 0.55f };
+        // Coût fragment par palier (revue visuelle P1) : au-delà du
+        // renderScale/MSAA/SSAO, les lumières additionnelles par objet
+        // et les cascades/résolution d'ombres sont les postes fragment
+        // dominants sur GPU tuile. Palier 0 = réglage asset (3 lumières,
+        // 2 cascades, 2048) ; les paliers bas les réduisent vraiment.
+        private static readonly int[] AdditionalLightLimits = { 3, 3, 2, 1 };
+        private static readonly int[] ShadowCascades = { 2, 2, 1, 1 };
+        private static readonly int[] ShadowResolutions =
+            { 2048, 2048, 1024, 1024 };
 
         private static int _tier;
         private static AdaptiveQuality _instance;
@@ -270,6 +279,11 @@ namespace PereNoelDash
                 // changement effectif de niveau.
                 if (_pipeline.msaaSampleCount != (int)MsaaLevels[tier])
                     _pipeline.msaaSampleCount = (int)MsaaLevels[tier];
+                _pipeline.maxAdditionalLightsCount =
+                    AdditionalLightLimits[tier];
+                _pipeline.shadowCascadeCount = ShadowCascades[tier];
+                _pipeline.mainLightShadowmapResolution =
+                    ShadowResolutions[tier];
                 // SSAO léger seulement aux paliers hauts : le contact du
                 // décor reste premium sans taxer les appareils en difficulté.
                 var rendererData = _pipeline.rendererDataList != null

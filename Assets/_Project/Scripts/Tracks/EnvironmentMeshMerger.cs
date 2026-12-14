@@ -65,6 +65,15 @@ namespace PereNoelDash
     /// sont combinés en UN mesh par matériau. Scopes : la racine + chaque
     /// groupe « Anim_ » (fusion locale, animation préservée).
     ///
+    /// Refonte 3.1 : quantification palette AFFINÉE (teinte 20->28 pas,
+    /// saturation/valeur plus fines, smoothness 0,5 -> 0,25) — la
+    /// quantification 1.3.0 écrasait toutes les matières du décor sur
+    /// 3 finis (0 / 0,5 / 1) et des couleurs posterisées, une des
+    /// causes du rendu « ancien ». Coût borné : les buckets restent
+    /// partagés entre segments (cache statique), et la coupure
+    /// d'ombre des petites pièces passe de 0,40 à 0,55 u pour
+    /// compenser en passes d'ombre.
+    ///
     /// Réductions 1.3.0 par rapport à la fusion 1.2.0 :
     ///  - quantification palette (option décor) : couleur HSV, émission,
     ///    metallic/smoothness retombent sur des paliers partagés entre
@@ -104,6 +113,7 @@ namespace PereNoelDash
             public readonly List<Vector3> Normals = new List<Vector3>(1024);
             public readonly List<Vector2> Uvs = new List<Vector2>(1024);
             public readonly List<int> Triangles = new List<int>(2048);
+            public bool NeedsNormals;
             public int SourceCount;
             public int Chunks;
         }
@@ -196,7 +206,7 @@ namespace PereNoelDash
                 float maxDim = Mathf.Max(boundsSize.x,
                     Mathf.Max(boundsSize.y, boundsSize.z));
                 if (far) shadow = ShadowCastingMode.Off;
-                else if (shadow == ShadowCastingMode.On && maxDim < 0.4f)
+                else if (shadow == ShadowCastingMode.On && maxDim < 0.55f)
                     shadow = ShadowCastingMode.Off;
                 // Tier détail : petites pièces opaques non pulsantes,
                 // masquées au loin par DecorCulling (invisibles en fog).
@@ -282,9 +292,16 @@ namespace PereNoelDash
                 hideFlags = HideFlags.DontSave,
             };
             mesh.SetVertices(bucket.Vertices);
-            mesh.SetNormals(bucket.Normals);
+            if (bucket.NeedsNormals) mesh.RecalculateNormals();
+            else mesh.SetNormals(bucket.Normals);
             mesh.SetUVs(0, bucket.Uvs);
             mesh.SetTriangles(bucket.Triangles, 0);
+            // Tangentes (revue visuelle P0-4) : sans elles, normal/
+            // detail des matériaux Lit est dégénéré sur les meshes
+            // fusionnés (décor principal).
+            if (bucket.Uvs.Count == bucket.Vertices.Count
+                && bucket.Vertices.Count > 0)
+                mesh.RecalculateTangents();
             mesh.RecalculateBounds();
 
             string suffix = bucket.Chunks > 0 ? "_" + bucket.Chunks : "";
@@ -301,6 +318,7 @@ namespace PereNoelDash
             mergedRenderer.sortingOrder = bucket.SortingOrder;
 
             bucket.Chunks++;
+            bucket.NeedsNormals = false;
             bucket.Vertices.Clear();
             bucket.Normals.Clear();
             bucket.Uvs.Clear();
@@ -358,6 +376,7 @@ namespace PereNoelDash
             int offset = bucket.Vertices.Count;
             bool hasNormals = normals != null && normals.Length == vertices.Length;
             bool hasUvs = uvs != null && uvs.Length == vertices.Length;
+            if (!hasNormals) bucket.NeedsNormals = true;
             // Échelle négative (miroir) : inverser l'ordre des triangles.
             Vector3 colX = new Vector3(matrix.m00, matrix.m10, matrix.m20);
             Vector3 colY = new Vector3(matrix.m01, matrix.m11, matrix.m21);
@@ -370,7 +389,13 @@ namespace PereNoelDash
                     ? normalMatrix.MultiplyVector(normals[i]).normalized
                     : Vector3.up;
                 bucket.Normals.Add(n);
-                bucket.Uvs.Add(hasUvs ? uvs[i] : Vector2.zero);
+                // Sans UV source : UV planaires XZ depuis la position
+                // fusionnée (densité ~0,5/m comme les boîtes) au lieu
+                // de (0,0) partout, qui rendait les tangentes
+                // dégénérées et le detail/normal invisible (P0-4).
+                Vector3 mergedPos = bucket.Vertices[bucket.Vertices.Count - 1];
+                bucket.Uvs.Add(hasUvs ? uvs[i]
+                    : new Vector2(mergedPos.x * 0.5f, mergedPos.z * 0.5f));
             }
             if (!mirrored)
             {
@@ -424,17 +449,33 @@ namespace PereNoelDash
             float metallic = source.HasProperty("_Metallic")
                 ? (source.GetFloat("_Metallic") >= 0.5f ? 1f : 0f) : 0f;
             float smoothness = source.HasProperty("_Smoothness")
-                ? QuantizeStep(source.GetFloat("_Smoothness"), 0.5f) : 0.5f;
-            Texture bumpTex = source.HasProperty("_BumpMap")
-                ? source.GetTexture("_BumpMap") : null;
-
+                ? QuantizeStep(source.GetFloat("_Smoothness"), 0.25f) : 0.5f;
+            // Clé COMPLÈTE : le clone hérite de TOUTES les propriétés
+            // du premier source ; toute propriété absente de la clé
+            // (detail, parallaxe, vernis, échelles UV, reflets…)
+            // faisait partager un clone au mauvais fini.
             string key = source.shader.GetInstanceID() + "|" +
-                (mainTex != null ? mainTex.GetInstanceID() : 0) + "|" +
-                (bumpTex != null ? bumpTex.GetInstanceID() : 0) + "|" +
                 ColorKey(quantized) + "|" +
                 Mathf.RoundToInt(emissionLevel * 20f) + "|" +
                 Mathf.RoundToInt(metallic * 4f) + "|" +
-                Mathf.RoundToInt(smoothness * 8f);
+                Mathf.RoundToInt(smoothness * 8f) + "|" +
+                string.Join(",", source.shaderKeywords) + "|" +
+                TextureKey(source, "_BaseMap") + TextureKey(source, "_BumpMap") +
+                TextureKey(source, "_DetailAlbedoMap") +
+                TextureKey(source, "_DetailNormalMap") +
+                TextureKey(source, "_ParallaxMap") +
+                TextureKey(source, "_MetallicGlossMap") +
+                TextureKey(source, "_OcclusionMap") +
+                TextureKey(source, "_EmissionMap") + "|" +
+                FloatKey(source, "_BumpScale") +
+                FloatKey(source, "_DetailAlbedoMapScale") +
+                FloatKey(source, "_DetailNormalMapScale") +
+                FloatKey(source, "_Parallax") +
+                FloatKey(source, "_EnvironmentReflections") +
+                FloatKey(source, "_SpecularHighlights") +
+                FloatKey(source, "_OcclusionStrength") +
+                FloatKey(source, "_ClearCoatMask") +
+                FloatKey(source, "_ClearCoatSmoothness");
             Material cached;
             if (PaletteCache.TryGetValue(key, out cached) && cached != null)
                 return cached;
@@ -472,6 +513,9 @@ namespace PereNoelDash
                 }
             }
             PaletteCache[key] = clone;
+            // Le clone suit la dégradation fragment par palier comme
+            // son source (detail/parallaxe coupés aux paliers bas).
+            MaterialLibrary.RegisterAdaptiveMaterial(clone);
             return clone;
         }
 
@@ -487,26 +531,60 @@ namespace PereNoelDash
 
             Color color = source.HasProperty("_BaseColor")
                 ? source.GetColor("_BaseColor") : source.color;
-            // Phase d'origine encodée dans le nom (PND_Pulse_r_g_b_phase).
+            // Paramètres d'origine encodés dans le nom par
+            // MaterialLibrary : PND_Pulse_r_g_b_phase_E.._S.._A...
+            // Avant, l'émission était relue sur le matériau en pleine
+            // pulsation : le niveau remappé dépendait de l'instant de
+            // la première fusion, et rythme/amplitude étaient perdus.
             int phaseBucket = 0;
-            int underscore = source.name.LastIndexOf('_');
-            if (underscore >= 0)
-                int.TryParse(source.name.Substring(underscore + 1), out phaseBucket);
+            float requested = -1f, speed = 2.2f, amplitude = 0.42f;
+            string[] parts = source.name.Split('_');
+            if (parts.Length > 5) int.TryParse(parts[5], out phaseBucket);
+            for (int i = 6; i < parts.Length; i++)
+            {
+                int value;
+                if (parts[i].Length < 2 ||
+                    !int.TryParse(parts[i].Substring(1), out value))
+                    continue;
+                if (parts[i][0] == 'E') requested = value / 10f;
+                else if (parts[i][0] == 'S') speed = value / 10f;
+                else if (parts[i][0] == 'A') amplitude = value / 20f;
+            }
             int phase4 = Mathf.RoundToInt(phaseBucket / 2f) % 4;
-
-            Color emission = source.HasProperty("_EmissionColor")
-                ? source.GetColor("_EmissionColor") : Color.black;
-            float level = Mathf.Max(emission.r,
-                Mathf.Max(emission.g, emission.b));
-            // Revenir à l'émission demandée (boost bibliothèque 1,35),
-            // quantifiée par pas de 0,5.
-            float requested = Mathf.Clamp(
-                Mathf.Round(level / 1.35f * 2f) / 2f, 0.5f, 3f);
+            if (requested < 0f)
+            {
+                // Ancien nom sans encodage : repli lecture émission.
+                Color emission = source.HasProperty("_EmissionColor")
+                    ? source.GetColor("_EmissionColor") : Color.black;
+                float level = Mathf.Max(emission.r,
+                    Mathf.Max(emission.g, emission.b));
+                requested = Mathf.Clamp(
+                    Mathf.Round(level / 1.35f * 2f) / 2f, 0.5f, 3f);
+            }
+            requested = Mathf.Clamp(
+                Mathf.Round(requested * 2f) / 2f, 0.5f, 3f);
 
             Material remapped = MaterialLibrary.GetPulsing(
-                color, phase4 * 0.25f, requested);
+                color, phase4 * 0.25f, requested, speed, amplitude);
             PulseRemapCache[source.GetInstanceID()] = remapped;
             return remapped;
+        }
+
+        private static string TextureKey(Material mat, string property)
+        {
+            if (!mat.HasProperty(property)) return "-;";
+            Texture tex = mat.GetTexture(property);
+            // Échelles UV : déterministes par variante de texture dans
+            // MaterialLibrary (la texture de base distingue la variante,
+            // donc l'échelle detail/parallaxe associée).
+            return (tex != null ? tex.GetInstanceID() : 0) + ";";
+        }
+
+        private static string FloatKey(Material mat, string property)
+        {
+            return mat.HasProperty(property)
+                ? Mathf.RoundToInt(mat.GetFloat(property) * 100f) + ";"
+                : "-;";
         }
 
         private static Color QuantizeColor(Color color)
@@ -516,13 +594,13 @@ namespace PereNoelDash
             if (s < 0.10f)
             {
                 s = 0f;
-                v = QuantizeStep(v, 0.09f);
+                v = QuantizeStep(v, 0.07f);
             }
             else
             {
-                h = QuantizeStep(h, 1f / 20f) % 1f;
-                s = QuantizeStep(s, 0.18f);
-                v = QuantizeStep(v, 0.12f);
+                h = QuantizeStep(h, 1f / 28f) % 1f;
+                s = QuantizeStep(s, 0.14f);
+                v = QuantizeStep(v, 0.09f);
             }
             Color result = Color.HSVToRGB(h, Mathf.Clamp01(s), Mathf.Clamp01(v));
             result.a = 1f;

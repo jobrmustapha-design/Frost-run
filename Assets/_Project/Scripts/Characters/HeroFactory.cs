@@ -99,9 +99,11 @@ namespace PereNoelDash
 
             // Ombre de contact douce au sol : HeroAnimator la plaque au sol
             // (elle rétrécit/s'éclaircit quand le héros saute).
+            // 3.1 : plus large et plus dense — sur les captures 3.0.0 le
+            // héros « flottait » sur la piste, faute d'ancrage au sol.
             GameObject shadow = PrimitiveBuilder.SoftDisc(root.transform, "ContactShadow",
-                new Vector3(0f, 0.02f, -0.02f), 0.54f, new Color(0.05f, 0.09f, 0.20f, 0.40f));
-            shadow.transform.localScale = new Vector3(0.54f, 1f, 0.43f);
+                new Vector3(0f, 0.02f, -0.02f), 0.62f, new Color(0.03f, 0.06f, 0.16f, 0.55f));
+            shadow.transform.localScale = new Vector3(0.62f, 1f, 0.50f);
 
             HeroAnimator animator = root.AddComponent<HeroAnimator>();
             animator.SetCharacter(character);
@@ -279,13 +281,15 @@ namespace PereNoelDash
             PrimitiveBuilder.Blob(rig.Hips, "Pelvis", new Vector3(0f, -0.06f, 0f),
                 new Vector3(0.54f * body.TorsoScaleX, 0.40f, 0.44f), pants,
                 Vector3.zero, 0.25f, 0.10f);
+            // Profil sculpté 3.1 : ventre bas, taille marquée, poitrine
+            // bombée, épaules tombantes — fini le « tube » régulier.
             Vector2[] torsoProfile =
             {
-                new Vector2(0.00f, -0.34f), new Vector2(0.20f, -0.33f),
-                new Vector2(0.30f, -0.25f), new Vector2(0.345f, -0.08f),
-                new Vector2(0.335f, 0.10f), new Vector2(0.295f, 0.28f),
-                new Vector2(0.240f, 0.43f), new Vector2(0.165f, 0.53f),
-                new Vector2(0.00f, 0.58f)
+                new Vector2(0.00f, -0.34f), new Vector2(0.19f, -0.33f),
+                new Vector2(0.29f, -0.26f), new Vector2(0.340f, -0.10f),
+                new Vector2(0.322f, 0.04f), new Vector2(0.338f, 0.20f),
+                new Vector2(0.305f, 0.34f), new Vector2(0.245f, 0.46f),
+                new Vector2(0.165f, 0.54f), new Vector2(0.00f, 0.58f)
             };
             PrimitiveBuilder.Lathe(rig.Hips, "Torso", Vector3.zero, torsoProfile, torso,
                 Vector3.zero, 28, true, new Vector3(body.TorsoScaleX, 1f, body.TorsoScaleZ));
@@ -380,10 +384,18 @@ namespace PereNoelDash
                     new Vector3(face.EyeW * 0.40f, face.EyeH * 0.47f, 0.030f),
                     pupil, Vector3.zero, 0f, 0f, false);
                 // Reflets : grand en haut, petit en bas (vie, pas de bille).
-                PrimitiveBuilder.Sphere(eye, "Glint", new Vector3(0.027f, 0.040f, 0.056f),
-                    0.027f, glint, Vector3.zero, false);
+                // 3.1 : reflet principal agrandi + croissant de lumière
+                // bas d'iris (rebond du sol enneigé) — œil « film
+                // d'animation » plutôt que bille de verre.
+                PrimitiveBuilder.Sphere(eye, "Glint", new Vector3(0.028f, 0.042f, 0.058f),
+                    0.032f, glint, Vector3.zero, false);
                 PrimitiveBuilder.Sphere(eye, "Glint", new Vector3(-0.022f, -0.034f, 0.054f),
                     0.017f, Glow(Color.white, 0.5f), Vector3.zero, false);
+                PrimitiveBuilder.Blob(eye, "IrisGlow",
+                    new Vector3(0f, -face.EyeH * 0.30f, 0.052f),
+                    new Vector3(face.EyeW * 0.52f, face.EyeH * 0.20f, 0.020f),
+                    Glow(Color.Lerp(pal.Iris, Color.white, 0.55f), 0.55f),
+                    Vector3.zero, 0f, 0f, false);
                 // Ligne de cils supérieure : arc sombre qui coiffe l'œil,
                 // pointe relevée au coin externe (aile pour Zia/Amira).
                 float wing = face.Lashes ? 0.030f : 0.010f;

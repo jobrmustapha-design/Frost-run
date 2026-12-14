@@ -8,8 +8,9 @@
 // automatique si l'appareil ne supporte pas le format), grading HDR pour
 // le Tonemapping ACES, ombres principales 2048 douces, distance d'ombre
 // 55 (au-delà le brouillard masque tout), 4 cascades resserrées sur le
-// héros, lumières additionnelles par pixel (max 4, sans ombres : rim +
-// fill du bootstrap), pas de depth/opaque texture, SRP Batcher activé.
+// héros, lumières additionnelles par pixel (max 3/objet, sans ombres :
+// rim + fill du bootstrap, clé + rim en sélection), pas de
+// depth/opaque texture, SRP Batcher activé.
 // Le profil de volume d'asset miroite celui créé au runtime par
 // GameBootstrap (qui prime, priorité 10) : même image en scène d'édition.
 // Idempotent : relancer le setup met aussi à jour les valeurs existantes.
@@ -80,6 +81,7 @@ namespace PereNoelDash.Editor
             QualitySettings.SetQualityLevel(previousLevel, false);
 
             EnsureAlwaysIncludedShaders();
+            EnsureShaderVariantReferences();
 
             // --- Volume global (post-traitement) ---
             VolumeProfile profile = EnsureVolumeProfile();
@@ -140,9 +142,12 @@ namespace PereNoelDash.Editor
             SetBool(so, "m_Settings.AfterOpaque", false);
             SetInt(so, "m_Settings.Source", 1);            // DepthNormals
             SetInt(so, "m_Settings.NormalSamples", 0);     // Low
-            SetFloat(so, "m_Settings.Intensity", 1.15f);
-            SetFloat(so, "m_Settings.DirectLightingStrength", 0.18f);
-            SetFloat(so, "m_Settings.Radius", 0.045f);
+            // 3.1 : contact plus franc (intensité/rayon relevés) —
+            // c'est l'AO qui « pose » héros et décor au sol. Toujours
+            // coupé aux paliers adaptatifs 2-3.
+            SetFloat(so, "m_Settings.Intensity", 1.45f);
+            SetFloat(so, "m_Settings.DirectLightingStrength", 0.25f);
+            SetFloat(so, "m_Settings.Radius", 0.06f);
             SetInt(so, "m_Settings.Samples", 2);           // Low = 4 samples
             SetInt(so, "m_Settings.BlurQuality", 2);       // Kawase
             SetFloat(so, "m_Settings.Falloff", 65f);
@@ -165,6 +170,8 @@ namespace PereNoelDash.Editor
             string[] names =
             {
                 "Universal Render Pipeline/Lit",
+                // 3.1 : clear coat des surfaces laquées du héros.
+                "Universal Render Pipeline/Complex Lit",
                 "Universal Render Pipeline/Unlit",
                 "Universal Render Pipeline/Particles/Unlit",
                 "Sprites/Default",
@@ -185,6 +192,142 @@ namespace PereNoelDash.Editor
                 list.GetArrayElementAtIndex(list.arraySize - 1).objectReferenceValue = shader;
             }
             so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>
+        /// CRITIQUE 3.1 — variantes shader des matériaux runtime.
+        /// Tous les matériaux du jeu sont créés par code et activent des
+        /// keywords shader_feature (_NORMALMAP, _EMISSION,
+        /// _DETAIL_MULX2, _PARALLAXMAP, _CLEARCOAT, _METALLICGLOSSMAP,
+        /// _SURFACE_TYPE_TRANSPARENT...). Or Unity ne compile une
+        /// variante shader_feature que si un matériau INCLUS DANS LE
+        /// BUILD l'utilise : sans référence, ces couches de surface
+        /// sont silencieusement absentes sur appareil (rendu plat
+        /// « ancien ») alors qu'elles marchent en éditeur.
+        /// On crée donc des matériaux de référence dans Resources
+        /// (inclus dans le build, jamais chargés au runtime) couvrant
+        /// les combinaisons de keywords utilisées par MaterialLibrary,
+        /// TrackEnvironmentFactory et les factories. Idempotent.
+        /// </summary>
+        private static void EnsureShaderVariantReferences()
+        {
+            const string folder = "Assets/_Project/Resources/ShaderVariants";
+            if (!AssetDatabase.IsValidFolder("Assets/_Project/Resources"))
+                AssetDatabase.CreateFolder("Assets/_Project", "Resources");
+            if (!AssetDatabase.IsValidFolder(folder))
+                AssetDatabase.CreateFolder("Assets/_Project/Resources",
+                    "ShaderVariants");
+
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit");
+            Shader complex = Shader.Find(
+                "Universal Render Pipeline/Complex Lit");
+            Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+            Shader particles = Shader.Find(
+                "Universal Render Pipeline/Particles/Unlit");
+            if (lit == null) return;
+
+            // Combinaisons Lit réellement activées par le code runtime.
+            string[][] litCombos =
+            {
+                new string[0],
+                new[] { "_NORMALMAP" },
+                new[] { "_EMISSION" },
+                new[] { "_NORMALMAP", "_EMISSION" },
+                new[] { "_DETAIL_MULX2" },
+                new[] { "_NORMALMAP", "_DETAIL_MULX2" },
+                new[] { "_NORMALMAP", "_DETAIL_MULX2", "_EMISSION" },
+                new[] { "_NORMALMAP", "_DETAIL_MULX2", "_PARALLAXMAP" },
+                new[] { "_NORMALMAP", "_DETAIL_MULX2", "_PARALLAXMAP", "_EMISSION" },
+                new[] { "_NORMALMAP", "_METALLICGLOSSMAP" },
+                new[] { "_NORMALMAP", "_METALLICGLOSSMAP", "_DETAIL_MULX2" },
+                new[] { "_SURFACE_TYPE_TRANSPARENT" },
+                new[] { "_SURFACE_TYPE_TRANSPARENT", "_NORMALMAP" },
+                new[] { "_SURFACE_TYPE_TRANSPARENT", "_NORMALMAP", "_EMISSION" },
+                new[] { "_SURFACE_TYPE_TRANSPARENT", "_EMISSION" },
+                // Piste glace + glace transparente (revue visuelle P0-3) :
+                new[] { "_NORMALMAP", "_DETAIL_MULX2", "_PARALLAXMAP", "_METALLICGLOSSMAP" },
+                new[] { "_NORMALMAP", "_DETAIL_MULX2", "_PARALLAXMAP", "_METALLICGLOSSMAP", "_EMISSION" },
+                new[] { "_SURFACE_TYPE_TRANSPARENT", "_NORMALMAP", "_DETAIL_MULX2", "_PARALLAXMAP", "_EMISSION" },
+                new[] { "_SURFACE_TYPE_TRANSPARENT", "_NORMALMAP", "_DETAIL_MULX2", "_PARALLAXMAP" },
+                new[] { "_SURFACE_TYPE_TRANSPARENT", "_NORMALMAP", "_DETAIL_MULX2", "_EMISSION" },
+                new[] { "_NORMALMAP", "_DETAIL_MULX2", "_METALLICGLOSSMAP", "_EMISSION" },
+                // Paliers fragment adaptatifs (MaterialLibrary) :
+                // detail coupé (palier >= 2), parallaxe conservée en
+                // théorie jamais seule — mais le clone palette peut
+                // combiner dans cet ordre selon le palier de création.
+                new[] { "_NORMALMAP", "_PARALLAXMAP" },
+                new[] { "_NORMALMAP", "_PARALLAXMAP", "_EMISSION" },
+                new[] { "_SURFACE_TYPE_TRANSPARENT", "_NORMALMAP", "_PARALLAXMAP" },
+                new[] { "_SURFACE_TYPE_TRANSPARENT", "_NORMALMAP", "_PARALLAXMAP", "_EMISSION" },
+                // Piste glace detail coupé (palier >= 2).
+                new[] { "_NORMALMAP", "_METALLICGLOSSMAP", "_PARALLAXMAP" },
+                new[] { "_METALLICGLOSSMAP", "_DETAIL_MULX2" },
+            };
+            for (int i = 0; i < litCombos.Length; i++)
+                EnsureVariantMaterial(folder, "Lit_" + i, lit, litCombos[i]);
+
+            if (complex != null)
+            {
+                string[][] complexCombos =
+                {
+                    new[] { "_CLEARCOAT" },
+                    new[] { "_CLEARCOAT", "_EMISSION" },
+                    new[] { "_CLEARCOAT", "_NORMALMAP", "_DETAIL_MULX2" },
+                    new[] { "_CLEARCOAT", "_NORMALMAP", "_DETAIL_MULX2", "_EMISSION" },
+                    // Cuir verni (micro-grain + detail) et son repli
+                    // palier >= 2 (detail coupé).
+                    new[] { "_CLEARCOAT", "_NORMALMAP" },
+                    new[] { "_CLEARCOAT", "_NORMALMAP", "_EMISSION" },
+                };
+                for (int i = 0; i < complexCombos.Length; i++)
+                    EnsureVariantMaterial(folder, "ComplexLit_" + i,
+                        complex, complexCombos[i]);
+            }
+            if (unlit != null)
+            {
+                EnsureVariantMaterial(folder, "Unlit_Transparent", unlit,
+                    new[] { "_SURFACE_TYPE_TRANSPARENT" });
+                EnsureVariantMaterial(folder, "Unlit_Opaque", unlit,
+                    new string[0]);
+            }
+            if (particles != null)
+            {
+                EnsureVariantMaterial(folder, "Particles_Transparent",
+                    particles, new[] { "_SURFACE_TYPE_TRANSPARENT" });
+            }
+            AssetDatabase.SaveAssets();
+            Debug.Log("[URP] Matériaux de référence variantes shader : "
+                      + folder);
+        }
+
+        private static void EnsureVariantMaterial(string folder, string name,
+            Shader shader, string[] keywords)
+        {
+            string path = folder + "/" + name + ".mat";
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(shader) { name = name };
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            mat.shader = shader;
+            // Réinitialiser puis activer exactement la combinaison :
+            // c'est l'état sérialisé du matériau qui force la variante.
+            string[] current = mat.shaderKeywords;
+            for (int i = 0; i < current.Length; i++)
+                mat.DisableKeyword(current[i]);
+            for (int i = 0; i < keywords.Length; i++)
+                mat.EnableKeyword(keywords[i]);
+            if (mat.HasProperty("_Surface"))
+            {
+                bool transparent = false;
+                for (int i = 0; i < keywords.Length; i++)
+                    if (keywords[i] == "_SURFACE_TYPE_TRANSPARENT")
+                        transparent = true;
+                mat.SetFloat("_Surface", transparent ? 1f : 0f);
+                mat.renderQueue = transparent ? 3000 : -1;
+            }
+            EditorUtility.SetDirty(mat);
         }
 
         private static void ConfigurePipeline(UniversalRenderPipelineAsset pipeline)
@@ -223,12 +366,15 @@ namespace PereNoelDash.Editor
             // resserrer encore la distance aux paliers bas.
             SetFloat(so, "m_ShadowDistance", 48f);
             SetInt(so, "m_ShadowCascadeCount", 2);
-            SetFloat(so, "m_Cascade2Split", 0.22f);
+            // 3.1 : première cascade resserrée sur le héros/premier
+            // plan (0,22 -> 0,16) : ombres de contact plus nettes là
+            // où l'œil regarde, sans résolution supplémentaire.
+            SetFloat(so, "m_Cascade2Split", 0.16f);
             SetVector2(so, "m_Cascade3Split", new Vector2(0.10f, 0.30f));
             SetVector3(so, "m_Cascade4Split", new Vector3(0.07f, 0.18f, 0.42f));
             SetFloat(so, "m_ShadowDepthBias", 1f);
             SetFloat(so, "m_ShadowNormalBias", 1f);
-            SetFloat(so, "m_CascadeBorder", 0.25f);
+            SetFloat(so, "m_CascadeBorder", 0.18f);
             SetBool(so, "m_SoftShadowsSupported", true);
             SetBool(so, "m_UseRenderingLayers", false);
             SetBool(so, "m_SupportsLightCookies", false);
@@ -285,28 +431,28 @@ namespace PereNoelDash.Editor
             Bloom bloom;
             if (!profile.TryGet(out bloom)) bloom = profile.Add<Bloom>(true);
             bloom.active = true;
-            bloom.threshold.Override(0.72f);
-            bloom.intensity.Override(0.55f);
-            bloom.scatter.Override(0.62f);
-            bloom.tint.Override(new Color(1f, 0.96f, 0.90f, 1f));
+            bloom.threshold.Override(0.88f);
+            bloom.intensity.Override(0.62f);
+            bloom.scatter.Override(0.70f);
+            bloom.tint.Override(new Color(1f, 0.95f, 0.88f, 1f));
             bloom.highQualityFiltering.Override(false);
             EditorUtility.SetDirty(bloom);
 
             Vignette vignette;
             if (!profile.TryGet(out vignette)) vignette = profile.Add<Vignette>(true);
             vignette.active = true;
-            vignette.color.Override(new Color(0.03f, 0.05f, 0.13f, 1f));
-            vignette.intensity.Override(0.32f);
-            vignette.smoothness.Override(0.5f);
+            vignette.color.Override(new Color(0.02f, 0.035f, 0.10f, 1f));
+            vignette.intensity.Override(0.38f);
+            vignette.smoothness.Override(0.45f);
             vignette.rounded.Override(true);
             EditorUtility.SetDirty(vignette);
 
             ColorAdjustments colors;
             if (!profile.TryGet(out colors)) colors = profile.Add<ColorAdjustments>(true);
             colors.active = true;
-            colors.postExposure.Override(0.22f);
-            colors.contrast.Override(14f);
-            colors.saturation.Override(16f);
+            colors.postExposure.Override(0.12f);
+            colors.contrast.Override(23f);
+            colors.saturation.Override(21f);
             EditorUtility.SetDirty(colors);
 
             Tonemapping tonemapping;
@@ -315,17 +461,26 @@ namespace PereNoelDash.Editor
             tonemapping.mode.Override(TonemappingMode.ACES);
             EditorUtility.SetDirty(tonemapping);
 
+            LiftGammaGain liftGammaGain;
+            if (!profile.TryGet(out liftGammaGain))
+                liftGammaGain = profile.Add<LiftGammaGain>(true);
+            liftGammaGain.active = true;
+            liftGammaGain.lift.Override(new Vector4(0.88f, 0.96f, 1.12f, -0.018f));
+            liftGammaGain.gamma.Override(new Vector4(1.02f, 1.0f, 0.98f, 0.015f));
+            liftGammaGain.gain.Override(new Vector4(1.05f, 1.0f, 0.93f, 0.02f));
+            EditorUtility.SetDirty(liftGammaGain);
+
             WhiteBalance whiteBalance;
             if (!profile.TryGet(out whiteBalance)) whiteBalance = profile.Add<WhiteBalance>(true);
             whiteBalance.active = true;
-            whiteBalance.temperature.Override(-12f);
-            whiteBalance.tint.Override(2f);
+            whiteBalance.temperature.Override(-6f);
+            whiteBalance.tint.Override(1f);
             EditorUtility.SetDirty(whiteBalance);
 
             ChromaticAberration chroma;
             if (!profile.TryGet(out chroma)) chroma = profile.Add<ChromaticAberration>(true);
             chroma.active = true;
-            chroma.intensity.Override(0.05f); // le runtime monte avec la vitesse
+            chroma.intensity.Override(0.02f); // le runtime monte avec la vitesse
             EditorUtility.SetDirty(chroma);
 
             EditorUtility.SetDirty(profile);

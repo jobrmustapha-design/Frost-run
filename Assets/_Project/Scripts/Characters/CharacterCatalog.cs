@@ -41,6 +41,10 @@ namespace PereNoelDash
         MysteryGift
     }
 
+    /// <summary>Rareté boutique d'un héros : pilote le prix et l'affichage
+    /// (boutique, sélection, accueil lisent la même source).</summary>
+    public enum HeroRarity { Starter, Rare, Epic, Champion, Legendary }
+
     /// <summary>Monnaie de déblocage proposée à l'UI (choix du joueur).</summary>
     public enum UnlockCurrency
     {
@@ -135,8 +139,6 @@ namespace PereNoelDash
         public string TitleEn;
         public string PersonalityFr;
         public string PersonalityEn;
-        public string VoiceFr;
-        public string VoiceEn;
         public string SignatureFr;
         public string SignatureEn;
         public TrackId Track;
@@ -147,10 +149,47 @@ namespace PereNoelDash
         public string PowerNameEn;
         public string PowerDescriptionFr;
         public string PowerDescriptionEn;
-        /// <summary>Prix de déblocage en étoiles (0 = gratuit/débloqué d'office).</summary>
+        /// <summary>Rareté boutique (différencie les prix, voir grille 3.1).</summary>
+        public HeroRarity Rarity;
+        /// <summary>Prix de déblocage en étoiles (0 = gratuit/débloqué d'office).
+        /// Grille 3.1 (demande Mustapha, vrais objectifs de progression) :
+        /// Zia Rare 750, Kai Épique 1 500, Amira Championne 2 500,
+        /// Santa Légendaire 5 000 — tous gagnables gratuitement en jouant
+        /// (étoiles de course + missions relevées, voir docs/BOUTIQUE_ECONOMIE_3_1.md).</summary>
         public int UnlockCostStars;
-        /// <summary>Prix alternatif en cadeaux/pièces (0 = gratuit).</summary>
+        /// <summary>Prix alternatif en cadeaux : ~1 cadeau = 4 étoiles,
+        /// aligné sur le taux d'échange boutique (50 cadeaux = 200 étoiles),
+        /// donc ni raccourci caché ni piège. 0 = gratuit.</summary>
         public int UnlockCostGifts;
+
+        public string RarityFr
+        {
+            get
+            {
+                switch (Rarity)
+                {
+                    case HeroRarity.Rare: return "RARE";
+                    case HeroRarity.Epic: return "ÉPIQUE";
+                    case HeroRarity.Champion: return "CHAMPIONNE";
+                    case HeroRarity.Legendary: return "LÉGENDAIRE";
+                    default: return "DÉPART";
+                }
+            }
+        }
+        public string RarityEn
+        {
+            get
+            {
+                switch (Rarity)
+                {
+                    case HeroRarity.Rare: return "RARE";
+                    case HeroRarity.Epic: return "EPIC";
+                    case HeroRarity.Champion: return "CHAMPION";
+                    case HeroRarity.Legendary: return "LEGENDARY";
+                    default: return "STARTER";
+                }
+            }
+        }
         /// <summary>Jauges UI 0..1.</summary>
         public float SpeedStat;
         public float JumpStat;
@@ -165,10 +204,21 @@ namespace PereNoelDash
         public string[] PhrasesFr;
         public string[] PhrasesEn;
 
+        /// <summary>Gratuit au catalogue (identité Starter) : une
+        /// surcharge OWNER ne verrouille jamais le héros de départ.</summary>
         public bool IsFree { get { return UnlockCostStars <= 0 && UnlockCostGifts <= 0; } }
 
+        /// <summary>Prix effectif : surcharge OWNER (dashboard, branchée
+        /// par AdminStore) si réglée, sinon prix catalogue. C'est CE
+        /// prix qui est affiché (adaptateur roster) et débité
+        /// (CharacterManager.TryUnlock) — réglages OWNER consommés.</summary>
         public int UnlockCost(UnlockCurrency currency)
         {
+            if (CharacterCatalog.OwnerUnlockPriceOverride != null)
+            {
+                int over = CharacterCatalog.OwnerUnlockPriceOverride(Id, currency);
+                if (over >= 0) return over;
+            }
             return currency == UnlockCurrency.Gifts ? UnlockCostGifts : UnlockCostStars;
         }
     }
@@ -181,6 +231,12 @@ namespace PereNoelDash
     public static class CharacterCatalog
     {
         public const int Count = 5;
+
+        /// <summary>Surcharge prix héros OWNER (dashboard Personnages),
+        /// branchée par AdminStore : (héros, monnaie) -> prix, -1 =
+        /// catalogue. Délégué pattern CircuitCatalog.</summary>
+        public static Func<CharacterId, UnlockCurrency, int>
+            OwnerUnlockPriceOverride;
 
         /// <summary>Ordre des panneaux de sélection.</summary>
         public static readonly CharacterId[] DisplayOrder =
@@ -199,8 +255,6 @@ namespace PereNoelDash
                 TitleFr = "Le téméraire", TitleEn = "The Daredevil",
                 PersonalityFr = "Courageux, énergétique, drôle et impulsif : il fonce avant de réfléchir !",
                 PersonalityEn = "Brave, energetic, funny and impulsive: he dashes first, thinks later!",
-                VoiceFr = "Enthousiaste, parfois provocatrice.",
-                VoiceEn = "Enthusiastic, sometimes cheeky.",
                 SignatureFr = "Rien ne peut m'arrêter !",
                 SignatureEn = "Nothing can stop me!",
                 Track = TrackId.IceKingdom,
@@ -209,7 +263,7 @@ namespace PereNoelDash
                 PowerNameFr = "Bouclier de glace", PowerNameEn = "Ice Shield",
                 PowerDescriptionFr = "Un bouclier de glace qui te protège temporairement des collisions.",
                 PowerDescriptionEn = "An ice shield that temporarily protects you from crashes.",
-                UnlockCostStars = 0, UnlockCostGifts = 0,
+                Rarity = HeroRarity.Starter, UnlockCostStars = 0, UnlockCostGifts = 0,
                 SpeedStat = 0.62f, JumpStat = 0.70f, PowerStat = 0.75f,
                 PrimaryColor = DesignSystem.Hex(0x12A5B4),   // parka turquoise
                 SecondaryColor = DesignSystem.Hex(0xD62839), // écharpe rouge signature
@@ -251,8 +305,6 @@ namespace PereNoelDash
                 TitleFr = "La rebelle", TitleEn = "The Rebel",
                 PersonalityFr = "Indépendante, audacieuse, sarcastique et confiante : elle adore les défis.",
                 PersonalityEn = "Independent, bold, sarcastic and confident: she loves a challenge.",
-                VoiceFr = "Rapide, drôle, pleine d'assurance.",
-                VoiceEn = "Fast, funny, full of confidence.",
                 SignatureFr = "Essaie donc de me suivre !",
                 SignatureEn = "Just try to keep up with me!",
                 Track = TrackId.NeonCity,
@@ -261,7 +313,7 @@ namespace PereNoelDash
                 PowerNameFr = "Aimant magnétique", PowerNameEn = "Magnetic Pull",
                 PowerDescriptionFr = "Un aimant magnétique qui attire les pièces et bonus proches.",
                 PowerDescriptionEn = "A magnetic pull that attracts nearby coins and bonuses.",
-                UnlockCostStars = 100, UnlockCostGifts = 150,
+                Rarity = HeroRarity.Rare, UnlockCostStars = 750, UnlockCostGifts = 190,
                 SpeedStat = 0.82f, JumpStat = 0.78f, PowerStat = 0.72f,
                 PrimaryColor = DesignSystem.Hex(0x7C3AED),   // violet néon
                 SecondaryColor = DesignSystem.Hex(0x43C8FF), // cyan
@@ -303,8 +355,6 @@ namespace PereNoelDash
                 TitleFr = "L'explorateur", TitleEn = "The Explorer",
                 PersonalityFr = "Curieux, intelligent, calme et observateur : il aime découvrir des secrets.",
                 PersonalityEn = "Curious, smart, calm and observant: he loves uncovering secrets.",
-                VoiceFr = "Posée, mystérieuse et humoristique.",
-                VoiceEn = "Calm, mysterious and humorous.",
                 SignatureFr = "Chaque chemin cache un secret.",
                 SignatureEn = "Every path hides a secret.",
                 Track = TrackId.Jungle,
@@ -313,7 +363,7 @@ namespace PereNoelDash
                 PowerNameFr = "Grappin", PowerNameEn = "Grapple",
                 PowerDescriptionFr = "Un grappin qui récupère les récompenses à courte distance. Double saut passif.",
                 PowerDescriptionEn = "A grapple that collects rewards at short range. Passive double jump.",
-                UnlockCostStars = 200, UnlockCostGifts = 300,
+                Rarity = HeroRarity.Epic, UnlockCostStars = 1500, UnlockCostGifts = 380,
                 SpeedStat = 0.68f, JumpStat = 0.90f, PowerStat = 0.80f,
                 PrimaryColor = DesignSystem.Hex(0x1F9D66),   // vert jungle
                 SecondaryColor = DesignSystem.Hex(0xC9B18C), // safari beige
@@ -355,8 +405,6 @@ namespace PereNoelDash
                 TitleFr = "La championne", TitleEn = "The Champion",
                 PersonalityFr = "Ambitieuse, stratégique, disciplinée et optimiste : elle déteste abandonner.",
                 PersonalityEn = "Ambitious, strategic, disciplined and optimistic: she hates giving up.",
-                VoiceFr = "Déterminée, positive et compétitive.",
-                VoiceEn = "Determined, positive and competitive.",
                 SignatureFr = "La ligne d'arrivée m'appartient !",
                 SignatureEn = "The finish line is mine!",
                 Track = TrackId.GoldenDesert,
@@ -365,7 +413,7 @@ namespace PereNoelDash
                 PowerNameFr = "Sprint doré", PowerNameEn = "Golden Sprint",
                 PowerDescriptionFr = "Une accélération qui traverse certains obstacles pendant quelques secondes.",
                 PowerDescriptionEn = "A burst of speed that blasts through obstacles for a few seconds.",
-                UnlockCostStars = 300, UnlockCostGifts = 450,
+                Rarity = HeroRarity.Champion, UnlockCostStars = 2500, UnlockCostGifts = 630,
                 SpeedStat = 0.95f, JumpStat = 0.74f, PowerStat = 0.84f,
                 PrimaryColor = DesignSystem.Hex(0xF97316),   // orange
                 SecondaryColor = DesignSystem.Hex(0x14B8A6), // turquoise
@@ -407,8 +455,6 @@ namespace PereNoelDash
                 TitleFr = "Le livreur de cadeaux", TitleEn = "The Gift Bringer",
                 PersonalityFr = "Joyeux, généreux et malicieux : il distribue des cadeaux en courant, hotte pleine et rire contagieux.",
                 PersonalityEn = "Jolly, generous and playful: he delivers gifts on the run, sack full and laughter contagious.",
-                VoiceFr = "Chaleureuse, ponctuée de « Ho ho ho ! ».",
-                VoiceEn = "Warm, punctuated with \"Ho ho ho!\"",
                 SignatureFr = "Ho ho ho, en route pour la tournée !",
                 SignatureEn = "Ho ho ho, off on the gift run!",
                 Track = TrackId.IceKingdom,
@@ -417,7 +463,7 @@ namespace PereNoelDash
                 PowerNameFr = "Cadeau mystère", PowerNameEn = "Mystery Gift",
                 PowerDescriptionFr = "Attire les cadeaux proches et fait parfois jaillir un cadeau mystère de sa hotte.",
                 PowerDescriptionEn = "Pulls nearby gifts in and sometimes pops a mystery gift out of his sack.",
-                UnlockCostStars = 500, UnlockCostGifts = 750,
+                Rarity = HeroRarity.Legendary, UnlockCostStars = 5000, UnlockCostGifts = 1250,
                 SpeedStat = 0.55f, JumpStat = 0.58f, PowerStat = 0.92f,
                 PrimaryColor = DesignSystem.Hex(0xC81E2B),   // rouge premium
                 SecondaryColor = DesignSystem.Hex(0xFFF8EC), // fourrure crème

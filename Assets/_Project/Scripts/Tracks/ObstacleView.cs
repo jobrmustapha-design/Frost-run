@@ -37,6 +37,8 @@ namespace PereNoelDash
         public float TopY;               // hauteur du toit (train/wagon), sinon 0
         public bool HasRamp;             // train avec rampe d'accès au toit
         public bool OnRoof;              // obstacle posé sur un toit de train
+        /// <summary>Distance absolue du front (liaison descripteur exacte).</summary>
+        public float FrontDistance = float.MaxValue;
         public string CauseFr = "";
         public string CauseEn = "";
 
@@ -44,6 +46,10 @@ namespace PereNoelDash
         public ObstacleMotion Motion { get; private set; }
         public bool Golden { get; private set; }
         public bool MotionBound { get; private set; }
+        /// <summary>Train arrivant : distance d'arrivée du front (collision).</summary>
+        public float ArrivalDistance { get { return _arrivalDistance; } }
+        /// <summary>Train arrivant : rapprochement visuel / défilement.</summary>
+        public float MotionRatio { get { return _motionRatio; } }
         [HideInInspector] public float BindAge; // temps depuis le spawn sans liaison
 
         [HideInInspector] public Transform Badge;
@@ -117,6 +123,7 @@ namespace PereNoelDash
             Motion = ObstacleMotion.None;
             Golden = false;
             MotionBound = false;
+            FrontDistance = float.MaxValue;
             BindAge = 0f;
             _warned = false;
             _crossed = false;
@@ -188,6 +195,20 @@ namespace PereNoelDash
             RollingVisual.Rotate(-distance / radius * Mathf.Rad2Deg, 0f, 0f, Space.Self);
         }
 
+        /// <summary>
+        /// Synchronise la position de mouvement AVANT les collisions
+        /// (revue M2, ordre d'exécution) : TrackManager appelle ceci à
+        /// chaque sous-pas après avoir déplacé le monde, avant support
+        /// et AABB. Avant, UpdateMotion vivait dans LateUpdate : la
+        /// collision lisait le x de la frame précédente (bonhomme
+        /// glissant, oscillation, serpentin) et le visuel du train
+        /// arrivant retardait d'une frame sur sa boîte logique.
+        /// </summary>
+        public void SyncMotionBeforeCollision()
+        {
+            if (Motion != ObstacleMotion.None) UpdateMotion();
+        }
+
         private void LateUpdate()
         {
             if (Badge != null && !_badgeBaseCaptured)
@@ -195,7 +216,8 @@ namespace PereNoelDash
                 _badgeBaseLocalPos = Badge.localPosition;
                 _badgeBaseCaptured = true;
             }
-            if (Motion != ObstacleMotion.None) UpdateMotion();
+            // Mouvement déjà synchronisé par TrackManager avant les
+            // collisions ; LateUpdate ne gère plus que le badge.
 
             CaptureBadgeScale();
             if (Badge == null || !Badge.gameObject.activeSelf) return;

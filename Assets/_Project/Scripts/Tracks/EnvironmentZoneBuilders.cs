@@ -60,6 +60,7 @@ namespace PereNoelDash
             _smallSphereMesh.SetNormals(normals);
             _smallSphereMesh.SetUVs(0, uvs);
             _smallSphereMesh.SetTriangles(tris, 0);
+            _smallSphereMesh.RecalculateTangents(); // P0-4
             _smallSphereMesh.RecalculateBounds();
             return _smallSphereMesh;
         }
@@ -101,7 +102,7 @@ namespace PereNoelDash
                 new Vector3(0f, phase * 57.2958f, 0f));
             flower.localScale = Vector3.one * scale;
             Material stem = PrimitiveBuilder.MatHex(0x2F7A3E);
-            Material leaf = PrimitiveBuilder.MatHex(0x37A852);
+            Material leaf = MaterialLibrary.GetFoliage(PrimitiveBuilder.Hex(0x37A852));
             PrimitiveBuilder.CapsuleBetween(flower, "FlowerStem",
                 new Vector3(0f, 0f, 0f), new Vector3(0.07f, 0.62f, 0f), 0.075f, stem, false);
             for (int i = 0; i < 2; i++)

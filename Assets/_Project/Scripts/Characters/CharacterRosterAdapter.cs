@@ -58,7 +58,12 @@ namespace PereNoelDash
                     PowerGlyph = PowerGlyph(def.Power),
                     TrackNameFr = def.TrackNameFr,
                     TrackNameEn = def.TrackNameEn,
-                    PriceStars = def.UnlockCostStars,
+                    // Prix effectifs (surcharge OWNER incluse) : affichés
+                    // == débités par CharacterManager.TryUnlock.
+                    PriceStars = def.UnlockCost(UnlockCurrency.Stars),
+                    PriceGifts = def.UnlockCost(UnlockCurrency.Gifts),
+                    RarityFr = def.RarityFr,
+                    RarityEn = def.RarityEn,
                     IsOwned = _characters.IsUnlocked(def.Id),
                     IsSelected = _characters.IsSelected(def.Id),
                     Speed01 = def.SpeedStat,
@@ -95,6 +100,16 @@ namespace PereNoelDash
             if (_characters == null || !CharacterCatalog.TryParseId(id, out character))
                 return false;
             return _characters.TryUnlock(character, UnlockCurrency.Stars);
+        }
+
+        /// <summary>Déblocage alternatif en cadeaux (proposition boutique
+        /// quand les étoiles manquent mais que les cadeaux suffisent).</summary>
+        public bool TryUnlockWithGifts(string id)
+        {
+            CharacterId character;
+            if (_characters == null || !CharacterCatalog.TryParseId(id, out character))
+                return false;
+            return _characters.TryUnlock(character, UnlockCurrency.Gifts);
         }
 
         private static string PowerGlyph(CharacterPower power)

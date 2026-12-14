@@ -978,8 +978,9 @@ namespace PereNoelDash
             float height = Mathf.Max(0f, transform.position.y - _groundY);
             if (_hips != null)
                 height += Mathf.Max(0f, _hips.localPosition.y - _hipsBasePos.y) * 0.7f;
-            float shrink = Mathf.Clamp(1f - height * 0.17f, 0.52f, 1f);
-            float alpha = 0.40f * Mathf.Clamp(1f - height * 0.34f, 0.32f, 1f);
+            float shrink = Mathf.Clamp(1f - height * 0.15f, 0.55f, 1f);
+            // 3.1 : ancrage au sol renforcé (0,40 -> 0,55 d'alpha).
+            float alpha = 0.55f * Mathf.Clamp(1f - height * 0.30f, 0.30f, 1f);
             float stretchZ = 1f;
             if (State == HeroAnimState.Slide || State == HeroAnimState.Roll) { stretchZ = 1.45f; shrink *= 1.06f; }
             else if (State == HeroAnimState.Crash || State == HeroAnimState.Captured) { stretchZ = 1.30f; shrink *= 1.10f; }
@@ -991,7 +992,7 @@ namespace PereNoelDash
                 _shadowBaseScale.x * shrink, 1f, _shadowBaseScale.z * shrink * stretchZ);
             if (_shadowRenderer != null)
             {
-                Color c = new Color(0.05f, 0.09f, 0.20f, alpha);
+                Color c = new Color(0.03f, 0.06f, 0.16f, alpha);
                 _block.SetColor("_BaseColor", c);
                 _block.SetColor("_Color", c);
                 _shadowRenderer.SetPropertyBlock(_block);

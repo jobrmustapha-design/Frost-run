@@ -122,6 +122,50 @@ namespace PereNoelDash
                 EnvironmentZones.GetSegmentIndexInZone(distanceAtSegmentCenter));
         }
 
+        /// <summary>Matière de sol par circuit (3.1).</summary>
+        private static Material GroundSurface(TrackId track, Color color)
+        {
+            switch (track)
+            {
+                case TrackId.NeonCity:
+                    return MaterialLibrary.GetStone(color, 0f, 0.78f);
+                case TrackId.Jungle:
+                case TrackId.EnchantedForest:
+                case TrackId.FantasyMountains:
+                    return MaterialLibrary.GetGrass(color);
+                case TrackId.GoldenDesert:
+                case TrackId.TropicalIsland:
+                    return MaterialLibrary.GetSand(color);
+                case TrackId.VolcanoKingdom:
+                    return MaterialLibrary.GetStone(color);
+                default:
+                    return PrimitiveBuilder.Mat(color);
+            }
+        }
+
+        /// <summary>Matière de piste par circuit (3.1) : rue néon
+        /// mouillée quasi miroir, chemin de terre, dalles de pierre,
+        /// sable tassé, basalte.</summary>
+        private static Material TrackBedSurface(TrackId track, Color color)
+        {
+            switch (track)
+            {
+                case TrackId.NeonCity:
+                    return MaterialLibrary.GetStone(color, 0f, 0.90f);
+                case TrackId.Jungle:
+                    return MaterialLibrary.GetSand(color, 0f, 0.34f);
+                case TrackId.EnchantedForest:
+                case TrackId.FantasyMountains:
+                case TrackId.VolcanoKingdom:
+                    return MaterialLibrary.GetStone(color, 0f, 0.42f);
+                case TrackId.GoldenDesert:
+                case TrackId.TropicalIsland:
+                    return MaterialLibrary.GetSand(color, 0f, 0.38f);
+                default:
+                    return PrimitiveBuilder.Mat(color);
+            }
+        }
+
         // ---------- sol + piste 3 voies (commun, reskiné) ----------
         // Glace premium : texture procédurale cachée (albédo + gloss + normales),
         // tuile de 5 unités le long de Z (répétée 4x par segment), voies polies
@@ -156,7 +200,10 @@ namespace PereNoelDash
             bool jungleZone = track == TrackId.IceKingdom && zone == EnvironmentZone.JungleRuins;
             bool desertZone = track == TrackId.IceKingdom && zone == EnvironmentZone.CandyDesert;
             bool lakeZone = track == TrackId.IceKingdom && zone == EnvironmentZone.FrozenLakeBridge;
-            Material groundMat = !ice ? PrimitiveBuilder.Mat(def.GroundColor)
+            // 3.1 : chaque circuit a une vraie matière de sol/piste
+            // (herbe, sable, pierre mouillée...) au lieu d'un aplat
+            // micro-grainé — c'est la plus grande surface de l'écran.
+            Material groundMat = !ice ? GroundSurface(track, def.GroundColor)
                 : neonZone ? MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x141B33), 0.55f)
                 : jungleZone ? PrimitiveBuilder.MatHex(0x1E5B34)
                 : desertZone ? PrimitiveBuilder.MatHex(0xE3AC55)
@@ -166,7 +213,7 @@ namespace PereNoelDash
                 new Vector3(34f, 0.50f, SegmentLength), groundMat, Vector3.zero, false);
             Color apronColor = def.GroundColor * 0.94f;
             apronColor.a = 1f;
-            Material apronMat = !ice ? PrimitiveBuilder.Mat(apronColor)
+            Material apronMat = !ice ? GroundSurface(track, apronColor)
                 : neonZone ? MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x1E2748), 0.70f)
                 : jungleZone ? PrimitiveBuilder.MatHex(0x2F7A3E)
                 : desertZone ? PrimitiveBuilder.MatHex(0xEFBE6B)
@@ -179,7 +226,7 @@ namespace PereNoelDash
             }
             PrimitiveBuilder.Box(t, "TrackBed", new Vector3(0f, -0.12f, 0f),
                 new Vector3(7.70f, 0.24f, SegmentLength),
-                !ice ? PrimitiveBuilder.Mat(bedColor)
+                !ice ? TrackBedSurface(track, bedColor)
                 : neonZone ? MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x10162E), 0.94f, 0f, 0.04f)
                 : jungleZone ? MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x9A6B3F))
                 : desertZone ? MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xF2C063), 0.42f)
@@ -369,10 +416,19 @@ namespace PereNoelDash
                 name = "PND_IceTrack",
                 hideFlags = HideFlags.DontSave
             };
-            Vector2 scale = new Vector2(1f, 4f); // tuile 5 u le long du segment
+            // UV boîtes « densité monde » 3.1 : le dessus du TrackBed
+            // (7,7 x 20 m) porte des UV (3,85 x 10) ; l'échelle compense
+            // pour retrouver la tuile de 5 u le long du segment.
+            Vector2 scale = new Vector2(0.26f, 0.40f);
             SetMap(mat, "_BaseMap", "_MainTex", albedo, scale);
             SetMap(mat, "_MetallicGlossMap", "_MetallicGlossMap", gloss, scale);
             SetMap(mat, "_BumpMap", "_BumpMap", normal, scale);
+            // Parallaxe : l'albédo sert de hauteur (voies polies sombres
+            // = creux de glisse, givre clair = relief).
+            SetMap(mat, "_ParallaxMap", null, albedo, scale);
+            if (mat.HasProperty("_Parallax")) mat.SetFloat("_Parallax", 0.02f);
+            mat.EnableKeyword("_PARALLAXMAP");
+            MaterialLibrary.ApplyDetail(mat, 6f, 0.38f);
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
             // La gloss map porte la rugosité par zone (voies miroir, givre mat).
@@ -397,8 +453,11 @@ namespace PereNoelDash
                 name = apron ? "PND_SnowApron" : "PND_SnowGround",
                 hideFlags = HideFlags.DontSave
             };
-            Vector2 scale = apron ? new Vector2(2f, 5f) : new Vector2(8f, 5f);
+            // Compensation UV densité monde 3.1 (cf. piste de glace).
+            Vector2 scale = apron ? new Vector2(0.49f, 0.50f)
+                                  : new Vector2(0.47f, 0.50f);
             SetMap(mat, "_BaseMap", "_MainTex", SnowTexture(), scale);
+            MaterialLibrary.ApplyDetail(mat, 5f, 0.42f);
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
@@ -701,15 +760,26 @@ namespace PereNoelDash
                     float h = minH + (float)rng.NextDouble() * (maxH - minH);
                     float r = h * (0.30f + (float)rng.NextDouble() * 0.07f);
                     float x = side * (absX + ((float)rng.NextDouble() - 0.5f) * 0.9f);
-                    // Deux cônes empilés = silhouette de sapin lisible de loin.
-                    AppendCone(verts, tris, new Vector3(x, -0.35f, z), r, h * 0.72f, 8);
-                    AppendCone(verts, tris, new Vector3(x, h * 0.34f, z), r * 0.66f, h * 0.66f, 8);
+                    // Trois cônes empilés décalés (3.1) = silhouette de
+                    // sapin étagée lisible de loin, pas un triangle.
+                    AppendCone(verts, tris, new Vector3(x, -0.35f, z), r, h * 0.58f, 9);
+                    AppendCone(verts, tris, new Vector3(x + r * 0.08f, h * 0.30f, z),
+                        r * 0.74f, h * 0.52f, 9);
+                    AppendCone(verts, tris, new Vector3(x - r * 0.05f, h * 0.58f, z),
+                        r * 0.46f, h * 0.46f, 9);
                 }
             }
             Mesh mesh = new Mesh { name = "PND_" + name, hideFlags = HideFlags.DontSave };
             mesh.SetVertices(verts);
+            // UV planaires XZ + tangentes (P0-4) : le matériau Lit a
+            // besoin d'UV/tangentes valides pour son detail/normal.
+            var coneUvs = new System.Collections.Generic.List<Vector2>(verts.Count);
+            for (int vi = 0; vi < verts.Count; vi++)
+                coneUvs.Add(new Vector2(verts[vi].x * 0.25f, verts[vi].z * 0.25f));
+            mesh.SetUVs(0, coneUvs);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals();
+            if (verts.Count > 0) mesh.RecalculateTangents();
             mesh.RecalculateBounds();
             GameObject go = new GameObject(name);
             go.transform.SetParent(parent, false);
@@ -783,9 +853,11 @@ namespace PereNoelDash
                 new Vector3(0f, (float)rng.NextDouble() * 360f, 0f));
             tree.localScale = Vector3.one * scale;
             int tone = rng.Next(3);
-            Material pine = PrimitiveBuilder.MatHex(tone == 0 ? 0x166534 : tone == 1 ? 0x15803D : 0x0F766E);
-            Material pineDark = PrimitiveBuilder.MatHex(tone == 0 ? 0x114A2A : tone == 1 ? 0x14532D : 0x0C4F49);
-            Material snow = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+            Material pine = MaterialLibrary.GetFoliage(
+                PrimitiveBuilder.Hex(tone == 0 ? 0x166534 : tone == 1 ? 0x15803D : 0x0F766E));
+            Material pineDark = MaterialLibrary.GetFoliage(
+                PrimitiveBuilder.Hex(tone == 0 ? 0x114A2A : tone == 1 ? 0x14532D : 0x0C4F49));
+            Material snow = MaterialLibrary.GetSnow(DesignSystem.SoftWhite);
             Material bark = MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x5C3D24));
             PrimitiveBuilder.Cylinder(tree, "Trunk", new Vector3(0f, 0.42f, 0f), 0.19f, 0.86f,
                 bark, new Vector3(0f, 0f, tone - 1f));
@@ -1491,9 +1563,9 @@ namespace PereNoelDash
                     new Vector3(Mathf.Cos(a) * 0.92f, 2.72f + (i % 2) * 0.28f,
                         Mathf.Sin(a) * 0.92f), 0.20f, bark, false);
             }
-            Material leaf = PrimitiveBuilder.MatHex(0x2F9E44);
-            Material leafDark = PrimitiveBuilder.MatHex(0x1E7A46);
-            Material leafLight = PrimitiveBuilder.MatHex(0x37D995);
+            Material leaf = MaterialLibrary.GetFoliage(PrimitiveBuilder.Hex(0x2F9E44));
+            Material leafDark = MaterialLibrary.GetFoliage(PrimitiveBuilder.Hex(0x1E7A46));
+            Material leafLight = MaterialLibrary.GetFoliage(PrimitiveBuilder.Hex(0x37D995));
             PrimitiveBuilder.Sphere(tree, "Canopy", new Vector3(0f, 2.95f, 0f),
                 new Vector3(2.45f, 1.65f, 2.45f), leafDark);
             PrimitiveBuilder.Sphere(tree, "CanopyTop", new Vector3(0.35f, 3.72f, 0.2f),
@@ -1692,8 +1764,8 @@ namespace PereNoelDash
                     0.15f, trunkDark, false);
             }
             Vector3 crown = point + new Vector3(0.05f, 0.25f, 0f);
-            Material leaf = PrimitiveBuilder.MatHex(0x1F9D66);
-            Material leafLight = PrimitiveBuilder.MatHex(0x2FBE7A);
+            Material leaf = MaterialLibrary.GetFoliage(PrimitiveBuilder.Hex(0x1F9D66));
+            Material leafLight = MaterialLibrary.GetFoliage(PrimitiveBuilder.Hex(0x2FBE7A));
             SmallSphere(palm, "PalmCrownHeart", crown, new Vector3(0.52f, 0.42f, 0.52f),
                 trunkDark, Vector3.zero, true);
             for (int i = 0; i < 8; i++)

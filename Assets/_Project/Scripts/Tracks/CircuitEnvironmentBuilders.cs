@@ -144,9 +144,9 @@ namespace PereNoelDash
                     new Vector3(Mathf.Cos(a) * 1.65f, 5.05f + (i % 2) * 0.55f,
                         Mathf.Sin(a) * 1.65f), 0.34f, bark, false);
             }
-            Material leaf = PrimitiveBuilder.MatHex(0x1E7A4A);
-            Material leafLight = PrimitiveBuilder.MatHex(0x2F9E6B);
-            Material leafBright = PrimitiveBuilder.MatHex(0x37D995);
+            Material leaf = MaterialLibrary.GetFoliage(PrimitiveBuilder.Hex(0x1E7A4A));
+            Material leafLight = MaterialLibrary.GetFoliage(PrimitiveBuilder.Hex(0x2F9E6B));
+            Material leafBright = MaterialLibrary.GetFoliage(PrimitiveBuilder.Hex(0x37D995));
             PrimitiveBuilder.Sphere(tree, "Canopy", new Vector3(0f, 5.4f, 0f),
                 new Vector3(4.25f, 2.65f, 4.25f), leaf);
             PrimitiveBuilder.Sphere(tree, "CanopyTop", new Vector3(0.7f, 6.6f, 0.3f),
