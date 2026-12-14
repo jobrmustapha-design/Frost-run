@@ -91,6 +91,32 @@ public static class OwnerAdminTests
         check("historique conservé et étiqueté TEST",
             subs.State.History.Count > 5 && subs.State.History.TrueForAll(e => e.IsTest));
 
+        // ---------- Formules 3.1 : Club Frost / Pass de saison ----------
+        check("Club Frost 3,49 $/mois récurrent",
+            SubscriptionCatalog.Get(SubscriptionPlanId.PremiumMonthly).PriceLabelEn.Contains("3.49")
+            && SubscriptionCatalog.Get(SubscriptionPlanId.PremiumMonthly).Recurring);
+        check("Pass de saison 5,99 $ / 30 j non récurrent",
+            SubscriptionCatalog.Get(SubscriptionPlanId.SeasonPass).PriceLabelEn.Contains("5.99")
+            && SubscriptionCatalog.Get(SubscriptionPlanId.SeasonPass).PeriodDays == 30
+            && !SubscriptionCatalog.Get(SubscriptionPlanId.SeasonPass).Recurring);
+        DateTime clock2 = now;
+        var pass = new LocalSimulatedSubscriptionService(null, () => clock2);
+        check("Pass actif : héros+circuits, tenues NON incluses, pas de renouvellement",
+            pass.Subscribe(SubscriptionPlanId.SeasonPass, false).Ok
+            && pass.Entitlements.AllCharactersUnlocked
+            && pass.Entitlements.AllTracksUnlocked
+            && !pass.Entitlements.AllSkinsUnlocked
+            && !pass.State.AutoRenew);
+        clock2 = clock2.AddDays(31);
+        check("Pass expiré après 30 j sans renouvellement auto",
+            pass.State.StatusEnum == SubscriptionStatus.Expired
+            && !pass.Entitlements.IsPremium);
+        var club = new LocalSimulatedSubscriptionService(null, () => now);
+        check("Club actif : tenues incluses + sans pub",
+            club.Subscribe(SubscriptionPlanId.PremiumMonthly, false).Ok
+            && club.Entitlements.AllSkinsUnlocked
+            && club.Entitlements.AdsDisabled);
+
         // ---------- Stubs stores : refus propre, jamais de faux succès ----------
         var play = new GooglePlayBillingStub();
         var storeKit = new StoreKitBillingStub();

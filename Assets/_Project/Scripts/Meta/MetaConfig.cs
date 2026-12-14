@@ -125,17 +125,17 @@ namespace PereNoelDash
         public const int MaxPriceCents = 1999;
 
         /// <summary>Première récompense garantie de l'onboarding.</summary>
-        public const int OnboardingRewardStars = 100;
+        public const int OnboardingRewardStars = 250;
         public const int OnboardingRewardGifts = 5;
 
         /// <summary>Bonus hebdomadaire réclamable une fois par semaine.</summary>
-        public const int WeeklyBonusStars = 50;
+        public const int WeeklyBonusStars = 150;
         public const int WeeklyBonusGifts = 3;
 
         /// <summary>Traîneau offert au jour 7 du calendrier de connexion.</summary>
         public const string Day7SledId = "sled_polar";
         /// <summary>Étoiles de compensation si le traîneau du jour 7 est déjà possédé.</summary>
-        public const int Day7DuplicateStars = 100;
+        public const int Day7DuplicateStars = 300;
 
         // ---------------- Boutique simulée (TEST) ----------------
         // Prix alignés sur l'analyse concurrentielle (voir doc) : sous les
@@ -145,10 +145,10 @@ namespace PereNoelDash
             new MetaProduct {
                 Id = "frost_starter_pack", Kind = MetaProductKind.StarterPack,
                 NameFr = "Pack de démarrage", NameEn = "Starter Pack",
-                DescFr = "300 étoiles + 20 cadeaux + traîneau Lutin. Une seule fois.",
-                DescEn = "300 stars + 20 gifts + Elf Sled. One time only.",
+                DescFr = "800 étoiles + 60 cadeaux + traîneau Lutin : de quoi débloquer Zia. Une seule fois.",
+                DescEn = "800 stars + 60 gifts + Elf Sled: enough to unlock Zia. One time only.",
                 PriceUsdCents = 199, DurationDays = 0,
-                GrantStars = 300, GrantGifts = 20, GrantSledId = "sled_elf",
+                GrantStars = 800, GrantGifts = 60, GrantSledId = "sled_elf",
                 OneTimeOnly = true },
             new MetaProduct {
                 Id = "frost_remove_ads", Kind = MetaProductKind.RemoveAds,
@@ -159,24 +159,26 @@ namespace PereNoelDash
             new MetaProduct {
                 Id = "frost_season_pass_30d", Kind = MetaProductKind.SeasonPass,
                 NameFr = "Pass de saison (30 jours)", NameEn = "Season Pass (30 days)",
-                DescFr = "Cosmétiques de saison + bonus quotidien doux. Aucun pouvoir exclusif.",
-                DescEn = "Season cosmetics + gentle daily bonus. No exclusive power.",
+                DescFr = "Les 5 héros + les 9 circuits pendant 30 jours, étoiles x2. Sans renouvellement, tenues non incluses.",
+                DescEn = "All 5 heroes + all 9 tracks for 30 days, 2x stars. No auto-renewal, outfits not included.",
                 PriceUsdCents = 599, DurationDays = 30,
-                GrantStars = 150, GrantGifts = 10 },
+                // Fusion 3.1 : référence prix uniquement, vendu dans la
+                // boutique principale (onglet Club) via SubscriptionCatalog.
+                GrantStars = 0, GrantGifts = 0 },
             new MetaProduct {
                 Id = "frost_club_monthly", Kind = MetaProductKind.ClubMonthly,
                 NameFr = "Club Frost — mensuel", NameEn = "Club Frost — Monthly",
-                DescFr = "Sans pub + cosmétique mensuel + coffre bonus. Annulable à tout moment.",
-                DescEn = "Ad-free + monthly cosmetic + bonus chest. Cancel anytime.",
+                DescFr = "Les 5 héros, toutes les tenues, les 9 circuits, étoiles x2, aucune pub forcée (la pub volontaire +25 reste disponible). Annulable à tout moment.",
+                DescEn = "All 5 heroes, all outfits, all 9 tracks, 2x stars, no forced ads (the voluntary +25 ad stays available). Cancel anytime.",
                 PriceUsdCents = 349, DurationDays = 30,
-                GrantStars = 100, GrantGifts = 5 },
+                GrantStars = 0, GrantGifts = 0 },
             new MetaProduct {
                 Id = "frost_club_yearly", Kind = MetaProductKind.ClubYearly,
                 NameFr = "Club Frost — annuel", NameEn = "Club Frost — Yearly",
-                DescFr = "Le Club Frost pour un an : -40 % par rapport au mensuel.",
-                DescEn = "Club Frost for a year: 40% off vs monthly.",
+                DescFr = "Le Club Frost pour un an au meilleur prix.",
+                DescEn = "Club Frost for a year at the best price.",
                 PriceUsdCents = 1999, DurationDays = 365, // plafond 19,99 $ appliqué (cible 24,99 $ : voir note ci-dessous)
-                GrantStars = 600, GrantGifts = 30 },
+                GrantStars = 0, GrantGifts = 0 },
         };
 
         // NOTE prix Club annuel : la cible produit est 24,99 $/an, mais le
@@ -196,8 +198,8 @@ namespace PereNoelDash
         // compensation en étoiles). Règle de reset documentée dans
         // MetaLogic.LoginStateFor : un jour manqué repart au jour 1,
         // après le jour 7 le cycle recommence au jour 1.
-        public static readonly int[] LoginRewardStars = { 20, 30, 40, 60, 80, 120, 200 };
-        public static readonly int[] LoginRewardGifts = { 0, 2, 0, 5, 0, 8, 15 };
+        public static readonly int[] LoginRewardStars = { 50, 75, 100, 150, 200, 300, 500 };
+        public static readonly int[] LoginRewardGifts = { 0, 5, 0, 10, 0, 15, 30 };
 
         // ---------------- Collection : traîneaux cosmétiques ----------------
         // Tous déblocables en jouant (étoiles gagnées en course/missions).
@@ -213,33 +215,33 @@ namespace PereNoelDash
             new SledDefinition {
                 Id = "sled_elf", NameFr = "Traîneau Lutin", NameEn = "Elf Sled",
                 RarityFr = "Rare", RarityEn = "Rare",
-                StarPrice = 150, PriceUsdCents = 299,
+                StarPrice = 450, PriceUsdCents = 299,
                 BodyColorHex = 0x1F9D66, TrimColorHex = 0xFFF8EC, RunnerColorHex = 0x14532D,
-                UnlockHintFr = "150 étoiles ou pack de démarrage", UnlockHintEn = "150 stars or Starter Pack" },
+                UnlockHintFr = "450 étoiles ou pack de démarrage", UnlockHintEn = "450 stars or Starter Pack" },
             new SledDefinition {
                 Id = "sled_polar", NameFr = "Traîneau Polaire", NameEn = "Polar Sled",
                 RarityFr = "Rare", RarityEn = "Rare",
-                StarPrice = 250, PriceUsdCents = 399,
+                StarPrice = 750, PriceUsdCents = 399,
                 BodyColorHex = 0x43C8FF, TrimColorHex = 0xFFFFFF, RunnerColorHex = 0x192B54,
-                UnlockHintFr = "Jour 7 du calendrier ou 250 étoiles", UnlockHintEn = "Day 7 login reward or 250 stars" },
+                UnlockHintFr = "Jour 7 du calendrier ou 750 étoiles", UnlockHintEn = "Day 7 login reward or 750 stars" },
             new SledDefinition {
                 Id = "sled_neon", NameFr = "Traîneau Néon", NameEn = "Neon Sled",
                 RarityFr = "Épique", RarityEn = "Epic",
-                StarPrice = 400, PriceUsdCents = 499,
+                StarPrice = 1200, PriceUsdCents = 499,
                 BodyColorHex = 0x7C3AED, TrimColorHex = 0xFF4FD8, RunnerColorHex = 0x12082E,
-                UnlockHintFr = "400 étoiles gagnées en jouant", UnlockHintEn = "400 stars earned by playing" },
+                UnlockHintFr = "1 200 étoiles gagnées en jouant", UnlockHintEn = "1,200 stars earned by playing" },
             new SledDefinition {
                 Id = "sled_golden", NameFr = "Traîneau Doré", NameEn = "Golden Sled",
                 RarityFr = "Épique", RarityEn = "Epic",
-                StarPrice = 600, PriceUsdCents = 599,
+                StarPrice = 1800, PriceUsdCents = 599,
                 BodyColorHex = 0xFFC247, TrimColorHex = 0xFFF3C4, RunnerColorHex = 0x8B5E34,
-                UnlockHintFr = "600 étoiles gagnées en jouant", UnlockHintEn = "600 stars earned by playing" },
+                UnlockHintFr = "1 800 étoiles gagnées en jouant", UnlockHintEn = "1,800 stars earned by playing" },
             new SledDefinition {
                 Id = "sled_frost_royal", NameFr = "Traîneau Royal de Givre", NameEn = "Frost Royal Sled",
                 RarityFr = "Légendaire", RarityEn = "Legendary",
-                StarPrice = 1000, PriceUsdCents = 699,
+                StarPrice = 3000, PriceUsdCents = 699,
                 BodyColorHex = 0x101A38, TrimColorHex = 0x43C8FF, RunnerColorHex = 0xFFC247,
-                UnlockHintFr = "1 000 étoiles : le trophée des assidus", UnlockHintEn = "1,000 stars: the regulars' trophy" },
+                UnlockHintFr = "3 000 étoiles : le trophée des assidus", UnlockHintEn = "3,000 stars: the regulars' trophy" },
         };
 
         public static SledDefinition Sled(string id)
@@ -282,8 +284,8 @@ namespace PereNoelDash
             new OnboardingStep {
                 Id = "reward", Glyph = "✦",
                 TitleFr = "Ton premier cadeau", TitleEn = "Your first gift",
-                BodyFr = "100 étoiles + 5 cadeaux pour bien commencer. Reviens chaque jour : le calendrier de connexion t'attend !",
-                BodyEn = "100 stars + 5 gifts to get you started. Come back daily: the login calendar awaits!" },
+                BodyFr = "250 étoiles + 5 cadeaux pour bien commencer. Reviens chaque jour : le calendrier de connexion t'attend !",
+                BodyEn = "250 stars + 5 gifts to get you started. Come back daily: the login calendar awaits!" },
         };
 
         // ---------------- Événement hebdomadaire rotatif ----------------
@@ -309,19 +311,21 @@ namespace PereNoelDash
                 BonusEn = "Featured circuit: the Frost is closer — shake it off!" },
         };
 
-        // ---------------- Pubs récompensées (simulées TEST) ----------------
-        // Uniquement volontaires, jamais forcées, jamais pendant une course.
+        // ---------------- Pub récompensée volontaire ----------------
+        // UN SEUL système (revue P0-3) : RewardedAdService, +25 étoiles,
+        // limite quotidienne OWNER (défaut 5/jour, dashboard Économie),
+        // compteur persistant SaveData, AdMob réel ou repli TEST gaté
+        // dev. Les anciens placements MetaHub (double_daily +100,
+        // bonus_chest +75, collection_boost +60, caps séparés)
+        // contournaient cette limite : supprimés, aucun grant possible.
+        // Ce placement ne fait que documenter l'offre côté Méta ;
+        // DailyCap = valeur par défaut, la limite effective est lue
+        // dans RewardedAdService.DailyLimit.
         public static readonly RewardedPlacement[] RewardedPlacements =
         {
             new RewardedPlacement {
-                Id = "double_daily", NameFr = "Doubler la récompense du jour",
-                NameEn = "Double today's reward", RewardStars = 40, DailyCap = 1 },
-            new RewardedPlacement {
-                Id = "bonus_chest", NameFr = "Coffre bonus",
-                NameEn = "Bonus chest", RewardStars = 30, DailyCap = 3 },
-            new RewardedPlacement {
-                Id = "collection_boost", NameFr = "Coup de pouce collection",
-                NameEn = "Collection boost", RewardStars = 25, DailyCap = 3 },
+                Id = "stars_25", NameFr = "Regarder une pub = +25 étoiles",
+                NameEn = "Watch an ad = +25 stars", RewardStars = 25, DailyCap = 5 },
         };
 
         public static RewardedPlacement Placement(string id)

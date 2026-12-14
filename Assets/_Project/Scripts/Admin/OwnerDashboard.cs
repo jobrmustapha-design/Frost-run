@@ -12,7 +12,8 @@ namespace PereNoelDash
     // UIManager : overlay indépendant, canvas sortingOrder 500).
     //
     // ACCÈS : appui long (1,2 s) sur la pastille discrète « OWNER » en bas
-    // à gauche des écrans menu (ou touche F9 dans l'éditeur). Premier
+    // à gauche de l'accueil et des réglages (seuls écrans où elle ne
+    // recouvre rien, 3.1) ou touche F9 dans l'éditeur. Premier
     // accès : le propriétaire définit son code PIN (hash salé, voir
     // OwnerSecurity). Fermer le dashboard reverrouille.
     //
@@ -50,6 +51,11 @@ namespace PereNoelDash
     {
         private static OwnerDashboard _instance;
 
+        /// <summary>Masque la pastille d'entrée (captures présentation :
+        /// RefreshChrome la réaffichait aussitôt après un SetActive(false)
+        /// externe, la pastille fuyait dans les captures marketing).</summary>
+        public static bool SuppressEntryChip;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
         {
@@ -63,6 +69,11 @@ namespace PereNoelDash
         private RectTransform _root;
         private RectTransform _entryChip;
         private RectTransform _testBadge;
+        private Text _testBadgeLabel;
+        // Cache RefreshChrome (3.1) : appelé chaque frame, il ne doit
+        // toucher la hiérarchie que si l'état affiché change (les
+        // SetActive répétés relançaient layout/canvas à chaque frame).
+        private int _chromeKey = int.MinValue;
         private GameObject _pinScreen;
         private GameObject _dashboardScreen;
         private Text _pinTitle;
@@ -118,7 +129,11 @@ namespace PereNoelDash
             // Aligné sur le canvas joueur (match-width) : la pastille garde
             // la même place relative en 1080x1920 et 1080x2400.
             scaler.matchWidthOrHeight = 0f;
-            _root = canvasGo.GetComponent<RectTransform>();
+            // Racine safe-area (3.1) : la pastille suit la même zone que
+            // l'UI joueur, sinon elle glissait sur la navigation sur les
+            // appareils à barre système / encoche basse.
+            _root = UiFactory.Stretch(canvasGo.transform, "OwnerSafeArea");
+            _root.gameObject.AddComponent<UiSafeArea>();
             if (FindFirstObjectByType<EventSystem>() == null)
             {
                 GameObject es = new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
@@ -128,11 +143,16 @@ namespace PereNoelDash
 
         private void BuildEntryChip()
         {
-            // Pastille discrète bas-gauche, AU-DESSUS de la barre de
-            // navigation (nav : y 10..154, x 40..1040) et à gauche de la
-            // bande toast (x >= 160) : elle ne recouvre plus rien.
+            // Pastille discrète bas-gauche (x 8..132, y 200..248), dans
+            // la seule bande libre commune à l'accueil et aux réglages :
+            // au-dessus de la navigation (y <= 154), à gauche du toast
+            // (x >= 140) et du bouton JOUER, sous les cartes missions.
+            // 3.1 : visible UNIQUEMENT sur ces deux écrans (RefreshChrome)
+            // — partout ailleurs elle recouvrait un élément (jauge
+            // « Pouvoir » en sélection, REJOUER au game over, cartes
+            // accessoires en boutique 1080x1920, captures Redmi 3.0.0).
             // Appui long pour ouvrir (anti-tap accidentel).
-            _entryChip = UiFactory.Rect(_root, "OwnerEntry", 0f, 0f, 70f, 224f, 124f, 48f); // 3.0.0 : au-dessus de la barre Fluidité (réglages) et du toast méta
+            _entryChip = UiFactory.Rect(_root, "OwnerEntry", 0f, 0f, 70f, 224f, 124f, 48f);
             Image bg = _entryChip.gameObject.AddComponent<Image>();
             bg.sprite = UiFactory.RoundedSprite(24);
             bg.type = Image.Type.Sliced;
@@ -148,9 +168,14 @@ namespace PereNoelDash
 
         private void BuildTestBadge()
         {
-            // Badge MODE TEST toujours visible quand des droits simulés sont actifs.
+            // Badge MODE TEST visible quand des droits simulés sont
+            // actifs, positionné par écran dans RefreshChrome : à poste
+            // fixe -168 il recouvrait logo/club (accueil long), détail
+            // (circuits), monnaies (boutique/missions) et pastille
+            // étoiles (sélection) — revue visuelle 3.1.
             _testBadge = UiFactory.Badge(_root, "TestBadge", "MODE TEST — aucun paiement réel",
-                DesignSystem.CoralRed, DesignSystem.SoftWhite, 0.5f, 1f, 0f, -56f, 640f, 72f, 36);
+                DesignSystem.CoralRed, DesignSystem.SoftWhite, 0.5f, 1f, 0f, -168f, 560f, 56f, 32);
+            _testBadgeLabel = _testBadge.GetComponentInChildren<Text>();
             _testBadge.gameObject.SetActive(false);
         }
 
@@ -159,12 +184,90 @@ namespace PereNoelDash
             bool dashboardOpen = _dashboardScreen != null && _dashboardScreen.activeSelf;
             bool pinOpen = _pinScreen != null && _pinScreen.activeSelf;
             GameManager gm = GameManager.Instance;
-            bool inMenus = gm == null || (gm.State != GameState.Playing && gm.State != GameState.Countdown);
-            if (_entryChip != null)
-                _entryChip.gameObject.SetActive(inMenus && !dashboardOpen && !pinOpen);
+            GameState state = gm != null ? gm.State : GameState.Boot;
             bool testActive = AdminStore.Data.TestModeEnabled || PremiumAccess.IsTestPremium;
-            if (_testBadge != null)
-                _testBadge.gameObject.SetActive(testActive && !dashboardOpen && !pinOpen);
+            float height = _root != null ? _root.rect.height : 0f;
+            int key = ((int)state * 31 + (testActive ? 1 : 0)) * 31
+                + (SuppressEntryChip ? 1 : 0);
+            key = key * 31 + (dashboardOpen ? 1 : 0);
+            key = key * 31 + (pinOpen ? 1 : 0);
+            key = key * 31 + Mathf.RoundToInt(height / 10f);
+            if (key == _chromeKey) return;
+            _chromeKey = key;
+
+            // Accueil + réglages uniquement : seuls écrans où la bande
+            // bas-gauche est libre à tous les formats (voir BuildEntryChip).
+            bool chipScreen = gm != null
+                && (state == GameState.Home || state == GameState.Settings);
+            if (_entryChip != null)
+                _entryChip.gameObject.SetActive(
+                    chipScreen && !SuppressEntryChip && !dashboardOpen && !pinOpen);
+            if (_testBadge == null) return;
+            bool show = testActive && !dashboardOpen && !pinOpen
+                && !SuppressEntryChip && PlaceTestBadge(state, height);
+            _testBadge.gameObject.SetActive(show);
+        }
+
+        /// <summary>Pose le badge MODE TEST dans une bande libre de
+        /// l'écran courant ; false = masqué (course/boot : HUD libre ;
+        /// circuits : libellé MODE TEST dédié déjà affiché ;
+        /// boutique/missions écran court : aucune bande libre, les
+        /// étiquettes TEST des cartes restent visibles).</summary>
+        private bool PlaceTestBadge(GameState state, float height)
+        {
+            const string wide = "MODE TEST — aucun paiement réel";
+            const string stacked = "MODE TEST\naucun paiement réel";
+            float t = Mathf.Clamp01((2400f - height) / 480f);
+            switch (state)
+            {
+                case GameState.Home:
+                    // Colonne gauche libre : monnaies au-dessus (-116),
+                    // logo à droite (x >= 250), slogan/record plus bas.
+                    SetBadge(0f, 1f, 118f, -300f, 220f, 104f, stacked);
+                    return true;
+                case GameState.CharacterSelect:
+                    // Coin haut-droit libre : titre au-dessus (-156),
+                    // archétype en dessous (-345), étoiles à gauche.
+                    SetBadge(1f, 1f, -129f, -218f, 242f, 104f, stacked);
+                    return true;
+                case GameState.Settings:
+                case GameState.Help:
+                case GameState.Paused:
+                case GameState.GameOver:
+                    // Bande haute libre sous le titre / au-dessus de la
+                    // carte (haut de carte <= -220 à tous les formats).
+                    SetBadge(0.5f, 1f, 0f, -168f, 560f, 56f, wide);
+                    return true;
+                case GameState.Shop:
+                {
+                    // Entre onglets (bas -360) et contenu boutique.
+                    float contentTop = height
+                        - (height * 0.5f - 60f + 685f * Mathf.Lerp(1f, 0.94f, t));
+                    if (contentTop - 360f < 72f) return false;
+                    SetBadge(0.5f, 1f, 0f, -(360f + contentTop) * 0.5f,
+                        560f, 56f, wide);
+                    return true;
+                }
+                case GameState.Missions:
+                {
+                    // Entre résumé (bas -565) et contenu missions.
+                    float contentTop = height - (height * 0.5f - 188f + 535f);
+                    if (contentTop - 565f < 72f) return false;
+                    SetBadge(0.5f, 1f, 0f, -(565f + contentTop) * 0.5f,
+                        560f, 56f, wide);
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        }
+
+        private void SetBadge(float anchorX, float anchorY, float x, float y,
+            float width, float height, string text)
+        {
+            UiFactory.SetRect(_testBadge, anchorX, anchorY, x, y, width, height);
+            if (_testBadgeLabel != null && _testBadgeLabel.text != text)
+                _testBadgeLabel.text = text;
         }
 
         // ================= écran PIN =================
@@ -694,7 +797,7 @@ namespace PereNoelDash
                 DesignSystem.PremiumGold);
             ButtonRow(Btn("Tout débloquer (local)", () =>
             {
-                AdminStore.ApplyPremiumTestGrants();
+                AdminStore.GrantAllForOwner();
                 foreach (HeroOverride o in AdminStore.Data.Heroes) o.ForceUnlocked = true;
                 AdminStore.Save();
                 AdminStore.Audit("heroes_unlock_all", "Tous personnages + skins débloqués (local).");
@@ -726,7 +829,7 @@ namespace PereNoelDash
                 ToggleRow("Déblocage forcé OWNER", o.ForceUnlocked, v =>
                 {
                     o.ForceUnlocked = v;
-                    if (v && !unlocked) AdminStore.ApplyPremiumTestGrants();
+                    if (v && !unlocked) AdminStore.GrantAllForOwner();
                     AdminStore.Save();
                     AdminStore.Audit("hero_force_unlock", def.DisplayName + " forcé=" + v);
                     RefreshLocalPlayerMirror();
@@ -761,7 +864,7 @@ namespace PereNoelDash
                     HeroId legacy = CharacterCatalog.ToLegacyHero(heroId);
                     ButtonRow(Btn("Donner les skins de " + def.DisplayName + " (local)", () =>
                     {
-                        AdminStore.ApplyPremiumTestGrants();
+                        AdminStore.GrantAllForOwner();
                         AdminStore.Audit("hero_skins_granted", def.DisplayName + " skins donnés (local).");
                         SetStatus("Skins de " + def.DisplayName + " débloqués (local, héros " + legacy + ").");
                         RebuildTab();
@@ -881,7 +984,7 @@ namespace PereNoelDash
             StepperRow("Prix skin 1 (étoiles)",
                 cfg.SkinPrice1Override < 0 ? "catalogue" : cfg.SkinPrice1Override.ToString(), step =>
                 {
-                    int current = cfg.SkinPrice1Override < 0 ? 100 : cfg.SkinPrice1Override;
+                    int current = cfg.SkinPrice1Override < 0 ? 400 : cfg.SkinPrice1Override;
                     cfg.SkinPrice1Override = Mathf.Max(0, current + step * 25);
                     AdminStore.Save();
                     AdminStore.Audit("skin_price", "Skin 1 = " + cfg.SkinPrice1Override + " étoiles");
@@ -890,7 +993,7 @@ namespace PereNoelDash
             StepperRow("Prix skin 2 (étoiles)",
                 cfg.SkinPrice2Override < 0 ? "catalogue" : cfg.SkinPrice2Override.ToString(), step =>
                 {
-                    int current = cfg.SkinPrice2Override < 0 ? 250 : cfg.SkinPrice2Override;
+                    int current = cfg.SkinPrice2Override < 0 ? 1000 : cfg.SkinPrice2Override;
                     cfg.SkinPrice2Override = Mathf.Max(0, current + step * 25);
                     AdminStore.Save();
                     AdminStore.Audit("skin_price", "Skin 2 = " + cfg.SkinPrice2Override + " étoiles");
@@ -903,6 +1006,14 @@ namespace PereNoelDash
                 AdminStore.Audit("global_reward", "x" + cfg.GlobalRewardMultiplier.ToString("0.0"));
                 RebuildTab();
             });
+            StepperRow("Pub récompensée +25 étoiles : limite/jour (0 = off)",
+                cfg.RewardedAdDailyLimit.ToString(), step =>
+                {
+                    cfg.RewardedAdDailyLimit = Mathf.Clamp(cfg.RewardedAdDailyLimit + step, 0, 20);
+                    AdminStore.Save();
+                    AdminStore.Audit("rewarded_ad_limit", cfg.RewardedAdDailyLimit + "/jour (AdMob réel + UMP, repli TEST dev)");
+                    RebuildTab();
+                });
             SectionTitle("Offre promotionnelle (réglage, pas de store)");
             ButtonRow(Btn("Offre : " + (string.IsNullOrEmpty(cfg.ActiveOfferName) ? "aucune" : cfg.ActiveOfferName)
                 + "  (changer)", () =>

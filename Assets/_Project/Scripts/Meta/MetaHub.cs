@@ -111,14 +111,13 @@ namespace PereNoelDash
             }
             RefreshEntryVisibility();
 
-            // Ne jamais polluer les captures des autres équipes.
-            // 3.0.0 intégration : aucun auto-affichage dans les modes
-            // capture des autres équipes (l'onboarding recouvrait la
-            // pilule voix en -voice-capture).
+            // Ne jamais polluer les captures des autres équipes :
+            // aucun auto-affichage dans leurs modes capture.
             if (HasArg("-playtest") || HasArg("-responsive-capture")
                 || HasArg("-circuit-capture") || HasArg("-circuit-presentation")
-                || HasArg("-meta-capture") || HasArg("-voice-capture")
+                || HasArg("-meta-capture")
                 || HasArg("-reaction-capture") || HasArg("-presentation-capture")
+                || HasArg("-qa31") || HasArg("-qa-capture")
                 || HasArg("-perfprobe"))
                 yield break;
 
@@ -212,11 +211,15 @@ namespace PereNoelDash
 
         private void BuildToast()
         {
-            _toast = UiFactory.Rect(_root, "MetaToast", 0.5f, 0f, 0f, 210f, 720f, 104f); // resserré : ne recouvre plus la pastille OWNER (bas-gauche)
-            UiFactory.PanelAt(_toast, "Bg", 0.5f, 0.5f, 0f, 0f, 720f, 104f,
-                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.94f), 52);
+            // Bande toast accueil (y 156..240) : entre navigation (<= 154)
+            // et bouton JOUER (>= 252 en long), à droite de la pastille
+            // OWNER (x <= 132). 3.1 : hauteur 104 -> 84, elle mordait sur
+            // le haut du bouton JOUER.
+            _toast = UiFactory.Rect(_root, "MetaToast", 0.5f, 0f, 0f, 198f, 720f, 84f);
+            UiFactory.PanelAt(_toast, "Bg", 0.5f, 0.5f, 0f, 0f, 720f, 84f,
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.94f), 42);
             _toastLabel = UiFactory.LabelAt(_toast, "Label", "", 40, DesignSystem.PremiumGold,
-                0.5f, 0.5f, 0f, 0f, 660f, 96f);
+                0.5f, 0.5f, 0f, 0f, 660f, 76f);
             UiFactory.FitText(_toastLabel, 22);
             _toast.gameObject.SetActive(false);
         }
@@ -231,6 +234,15 @@ namespace PereNoelDash
         {
             _toastLabel.text = message;
             UiFactory.FitText(_toastLabel, 22);
+            // Écran non long (3.1) : le bouton JOUER resserré descend
+            // à 161 en 1080x1920, la bande 156..240 le recouvrait.
+            // Même repli que le toast UIManager : bande navigation
+            // (50..114, sous la carte hub qui finit à >= 130 en court).
+            float height = _root != null ? _root.rect.height : 2400f;
+            if (height < 2350f)
+                UiFactory.SetRect(_toast, 0.5f, 0f, 0f, 82f, 720f, 64f);
+            else
+                UiFactory.SetRect(_toast, 0.5f, 0f, 0f, 198f, 720f, 84f);
             _toast.gameObject.SetActive(true);
             _toast.SetAsLastSibling();
             yield return new WaitForSecondsRealtime(2.6f);
@@ -302,6 +314,55 @@ namespace PereNoelDash
             }
             ShowToast(msg);
             RefreshEntryVisibility();
+        }
+
+
+        /// <summary>Confirmation explicite avant tout achat MetaHub
+        /// (fusion 3.1 : aucun achat en 1 tap, étoiles comme TEST $).</summary>
+        private void ShowConfirm(string title, string body, string confirmLabel,
+            Action onConfirm)
+        {
+            if (_overlay == null) return;
+            RectTransform overlay = UiFactory.Stretch(_overlay, "MetaConfirm");
+            Image dim = UiFactory.Dim(overlay, 0.78f);
+            dim.raycastTarget = true;
+            RectTransform card = UiFactory.Rect(overlay, "ConfirmCard",
+                0.5f, 0.5f, 0f, 0f, 880f, 680f);
+            UiFactory.OutlinePanel(card, "CardBg",
+                DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.98f),
+                DesignSystem.PremiumGold, 48, 5f);
+            Text titleLabel = UiFactory.LabelAt(card, "Title", title,
+                52, DesignSystem.SoftWhite, 0.5f, 1f, 0f, -72f, 800f, 76f);
+            UiFactory.ApplyButtonFont(titleLabel);
+            UiFactory.FitText(titleLabel, 32);
+            Text bodyLabel = UiFactory.LabelAt(card, "Body", body,
+                38, DesignSystem.MutedBlue, 0.5f, 1f, 0f, -190f, 780f, 220f,
+                TextAnchor.UpperCenter, bold: false);
+            UiFactory.FitTextMultiline(bodyLabel, 26);
+            UiFactory.ButtonAt(card, "Confirm", confirmLabel,
+                DesignSystem.PremiumGold, DesignSystem.MidnightNavy,
+                0.5f, 0f, 0f, 208f, 740f, 104f, 40,
+                () =>
+                {
+                    Destroy(overlay.gameObject);
+                    if (onConfirm != null) onConfirm();
+                }, radius: 48);
+            UiFactory.ButtonAt(card, "Cancel", T("Annuler", "Cancel"),
+                DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.85f),
+                DesignSystem.SoftWhite,
+                0.5f, 0f, 0f, 80f, 740f, 96f, 40,
+                () => Destroy(overlay.gameObject), radius: 44);
+            overlay.SetAsLastSibling();
+        }
+
+        /// <summary>Fusion 3.1 : Club/Pass se vendent dans LA boutique
+        /// principale (onglet Club, confirmation + droits PremiumAccess),
+        /// jamais ici. Ce hub ne fait que rediriger.</summary>
+        private void OpenMainShopClub()
+        {
+            CloseOverlay();
+            GameManager game = GameManager.Instance;
+            if (game != null && game.UI != null) game.UI.ShowShopTab(4);
         }
 
         // ------------------------------------------------------------------
@@ -533,15 +594,29 @@ namespace PereNoelDash
                         GameManager.Instance.SetState(GameState.Missions);
                 });
 
-            // Pub récompensée volontaire simulée + rejeu tutoriel
-            bool rewardedOk = MetaLogic.RewardedAvailable(data, "bonus_chest", now);
+            // Pub récompensée volontaire : MÊME service que la boutique
+            // (RewardedAdService +25, même compteur/limite OWNER,
+            // confirmation explicite, AdMob réel ou repli TEST). L'ancien
+            // placement MetaHub +75 avec cap séparé contournait la limite
+            // OWNER : supprimé (revue économie P0-3).
+            bool rewardedOk = RewardedAdService.CanWatch;
             UiFactory.ButtonAt(root, "RewardedTest",
-                rewardedOk ? T("PUB TEST ▶ +30 ★ (volontaire)", "TEST AD ▶ +30 ★ (voluntary)")
-                           : T("PUB TEST — plafond du jour atteint", "TEST AD — daily cap reached"),
+                rewardedOk ? T("PUB ▶ +25 ★ (volontaire, " +
+                               RewardedAdService.RemainingToday + " restantes)",
+                               "AD ▶ +25 ★ (voluntary, " +
+                               RewardedAdService.RemainingToday + " left)")
+                           : T("PUB — plafond du jour atteint", "AD — daily cap reached"),
                 rewardedOk ? DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.85f)
                            : DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.4f),
                 DesignSystem.MidnightNavy, 0.5f, 1f, -140f, -1236f, 600f, 96f, 34,
-                () => { if (rewardedOk) ShowRewardedSimulation("bonus_chest"); });
+                () =>
+                {
+                    if (!rewardedOk) return;
+                    CloseOverlay();
+                    if (GameManager.Instance != null &&
+                        GameManager.Instance.UI != null)
+                        GameManager.Instance.UI.RequestRewardedAd(null);
+                });
             UiFactory.ButtonAt(root, "ReplayTutorial", T("Tutoriel", "Tutorial"),
                 DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.35f), DesignSystem.SoftWhite,
                 0.5f, 1f, 320f, -1236f, 240f, 96f, 34, () => ShowOnboarding(replay: true));
@@ -599,7 +674,8 @@ namespace PereNoelDash
             UiFactory.FitTextMultiline(bonus, 18);
             UiFactory.ButtonAt(card, "WeeklyBonus",
                 ev.BonusClaimable
-                    ? T("BONUS +50 ★", "BONUS +50 ★")
+                    ? T("BONUS +" + MetaConfig.WeeklyBonusStars + " ★",
+                        "BONUS +" + MetaConfig.WeeklyBonusStars + " ★")
                     : T("BONUS RÉCLAMÉ ✓", "BONUS CLAIMED ✓"),
                 ev.BonusClaimable ? DesignSystem.SuccessGreen
                                   : DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.4f),
@@ -707,16 +783,30 @@ namespace PereNoelDash
                     DesignSystem.PremiumGold, DesignSystem.MidnightNavy,
                     0.5f, 0f, -112f, 52f, 208f, 80f, 36, () =>
                     {
-                        bool ok = MetaLogic.TryBuySledWithStars(MetaStore.Data, sled.Id,
-                            cost => EconomyManager.Instance.SpendStars(cost));
-                        if (ok)
+                        if (EconomyManager.Instance.Stars < sled.StarPrice)
                         {
-                            MetaStore.Save();
-                            ShowToast(sled.Name(Fr) + T(" débloqué !", " unlocked!"));
-                            RebuildHub();
+                            ShowToast(T("Pas assez d'étoiles — joue pour en gagner !",
+                                        "Not enough stars — play to earn more!"));
+                            return;
                         }
-                        else ShowToast(T("Pas assez d'étoiles — joue pour en gagner !",
-                                         "Not enough stars — play to earn more!"));
+                        ShowConfirm(T("Confirmer l'achat ?", "Confirm purchase?"),
+                            sled.Name(Fr) + "\n★ " + sled.StarPrice
+                            + T("  ·  solde après : ★ ", "  ·  balance after: ★ ")
+                            + (EconomyManager.Instance.Stars - sled.StarPrice),
+                            T("Confirmer · ★ ", "Confirm · ★ ") + sled.StarPrice,
+                            () =>
+                            {
+                                bool ok = MetaLogic.TryBuySledWithStars(MetaStore.Data, sled.Id,
+                                    cost => EconomyManager.Instance.SpendStars(cost));
+                                if (ok)
+                                {
+                                    MetaStore.Save();
+                                    ShowToast(sled.Name(Fr) + T(" débloqué !", " unlocked!"));
+                                    RebuildHub();
+                                }
+                                else ShowToast(T("Pas assez d'étoiles — joue pour en gagner !",
+                                                 "Not enough stars — play to earn more!"));
+                            });
                     });
                 if (sled.PriceUsdCents > 0)
                 {
@@ -726,17 +816,33 @@ namespace PereNoelDash
                         DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.45f),
                         DesignSystem.SoftWhite, 0.5f, 0f, 124f, 52f, 216f, 80f, 32, () =>
                         {
-                            MetaReward reward = MetaLogic.SimulateSledPurchase(
-                                MetaStore.Data, sled.Id, DateTime.UtcNow);
-                            if (reward.Granted)
-                            {
-                                MetaAnalytics.Instance.Track(MetaEvents.PurchaseSimulated,
-                                    "product", sled.Id, "price_cents",
-                                    sled.PriceUsdCents.ToString(), "test", "1");
-                                CreditReward(reward, "Achat TEST simulé — aucun paiement.",
-                                             "TEST purchase simulated — no payment.");
-                                RebuildHub();
-                            }
+                            string label = Fr ? price.Replace('.', ',') + " $" : "$" + price;
+                            ShowConfirm(T("Confirmer l'achat TEST ?", "Confirm TEST purchase?"),
+                                sled.Name(Fr) + "\n" + label
+                                + T(" — simulation TEST, aucun paiement réel.",
+                                    " — TEST simulation, no real payment."),
+                                T("Confirmer TEST · ", "Confirm TEST · ") + label,
+                                () =>
+                                {
+                                    if (!DevTools.Enabled)
+                                    {
+                                        ShowToast(T("Simulation TEST réservée aux builds de développement.",
+                                                    "TEST simulation is limited to development builds."));
+                                        return;
+                                    }
+                                    MetaReward reward = MetaLogic.SimulateSledPurchase(
+                                        MetaStore.Data, sled.Id, DateTime.UtcNow,
+                                        testGrantsAllowed: DevTools.Enabled);
+                                    if (reward.Granted)
+                                    {
+                                        MetaAnalytics.Instance.Track(MetaEvents.PurchaseSimulated,
+                                            "product", sled.Id, "price_cents",
+                                            sled.PriceUsdCents.ToString(), "test", "1");
+                                        CreditReward(reward, "Achat TEST simulé — aucun paiement.",
+                                                     "TEST purchase simulated — no payment.");
+                                        RebuildHub();
+                                    }
+                                });
                         });
                 }
             }
@@ -841,8 +947,12 @@ namespace PereNoelDash
             desc.rectTransform.pivot = new Vector2(0f, 1f);
             UiFactory.FitTextMultiline(desc, 18);
 
+            bool subscription = product.Kind == MetaProductKind.SeasonPass
+                || product.Kind == MetaProductKind.ClubMonthly
+                || product.Kind == MetaProductKind.ClubYearly;
             string buttonLabel = owned ? T("POSSÉDÉ ✓", "OWNED ✓")
                 : active ? T("ACTIF ✓", "ACTIVE ✓") + "\n" + product.PriceLabel(Fr)
+                : subscription ? T("Boutique\nClub →", "Shop\nClub →")
                 : "TEST\n" + product.PriceLabel(Fr)
                     + (product.DurationDays == 30 && product.Kind == MetaProductKind.ClubMonthly
                         ? T("/mois", "/mo")
@@ -854,83 +964,48 @@ namespace PereNoelDash
                 0.5f, 0.5f, 312f, 0f, 248f, 132f, 34, () =>
                 {
                     if (owned) return;
-                    MetaReward reward = MetaLogic.SimulatePurchase(
-                        MetaStore.Data, product.Id, DateTime.UtcNow);
-                    if (reward.Granted)
-                    {
-                        MetaAnalytics.Instance.Track(MetaEvents.PurchaseSimulated,
-                            "product", product.Id, "price_cents",
-                            product.PriceUsdCents.ToString(), "test", "1");
-                        CreditReward(reward, "Achat TEST simulé — aucun paiement.",
-                                     "TEST purchase simulated — no payment.");
-                        RebuildHub();
-                    }
+                    // Fusion 3.1 : une seule boutique/état pour Club/Pass.
+                    if (subscription) { OpenMainShopClub(); return; }
+                    ShowConfirm(T("Confirmer l'achat TEST ?", "Confirm TEST purchase?"),
+                        product.Name(Fr) + "\n" + product.PriceLabel(Fr)
+                        + T(" — simulation TEST, aucun paiement réel.",
+                            " — TEST simulation, no real payment."),
+                        T("Confirmer TEST · ", "Confirm TEST · ") + product.PriceLabel(Fr),
+                        () =>
+                        {
+                            if (!DevTools.Enabled)
+                            {
+                                ShowToast(T("Simulation TEST réservée aux builds de développement.",
+                                            "TEST simulation is limited to development builds."));
+                                return;
+                            }
+                            MetaReward reward = MetaLogic.SimulatePurchase(
+                                MetaStore.Data, product.Id, DateTime.UtcNow,
+                                testGrantsAllowed: DevTools.Enabled);
+                            if (reward.Granted)
+                            {
+                                MetaAnalytics.Instance.Track(MetaEvents.PurchaseSimulated,
+                                    "product", product.Id, "price_cents",
+                                    product.PriceUsdCents.ToString(), "test", "1");
+                                CreditReward(reward, "Achat TEST simulé — aucun paiement.",
+                                             "TEST purchase simulated — no payment.");
+                                RebuildHub();
+                            }
+                        });
                 });
         }
 
         // ------------------------------------------------------------------
         // Pub récompensée SIMULÉE (volontaire, compte à rebours local TEST)
         // ------------------------------------------------------------------
+        /// <summary>Compat capture/QA : délègue au service unique
+        /// RewardedAdService via l'UI principale (confirmation, limite
+        /// OWNER, +25). Aucun second système de pub.</summary>
         public void ShowRewardedSimulation(string placementId, float durationSeconds = 3f)
         {
-            RewardedPlacement placement = MetaConfig.Placement(placementId);
-            if (placement == null) return;
-            if (!MetaLogic.RewardedAvailable(MetaStore.Data, placementId, DateTime.UtcNow))
-            {
-                ShowToast(T("Plafond du jour atteint pour cette pub TEST.",
-                            "Daily cap reached for this TEST ad."));
-                return;
-            }
-            RectTransform overlay = NewOverlay();
-            RectTransform card = UiFactory.Rect(overlay, "RewardedCard",
-                0.5f, 0.5f, 0f, 0f, 920f, 900f);
-            UiFactory.OutlinePanel(card, "CardBg",
-                DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.97f),
-                DesignSystem.PremiumGold, 48, 5f);
-            UiFactory.Badge(card, "TestBadge", "TEST", DesignSystem.CoralRed,
-                DesignSystem.SoftWhite, 0.5f, 1f, 0f, -70f, 220f, 76f, 40);
-            Title(card, T("PUB SIMULÉE", "SIMULATED AD"), 140f, 58);
-            Body(card, placement.Name(Fr) + "\n"
-                + T("Aucune vraie publicité : ceci est une simulation locale de 3 secondes.",
-                    "No real ad: this is a 3-second local simulation."),
-                250f, 780f, 170f, 36);
-            UiGauge gauge = UiFactory.ProgressBar(card, "Progress",
-                DesignSystem.PremiumGold, 0.5f, 1f, 0f, -520f, 720f, 44f);
-            Text countdown = UiFactory.LabelAt(card, "Countdown", "3", 64,
-                DesignSystem.PremiumGold, 0.5f, 1f, 0f, -580f, 300f, 100f);
-            UiFactory.FitText(countdown, 36);
-            UiFactory.ButtonAt(card, "Cancel", T("Annuler (sans récompense)", "Cancel (no reward)"),
-                DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.4f), DesignSystem.SoftWhite,
-                0.5f, 0f, 0f, 110f, 560f, 104f, 34, () =>
-                {
-                    CloseOverlay();
-                    ShowHub(0);
-                });
-            _rewardedRoutine = StartCoroutine(RewardedRoutine(placement, gauge, countdown, durationSeconds));
-        }
-
-        private IEnumerator RewardedRoutine(RewardedPlacement placement,
-            UiGauge gauge, Text countdown, float duration)
-        {
-            float elapsed = 0f;
-            while (elapsed < duration)
-            {
-                elapsed += Time.unscaledDeltaTime;
-                gauge.Set01(Mathf.Clamp01(elapsed / duration), instant: true);
-                countdown.text = Mathf.CeilToInt(Mathf.Max(0f, duration - elapsed)).ToString();
-                yield return null;
-            }
-            MetaReward reward = MetaLogic.CompleteRewardedSimulation(
-                MetaStore.Data, placement.Id, DateTime.UtcNow);
-            _rewardedRoutine = null;
             CloseOverlay();
-            ShowHub(0);
-            if (reward.Granted)
-            {
-                MetaAnalytics.Instance.Track(MetaEvents.RewardedSimulated,
-                    "placement", placement.Id, "test", "1");
-                CreditReward(reward, "Pub TEST terminée !", "TEST ad finished!");
-            }
+            if (GameManager.Instance != null && GameManager.Instance.UI != null)
+                GameManager.Instance.UI.RequestRewardedAd(null);
         }
     }
 }

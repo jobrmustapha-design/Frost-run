@@ -27,11 +27,9 @@ namespace PereNoelDash
         public string Language = "fr";        // "fr" ou "en"
         public float MusicVolume = 0.8f;      // 0..1
         public float SfxVolume = 1f;          // 0..1
-        // Réactions vocales V3 (champs additifs : anciennes sauvegardes
-        // compatibles, défauts = prénom vide, voix active, volume 0,9).
-        public string PlayerName = "";        // prénom prononcé (« Bravo … ! »)
-        public bool VoiceEnabled = true;      // réactions vocales on/off
-        public float VoiceVolume = 0.9f;      // 0..1
+        // (Anciens champs voix/prénom retirés le 2026-12-13 sur ordre de
+        // Mustapha : JsonUtility ignore les clés inconnues des vieilles
+        // sauvegardes, elles disparaissent à la prochaine écriture.)
         public bool Vibration = true;
         // Radio FROST RUN (additif) : station choisie, stations achetées
         // (simulation TEST tant que le billing store n'est pas branché),
@@ -60,6 +58,11 @@ namespace PereNoelDash
         public string LastDailyDate = "";     // "yyyy-MM-dd" (UTC)
         public List<string> DailyProgress = new List<string>();
         public List<string> DailyMissionsClaimed = new List<string>();
+        // Pub récompensée volontaire +25 étoiles (3.1, additif) : compteur
+        // quotidien persistant (reset date UTC), total à vie pour stats.
+        public string RewardedAdDate = "";    // "yyyy-MM-dd" (UTC)
+        public int RewardedAdCountToday = 0;
+        public int RewardedAdTotalWatched = 0;
     }
 
     /// <summary>
@@ -161,8 +164,6 @@ namespace PereNoelDash
             if (d.Language != "fr" && d.Language != "en") d.Language = "fr";
             d.MusicVolume = Mathf.Clamp01(d.MusicVolume);
             d.SfxVolume = Mathf.Clamp01(d.SfxVolume);
-            d.PlayerName = VoicePhraseBank.SanitizePlayerName(d.PlayerName);
-            d.VoiceVolume = Mathf.Clamp01(d.VoiceVolume);
             if (string.IsNullOrEmpty(d.RadioStationId)) d.RadioStationId = "frost-fm";
             if (d.OwnedRadioStations == null) d.OwnedRadioStations = new List<string>();
             if (d.OwnedSkins == null) d.OwnedSkins = new List<string>();
@@ -186,6 +187,9 @@ namespace PereNoelDash
             if (d.LastDailyDate == null) d.LastDailyDate = "";
             if (d.DailyProgress == null) d.DailyProgress = new List<string>();
             if (d.DailyMissionsClaimed == null) d.DailyMissionsClaimed = new List<string>();
+            if (d.RewardedAdDate == null) d.RewardedAdDate = "";
+            d.RewardedAdCountToday = Mathf.Max(0, d.RewardedAdCountToday);
+            d.RewardedAdTotalWatched = Mathf.Max(0, d.RewardedAdTotalWatched);
             return d;
         }
     }

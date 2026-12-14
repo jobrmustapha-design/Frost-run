@@ -45,8 +45,9 @@ namespace PereNoelDash
     [Serializable]
     public class EconomyConfig
     {
-        public int SkinPrice1Override = -1;     // -1 = prix catalogue (100)
-        public int SkinPrice2Override = -1;     // -1 = prix catalogue (250)
+        public int SkinPrice1Override = -1;     // -1 = prix catalogue (400, grille 3.1)
+        public int SkinPrice2Override = -1;     // -1 = prix catalogue (1 000, grille 3.1)
+        public int RewardedAdDailyLimit = 5;    // pubs récompensées +25 étoiles / jour (0 = désactivé)
         public float GlobalRewardMultiplier = 1f;
         public string ActiveOfferName = "";     // ex. "Noël -40%" (affichage/rapport, pas de store)
         public int OfferDiscountPercent;
@@ -78,9 +79,15 @@ namespace PereNoelDash
         public EconomyConfig Economy = new EconomyConfig();
         public List<RadioStationOverride> RadioStations = new List<RadioStationOverride>();
         // Clés ajoutées à SaveData.OwnedSkins par le Premium TEST, pour
-        // pouvoir les retirer proprement à la désactivation (on ne touche
+        // pouvoir les retirer proprement à l'expiration (on ne touche
         // jamais aux déblocages gagnés/achetés par le joueur).
+        // Réconciliées automatiquement (ReconcilePremiumGrants).
         public List<string> PremiumTestGrantedKeys = new List<string>();
+        // Clés ajoutées par le OWNER via le dashboard PIN (« Tout
+        // débloquer », déblocage forcé, skins donnés) SANS abonnement :
+        // jamais retirées par la réconciliation d'expiration, seulement
+        // par un Revert explicite (effacement simulation / mode TEST off).
+        public List<string> OwnerGrantedKeys = new List<string>();
     }
 
     /// <summary>
@@ -113,7 +120,40 @@ namespace PereNoelDash
 
         public static AdminData Data
         {
-            get { if (!_loaded) Load(); return _data; }
+            get
+            {
+                WireOwnerPriceHooks();
+                if (!_loaded) Load();
+                return _data;
+            }
+        }
+
+        /// <summary>
+        /// Réglages OWNER prix réellement consommés (revue P1) : les
+        /// surcharges héros (étoiles/cadeaux) et skins du dashboard sont
+        /// branchées sur CharacterCatalog / EconomyManager par délégués
+        /// (même pattern que CircuitCatalog : pas de dépendance inverse,
+        /// logique testable hors Unity). Affiché == débité partout.
+        /// </summary>
+        private static bool _priceHooksWired;
+        private static void WireOwnerPriceHooks()
+        {
+            if (_priceHooksWired) return;
+            _priceHooksWired = true;
+            CharacterCatalog.OwnerUnlockPriceOverride = (id, currency) =>
+            {
+                HeroOverride o = OwnerOverrides.Hero(id);
+                if (o == null) return -1;
+                return currency == UnlockCurrency.Gifts
+                    ? o.PriceGiftsOverride : o.PriceStarsOverride;
+            };
+            EconomyManager.OwnerSkinPriceOverride = skinIndex =>
+            {
+                EconomyConfig e = Data.Economy;
+                if (skinIndex == 1) return e.SkinPrice1Override;
+                if (skinIndex == 2) return e.SkinPrice2Override;
+                return -1;
+            };
         }
 
         public static LocalSimulatedSubscriptionService Subscriptions
@@ -125,7 +165,15 @@ namespace PereNoelDash
                     _subscriptions = new LocalSimulatedSubscriptionService(Data.Subscription,
                         onPersist: state => { Data.Subscription = state; Save(); });
                     PremiumAccess.Bind(_subscriptions);
+                    // P0-1 : TOUTE transition d'abonnement (activation,
+                    // annulation échue, expiration Refresh, remboursement,
+                    // effacement) réconcilie immédiatement les clés unlock
+                    // persistées, même si l'accès passe par PremiumAccess
+                    // seul sans repasser par ce getter.
+                    _subscriptions.OnChanged += state => ReconcilePremiumGrants();
+                    MigrateLegacyMetaSubscription();
                 }
+                ReconcilePremiumGrants();
                 return _subscriptions;
             }
         }
@@ -146,6 +194,51 @@ namespace PereNoelDash
                     }
                 }
                 return _auth;
+            }
+        }
+
+        /// <summary>
+        /// Fusion 3.1 du double système d'abonnement : un Club/Pass acheté
+        /// dans l'ancien MetaHub (MetaData.*EndUtcTicks, sans droits héros)
+        /// est importé une fois dans l'état unique SubscriptionState, fin
+        /// conservée, puis les champs legacy sont effacés. Le Club (sur-
+        /// ensemble) prime sur le Pass si les deux existaient.
+        /// </summary>
+        private static void MigrateLegacyMetaSubscription()
+        {
+            try
+            {
+                MetaData meta = MetaStore.Data;
+                long now = DateTime.UtcNow.Ticks;
+                bool club = meta.ClubEndUtcTicks > now;
+                bool pass = meta.SeasonPassEndUtcTicks > now;
+                if (!club && !pass)
+                {
+                    if (meta.ClubEndUtcTicks != 0 || meta.SeasonPassEndUtcTicks != 0)
+                    {
+                        meta.ClubEndUtcTicks = 0;
+                        meta.SeasonPassEndUtcTicks = 0;
+                        MetaStore.Save();
+                    }
+                    return;
+                }
+                BillingResult result = club
+                    ? _subscriptions.ImportLegacyTestEntitlement(
+                        SubscriptionPlanId.PremiumMonthly, meta.ClubEndUtcTicks)
+                    : _subscriptions.ImportLegacyTestEntitlement(
+                        SubscriptionPlanId.SeasonPass, meta.SeasonPassEndUtcTicks);
+                meta.ClubEndUtcTicks = 0;
+                meta.SeasonPassEndUtcTicks = 0;
+                MetaStore.Save();
+                if (result.Ok)
+                {
+                    ApplyPremiumTestGrants();
+                    Audit("subscription_legacy_migrated", result.Message);
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[AdminStore] Migration abonnement legacy impossible : " + e.Message);
             }
         }
 
@@ -207,6 +300,7 @@ namespace PereNoelDash
                 if (d.RadioStations.Find(r => r.StationId == station.Id) == null)
                     d.RadioStations.Add(new RadioStationOverride { StationId = station.Id });
             if (d.PremiumTestGrantedKeys == null) d.PremiumTestGrantedKeys = new List<string>();
+            if (d.OwnerGrantedKeys == null) d.OwnerGrantedKeys = new List<string>();
             // Garantir une surcharge par personnage / circuit.
             foreach (CharacterId id in Enum.GetValues(typeof(CharacterId)))
                 if (d.Heroes.Find(h => h.CharacterId == (int)id) == null)
@@ -224,37 +318,147 @@ namespace PereNoelDash
         // mémorisant exactement les clés ajoutées pour les retirer à la
         // désactivation sans toucher aux acquis du joueur.
 
+        /// <summary>Clés que le droit premium courant doit garantir :
+        /// héros payants si premium, tenues (héros legacy + Santa "4:x")
+        /// si Club (AllSkinsUnlocked). Pass = héros seuls, sans tenues.</summary>
+        private static List<string> DesiredPremiumKeys()
+        {
+            List<string> desired = new List<string>();
+            PremiumEntitlements ent = PremiumAccess.Entitlements;
+            if (!ent.IsPremium) return desired;
+            foreach (CharacterId id in Enum.GetValues(typeof(CharacterId)))
+            {
+                if (CharacterCatalog.Get(id).IsFree) continue;
+                desired.Add("frost:unlock:" + (int)id);
+            }
+            if (ent.AllSkinsUnlocked)
+                for (int hero = 0; hero < 5; hero++)
+                    for (int skin = 1; skin < EconomyManager.SkinCount; skin++)
+                        desired.Add(hero + ":" + skin);
+            return desired;
+        }
+
+        /// <summary>
+        /// Applique les grants du droit premium actif (idempotent).
+        /// Sans premium actif, ce n'est PAS un grant gratuit joueur
+        /// (P0-2) : les seuls appelants sans premium sont le dashboard
+        /// OWNER protégé par PIN (« Tout débloquer », skins donnés) et
+        /// les directeurs QA — leurs clés partent alors dans
+        /// OwnerGrantedKeys, jamais réconciliées comme une expiration.
+        /// Les achats boutique sont gatés DevTools côté UI avant tout
+        /// appel, et l'activation d'abonnement réconcilie via OnChanged.
+        /// </summary>
         public static void ApplyPremiumTestGrants()
+        {
+            if (PremiumAccess.IsPremium)
+            {
+                ReconcilePremiumGrants();
+                return;
+            }
+            GrantAllForOwner();
+        }
+
+        /// <summary>Grant OWNER explicite (dashboard PIN uniquement) :
+        /// tous héros + tenues, clés suivies dans OwnerGrantedKeys.</summary>
+        public static void GrantAllForOwner()
         {
             List<string> owned = SaveManager.Data.OwnedSkins;
             foreach (CharacterId id in Enum.GetValues(typeof(CharacterId)))
             {
                 if (CharacterCatalog.Get(id).IsFree) continue;
-                GrantKey(owned, "frost:unlock:" + (int)id);
+                GrantKey(owned, "frost:unlock:" + (int)id, Data.OwnerGrantedKeys);
             }
-            for (int hero = 0; hero < 4; hero++)
+            for (int hero = 0; hero < 5; hero++)
                 for (int skin = 1; skin < EconomyManager.SkinCount; skin++)
-                    GrantKey(owned, hero + ":" + skin);
+                    GrantKey(owned, hero + ":" + skin, Data.OwnerGrantedKeys);
             SaveManager.Save();
             Save();
         }
 
-        private static void GrantKey(List<string> owned, string key)
+        private static void GrantKey(List<string> owned, string key,
+            List<string> tracking)
         {
-            if (owned.Contains(key)) return; // déjà acquis par le joueur : ne pas y toucher
+            if (owned.Contains(key)) return; // déjà acquis : ne pas y toucher
             owned.Add(key);
-            if (!Data.PremiumTestGrantedKeys.Contains(key))
-                Data.PremiumTestGrantedKeys.Add(key);
+            if (!tracking.Contains(key)) tracking.Add(key);
         }
 
+        private static bool _reconcilingPremium;
+
+        /// <summary>
+        /// Réconciliation par ensemble désiré (revue économie P0-1) :
+        /// les clés premium suivies sont alignées sur le droit courant
+        /// à chaque transition (OnChanged), chaque accès Subscriptions
+        /// et au démarrage (GameBootstrap). Couvre expiration Pass 30 j,
+        /// annulation échue, remboursement, redémarrage après expiration,
+        /// rétrogradation Club -> Pass (tenues retirées), montée
+        /// Pass -> Club (tenues ajoutées) et revert partiel suivi d'un
+        /// échec d'activation. Les clés gagnées/achetées par le joueur
+        /// (non suivies) et les grants OWNER ne sont jamais touchées :
+        /// un héros premium ne reste jamais acquis après expiration,
+        /// et un acquis gratuit n'est jamais retiré.
+        /// </summary>
+        public static void ReconcilePremiumGrants()
+        {
+            if (_reconcilingPremium || _subscriptions == null) return;
+            _reconcilingPremium = true;
+            try
+            {
+                List<string> desired = DesiredPremiumKeys();
+                List<string> owned = SaveManager.Data.OwnedSkins;
+                List<string> tracked = Data.PremiumTestGrantedKeys;
+                bool changed = false;
+                for (int i = tracked.Count - 1; i >= 0; i--)
+                {
+                    if (desired.Contains(tracked[i])) continue;
+                    owned.Remove(tracked[i]);
+                    tracked.RemoveAt(i);
+                    changed = true;
+                }
+                foreach (string key in desired)
+                {
+                    if (owned.Contains(key)) continue;
+                    owned.Add(key);
+                    if (!tracked.Contains(key)) tracked.Add(key);
+                    changed = true;
+                }
+                if (!changed) return;
+                SaveManager.Save();
+                Save();
+                if (!PremiumAccess.IsPremium)
+                    Audit("subscription_expired_reconciled",
+                        "Droits premium expirés : clés unlock retirées.");
+                ResetSelectionIfRelocked();
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[AdminStore] Réconciliation premium : "
+                    + e.Message);
+            }
+            finally { _reconcilingPremium = false; }
+        }
+
+        /// <summary>Retrait explicite complet (effacement simulation,
+        /// mode TEST OWNER off, changement de formule côté boutique) :
+        /// grants premium ET OWNER. La réconciliation automatique, elle,
+        /// ne touche jamais aux grants OWNER.</summary>
         public static void RevertPremiumTestGrants()
         {
             List<string> owned = SaveManager.Data.OwnedSkins;
             foreach (string key in Data.PremiumTestGrantedKeys) owned.Remove(key);
+            foreach (string key in Data.OwnerGrantedKeys) owned.Remove(key);
             Data.PremiumTestGrantedKeys.Clear();
+            Data.OwnerGrantedKeys.Clear();
             SaveManager.Save();
             Save();
-            // Si le personnage sélectionné vient d'être reverrouillé, revenir à Niko.
+            ResetSelectionIfRelocked();
+        }
+
+        private static void ResetSelectionIfRelocked()
+        {
+            // Si le personnage sélectionné vient d'être reverrouillé,
+            // revenir à Niko. Au démarrage précoce (GameManager absent),
+            // CharacterManager.RestoreSelection fait le même repli.
             GameManager gm = GameManager.Instance;
             if (gm != null && gm.Characters != null
                 && !gm.Characters.IsUnlocked(gm.Characters.SelectedCharacter))
@@ -384,9 +588,9 @@ namespace PereNoelDash
 
         public static int SkinPrice(int skinIndex)
         {
-            EconomyConfig e = AdminStore.Data.Economy;
-            if (skinIndex == 1 && e.SkinPrice1Override >= 0) return e.SkinPrice1Override;
-            if (skinIndex == 2 && e.SkinPrice2Override >= 0) return e.SkinPrice2Override;
+            // EconomyManager.GetSkinPrice applique déjà la surcharge
+            // OWNER via le délégué branché par AdminStore (source unique
+            // affiché == débité, Santa compris).
             return EconomyManager.GetSkinPrice(skinIndex);
         }
 

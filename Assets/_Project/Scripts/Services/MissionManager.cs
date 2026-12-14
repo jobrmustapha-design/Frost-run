@@ -44,50 +44,55 @@ namespace PereNoelDash
             public Metric Metric; public int Target; public int RewardStars; public bool IsDaily;
         }
 
+        // Récompenses 3.1 : relevées x3 en même temps que les prix héros
+        // (750 -> 5 000 étoiles) pour que la progression gratuite reste
+        // réelle : quotidiennes 60+60+75+60+45+45 = 345 étoiles/jour si
+        // toutes faites + paliers permanents 3 345 étoiles au total.
+        // Équilibrage complet recalculé : docs/BOUTIQUE_ECONOMIE_3_1.md.
         private static readonly Definition[] Definitions =
         {
             // Paliers permanents (cumulés, sauf SingleRunDistance = meilleure course)
-            new Definition { Id = "gifts_40",      Metric = Metric.Gifts,             Target = 40,   RewardStars = 30,
+            new Definition { Id = "gifts_40",      Metric = Metric.Gifts,             Target = 40,   RewardStars = 90,
                 TitleFr = "Ramasser 40 cadeaux", TitleEn = "Collect 40 gifts" },
-            new Definition { Id = "gifts_150",     Metric = Metric.Gifts,             Target = 150,  RewardStars = 80,
+            new Definition { Id = "gifts_150",     Metric = Metric.Gifts,             Target = 150,  RewardStars = 240,
                 TitleFr = "Ramasser 150 cadeaux", TitleEn = "Collect 150 gifts" },
-            new Definition { Id = "gifts_400",     Metric = Metric.Gifts,             Target = 400,  RewardStars = 200,
+            new Definition { Id = "gifts_400",     Metric = Metric.Gifts,             Target = 400,  RewardStars = 600,
                 TitleFr = "Ramasser 400 cadeaux", TitleEn = "Collect 400 gifts" },
-            new Definition { Id = "distance_2000", Metric = Metric.Distance,          Target = 2000, RewardStars = 40,
+            new Definition { Id = "distance_2000", Metric = Metric.Distance,          Target = 2000, RewardStars = 120,
                 TitleFr = "Courir 2 000 m au total", TitleEn = "Run 2,000 m in total" },
-            new Definition { Id = "distance_10000",Metric = Metric.Distance,          Target = 10000,RewardStars = 150,
+            new Definition { Id = "distance_10000",Metric = Metric.Distance,          Target = 10000,RewardStars = 450,
                 TitleFr = "Courir 10 000 m au total", TitleEn = "Run 10,000 m in total" },
-            new Definition { Id = "run_500",       Metric = Metric.SingleRunDistance, Target = 500,  RewardStars = 50,
+            new Definition { Id = "run_500",       Metric = Metric.SingleRunDistance, Target = 500,  RewardStars = 150,
                 TitleFr = "Courir 500 m sans crash", TitleEn = "Run 500 m without crashing" },
-            new Definition { Id = "run_1000",      Metric = Metric.SingleRunDistance, Target = 1000, RewardStars = 120,
+            new Definition { Id = "run_1000",      Metric = Metric.SingleRunDistance, Target = 1000, RewardStars = 360,
                 TitleFr = "Courir 1 000 m sans crash", TitleEn = "Run 1,000 m without crashing" },
-            new Definition { Id = "nearmiss_20",   Metric = Metric.NearMisses,        Target = 20,   RewardStars = 40,
+            new Definition { Id = "nearmiss_20",   Metric = Metric.NearMisses,        Target = 20,   RewardStars = 120,
                 TitleFr = "Réussir 20 frôlements", TitleEn = "Pull off 20 near misses" },
-            new Definition { Id = "nearmiss_75",   Metric = Metric.NearMisses,        Target = 75,   RewardStars = 120,
+            new Definition { Id = "nearmiss_75",   Metric = Metric.NearMisses,        Target = 75,   RewardStars = 360,
                 TitleFr = "Réussir 75 frôlements", TitleEn = "Pull off 75 near misses" },
-            new Definition { Id = "jumps_20",      Metric = Metric.Jumps,             Target = 20,   RewardStars = 25,
+            new Definition { Id = "jumps_20",      Metric = Metric.Jumps,             Target = 20,   RewardStars = 75,
                 TitleFr = "Sauter 20 fois", TitleEn = "Jump 20 times" },
-            new Definition { Id = "jumps_100",     Metric = Metric.Jumps,             Target = 100,  RewardStars = 80,
+            new Definition { Id = "jumps_100",     Metric = Metric.Jumps,             Target = 100,  RewardStars = 240,
                 TitleFr = "Sauter 100 fois", TitleEn = "Jump 100 times" },
-            new Definition { Id = "ability_5",     Metric = Metric.Abilities,         Target = 5,    RewardStars = 30,
+            new Definition { Id = "ability_5",     Metric = Metric.Abilities,         Target = 5,    RewardStars = 90,
                 TitleFr = "Utiliser le pouvoir 5 fois", TitleEn = "Use your ability 5 times" },
-            new Definition { Id = "ability_25",    Metric = Metric.Abilities,         Target = 25,   RewardStars = 100,
+            new Definition { Id = "ability_25",    Metric = Metric.Abilities,         Target = 25,   RewardStars = 300,
                 TitleFr = "Utiliser le pouvoir 25 fois", TitleEn = "Use your ability 25 times" },
-            new Definition { Id = "stars_50",      Metric = Metric.Stars,             Target = 50,   RewardStars = 50,
+            new Definition { Id = "stars_50",      Metric = Metric.Stars,             Target = 50,   RewardStars = 150,
                 TitleFr = "Ramasser 50 étoiles", TitleEn = "Collect 50 stars" },
 
             // Quotidiennes (reset chaque jour UTC)
-            new Definition { Id = "daily_gifts_15",    Metric = Metric.Gifts,             Target = 15,  RewardStars = 20, IsDaily = true,
+            new Definition { Id = "daily_gifts_15",    Metric = Metric.Gifts,             Target = 15,  RewardStars = 60, IsDaily = true,
                 TitleFr = "Aujourd'hui : 15 cadeaux", TitleEn = "Today: 15 gifts" },
-            new Definition { Id = "daily_distance_800",Metric = Metric.Distance,          Target = 800, RewardStars = 20, IsDaily = true,
+            new Definition { Id = "daily_distance_800",Metric = Metric.Distance,          Target = 800, RewardStars = 60, IsDaily = true,
                 TitleFr = "Aujourd'hui : courir 800 m", TitleEn = "Today: run 800 m" },
-            new Definition { Id = "daily_run_400",     Metric = Metric.SingleRunDistance, Target = 400, RewardStars = 25, IsDaily = true,
+            new Definition { Id = "daily_run_400",     Metric = Metric.SingleRunDistance, Target = 400, RewardStars = 75, IsDaily = true,
                 TitleFr = "Aujourd'hui : 400 m en une course", TitleEn = "Today: 400 m in one run" },
-            new Definition { Id = "daily_nearmiss_8",  Metric = Metric.NearMisses,        Target = 8,   RewardStars = 20, IsDaily = true,
+            new Definition { Id = "daily_nearmiss_8",  Metric = Metric.NearMisses,        Target = 8,   RewardStars = 60, IsDaily = true,
                 TitleFr = "Aujourd'hui : 8 frôlements", TitleEn = "Today: 8 near misses" },
-            new Definition { Id = "daily_jumps_15",    Metric = Metric.Jumps,             Target = 15,  RewardStars = 15, IsDaily = true,
+            new Definition { Id = "daily_jumps_15",    Metric = Metric.Jumps,             Target = 15,  RewardStars = 45, IsDaily = true,
                 TitleFr = "Aujourd'hui : sauter 15 fois", TitleEn = "Today: jump 15 times" },
-            new Definition { Id = "daily_ability_3",   Metric = Metric.Abilities,         Target = 3,   RewardStars = 15, IsDaily = true,
+            new Definition { Id = "daily_ability_3",   Metric = Metric.Abilities,         Target = 3,   RewardStars = 45, IsDaily = true,
                 TitleFr = "Aujourd'hui : pouvoir x3", TitleEn = "Today: ability x3" },
         };
 
@@ -131,6 +136,7 @@ namespace PereNoelDash
         {
             get
             {
+                CheckDailyReset();
                 int count = 0;
                 foreach (Mission m in _missions)
                     if (m.IsComplete && !m.Claimed) count++;

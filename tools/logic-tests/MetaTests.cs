@@ -18,6 +18,10 @@ public static class MetaTests
             && MetaConfig.Product("frost_season_pass_30d").DurationDays == 30);
         check("Club Frost 3,49 $/mois", MetaConfig.Product("frost_club_monthly").PriceUsdCents == 349);
         check("pack démarrage 1,99 $", MetaConfig.Product("frost_starter_pack").PriceUsdCents == 199);
+        check("pub récompensée +25 étoiles, limite 5/jour par défaut",
+            MetaConfig.Placement("stars_25") != null
+            && MetaConfig.Placement("stars_25").RewardStars == 25
+            && MetaConfig.Placement("stars_25").DailyCap == 5);
         bool sledPricesOk = true;
         foreach (SledDefinition s in MetaConfig.Sleds)
             if (s.PriceUsdCents > 0 && (s.PriceUsdCents < 299 || s.PriceUsdCents > 699)) sledPricesOk = false;
@@ -94,7 +98,7 @@ public static class MetaTests
 
         // Collection : achat étoiles, équipement, refus si solde insuffisant.
         data = MetaLogic.Sanitize(new MetaData());
-        int balance = 200;
+        int balance = MetaConfig.Sled("sled_elf").StarPrice + 50; // 450 + 50 (grille 3.1)
         bool bought = MetaLogic.TryBuySledWithStars(data, "sled_elf",
             cost => { if (balance < cost) return false; balance -= cost; return true; });
         check("traîneau Lutin acheté en étoiles et équipé", bought && balance == 50
@@ -110,34 +114,85 @@ public static class MetaTests
 
         // Achats SIMULÉS TEST.
         data = MetaLogic.Sanitize(new MetaData());
-        reward = MetaLogic.SimulatePurchase(data, "frost_starter_pack", day0);
+        reward = MetaLogic.SimulatePurchase(data, "frost_starter_pack", day0, testGrantsAllowed: true);
         check("pack démarrage simulé (monnaies + traîneau)", reward.Granted
-            && reward.Stars == 300 && MetaLogic.OwnsSled(data, "sled_elf"));
+            && reward.Stars == MetaConfig.Product("frost_starter_pack").GrantStars
+            && reward.Stars >= 750 && MetaLogic.OwnsSled(data, "sled_elf"));
         check("pack démarrage une seule fois",
-            !MetaLogic.SimulatePurchase(data, "frost_starter_pack", day0).Granted);
+            !MetaLogic.SimulatePurchase(data, "frost_starter_pack", day0, testGrantsAllowed: true).Granted);
         check("suppression pubs simulée",
-            MetaLogic.SimulatePurchase(data, "frost_remove_ads", day0).Granted
+            MetaLogic.SimulatePurchase(data, "frost_remove_ads", day0, testGrantsAllowed: true).Granted
             && MetaLogic.AdsRemoved(data, day0));
-        MetaLogic.SimulatePurchase(data, "frost_season_pass_30d", day0);
-        check("pass actif 30 jours puis expiré", MetaLogic.SeasonPassActive(data, day0.AddDays(29))
-            && !MetaLogic.SeasonPassActive(data, day0.AddDays(31)));
-        MetaLogic.SimulatePurchase(data, "frost_club_monthly", day0);
-        check("Club actif puis expiré", MetaLogic.ClubActive(data, day0.AddDays(15))
-            && !MetaLogic.ClubActive(data, day0.AddDays(31)));
-        check("produit inconnu refusé", !MetaLogic.SimulatePurchase(data, "nope", day0).Granted);
-        check("journal des achats TEST", data.SimulatedPurchases.Count == 4);
+        // FUSION 3.1 : MetaLogic refuse Club/Pass (boutique unique
+        // UIManager + état unique PremiumAccess), aucun droit legacy créé.
+        check("MetaHub ne vend plus le Pass (fusion)",
+            !MetaLogic.SimulatePurchase(data, "frost_season_pass_30d", day0, testGrantsAllowed: true).Granted
+            && data.SeasonPassEndUtcTicks == 0);
+        check("MetaHub ne vend plus le Club (fusion)",
+            !MetaLogic.SimulatePurchase(data, "frost_club_monthly", day0, testGrantsAllowed: true).Granted
+            && !MetaLogic.SimulatePurchase(data, "frost_club_yearly", day0, testGrantsAllowed: true).Granted
+            && data.ClubEndUtcTicks == 0);
+        check("produit inconnu refusé", !MetaLogic.SimulatePurchase(data, "nope", day0, testGrantsAllowed: true).Granted);
+        check("journal des achats TEST", data.SimulatedPurchases.Count == 2);
 
-        // Pubs récompensées simulées : plafond quotidien.
+        // Droits lus depuis la source unique PremiumAccess.
+        DateTime clock = day0;
+        var subs = new LocalSimulatedSubscriptionService(null, () => clock);
+        PremiumAccess.Bind(subs);
+        var fresh = MetaLogic.Sanitize(new MetaData());
+        check("sans abonnement : ni Club ni Pass ni sans-pub",
+            !MetaLogic.ClubActive(fresh, clock) && !MetaLogic.SeasonPassActive(fresh, clock)
+            && !MetaLogic.AdsRemoved(fresh, clock));
+        subs.Subscribe(SubscriptionPlanId.SeasonPass, withTrial: false);
+        check("Pass actif via PremiumAccess, pas Club",
+            MetaLogic.SeasonPassActive(fresh, clock) && !MetaLogic.ClubActive(fresh, clock)
+            && PremiumAccess.Entitlements.AllCharactersUnlocked
+            && !PremiumAccess.Entitlements.AllSkinsUnlocked);
+        check("Pass ne supprime pas les pubs", !MetaLogic.AdsRemoved(fresh, clock));
+        clock = day0.AddDays(31);
+        check("Pass expiré après 30 jours", !MetaLogic.SeasonPassActive(fresh, clock));
+        clock = day0;
+        subs.Subscribe(SubscriptionPlanId.PremiumMonthly, withTrial: false);
+        check("Club actif via PremiumAccess (tenues + sans-pub)",
+            MetaLogic.ClubActive(fresh, clock) && !MetaLogic.SeasonPassActive(fresh, clock)
+            && MetaLogic.AdsRemoved(fresh, clock)
+            && PremiumAccess.Entitlements.AllSkinsUnlocked);
+        // Migration legacy : fin conservée, pas de régression si couvert.
+        var legacy = new LocalSimulatedSubscriptionService(null, () => day0);
+        long legacyEnd = day0.AddDays(12).Ticks;
+        check("migration legacy Club importée (fin conservée)",
+            legacy.ImportLegacyTestEntitlement(SubscriptionPlanId.PremiumMonthly, legacyEnd).Ok
+            && legacy.State.CurrentPeriodEndUtcTicks == legacyEnd
+            && !legacy.State.AutoRenew && legacy.Entitlements.AllCharactersUnlocked);
+        check("migration legacy refusée si déjà couvert",
+            !legacy.ImportLegacyTestEntitlement(SubscriptionPlanId.SeasonPass,
+                day0.AddDays(5).Ticks).Ok
+            && legacy.State.Plan == SubscriptionPlanId.PremiumMonthly);
+        check("migration legacy expirée refusée",
+            !new LocalSimulatedSubscriptionService(null, () => day0)
+                .ImportLegacyTestEntitlement(SubscriptionPlanId.SeasonPass,
+                    day0.AddDays(-1).Ticks).Ok);
+        PremiumAccess.Bind(null);
+
+        // P0-2 : aucun grant TEST sans gate explicite (build store).
+        check("grant TEST refusé sans gate dev/OWNER",
+            !MetaLogic.SimulatePurchase(MetaLogic.Sanitize(new MetaData()),
+                "frost_starter_pack", day0, testGrantsAllowed: false).Granted);
+
+        // P0-3 : pub récompensée = service unique RewardedAdService
+        // (+25, limite OWNER). MetaLogic ne crédite plus rien et les
+        // anciens placements +75/+100/+60 n'existent plus.
         data = MetaLogic.Sanitize(new MetaData());
-        check("pub TEST récompense après simulation",
-            MetaLogic.CompleteRewardedSimulation(data, "bonus_chest", day0).Stars == 30);
-        MetaLogic.CompleteRewardedSimulation(data, "bonus_chest", day0);
-        MetaLogic.CompleteRewardedSimulation(data, "bonus_chest", day0);
-        check("plafond pub TEST atteint (3/jour)",
-            !MetaLogic.RewardedAvailable(data, "bonus_chest", day0)
-            && !MetaLogic.CompleteRewardedSimulation(data, "bonus_chest", day0).Granted);
-        check("plafond pub TEST réinitialisé le lendemain",
-            MetaLogic.RewardedAvailable(data, "bonus_chest", day0.AddDays(1)));
+        check("ancien placement bonus_chest supprimé",
+            MetaConfig.Placement("bonus_chest") == null
+            && MetaConfig.Placement("double_daily") == null
+            && MetaConfig.Placement("collection_boost") == null
+            && MetaConfig.RewardedPlacements.Length == 1
+            && MetaConfig.Placement("stars_25").RewardStars == 25);
+        check("MetaLogic ne crédite aucune pub (service unique)",
+            !MetaLogic.CompleteRewardedSimulation(data, "stars_25", day0).Granted
+            && !MetaLogic.CompleteRewardedSimulation(data, "bonus_chest", day0).Granted
+            && !MetaLogic.RewardedAvailable(data, "stars_25", day0));
 
         // Analytics locale : journal, opt-out, aucune PII.
         var memory = new MemoryAnalyticsSink();

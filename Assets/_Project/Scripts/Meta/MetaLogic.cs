@@ -6,7 +6,8 @@
 //    hebdomadaire rotatif déterministe (100 % hors-ligne) ;
 //  - collection de traîneaux cosmétiques (déblocables en jouant) ;
 //  - achats SIMULÉS TEST (aucun store, aucun encaissement) ;
-//  - pubs récompensées SIMULÉES (volontaires, plafonnées).
+//  - pub récompensée : service unique RewardedAdService (+25,
+//    limite OWNER) ; aucun grant pub ne sort de MetaLogic (P0-3).
 // Les méthodes retournent les montants à créditer : l'UI les verse via
 // EconomyManager, les tests les vérifient sans Unity.
 // =============================================================================
@@ -48,8 +49,12 @@ namespace PereNoelDash
         // Achats simulés TEST (jamais de vrais droits store)
         public bool AdsRemovedSimulated;
         public bool StarterPackOwnedSimulated;
-        public long SeasonPassEndUtcTicks;     // 0 = aucun
-        public long ClubEndUtcTicks;           // 0 = aucun
+        // LEGACY 3.0 (double système MetaHub) : plus jamais lus comme
+        // droits. AdminStore les migre vers SubscriptionState (état
+        // unique PremiumAccess) puis les remet à 0. Conservés pour que
+        // les anciennes sauvegardes restent lisibles.
+        public long SeasonPassEndUtcTicks;
+        public long ClubEndUtcTicks;
         public List<string> SimulatedPurchases = new List<string>(); // "id@ticks"
 
         // Pubs récompensées simulées : "placementId=count" du jour courant
@@ -327,8 +332,12 @@ namespace PereNoelDash
         // Les droits accordés sont locaux, étiquetés TEST dans l'UI et
         // journalisés "TEST-…" ; ils ne vaudront rien en production.
         // ------------------------------------------------------------------
-        public static MetaReward SimulatePurchase(MetaData data, string productId, DateTime utcNow)
+        /// <param name="testGrantsAllowed">Gate P0-2 explicite : true
+        /// uniquement en build dev (DevTools.Enabled côté UI) ou action
+        /// OWNER. Aucun grant TEST gratuit en build store.</param>
+        public static MetaReward SimulatePurchase(MetaData data, string productId, DateTime utcNow, bool testGrantsAllowed)
         {
+            if (!testGrantsAllowed) return Denied("test_grants_disabled");
             if (data == null) return Denied("no_data");
             MetaProduct product = MetaConfig.Product(productId);
             if (product == null) return Denied("unknown_product");
@@ -337,6 +346,14 @@ namespace PereNoelDash
                 return Denied("already_owned");
             if (product.Kind == MetaProductKind.RemoveAds && data.AdsRemovedSimulated)
                 return Denied("already_owned");
+            // FUSION 3.1 : Club/Pass ne se vendent plus ici. Une seule
+            // boutique (UIManager onglet Club, confirmation explicite) et
+            // un seul état (SubscriptionState via PremiumAccess) : aucun
+            // second droit ne peut naître dans MetaData.
+            if (product.Kind == MetaProductKind.SeasonPass
+                || product.Kind == MetaProductKind.ClubMonthly
+                || product.Kind == MetaProductKind.ClubYearly)
+                return Denied("subscription_single_shop");
 
             var reward = new MetaReward
             {
@@ -358,13 +375,6 @@ namespace PereNoelDash
                         reward.SledId = product.GrantSledId;
                     }
                     break;
-                case MetaProductKind.SeasonPass:
-                    data.SeasonPassEndUtcTicks = ExtendEnd(data.SeasonPassEndUtcTicks, utcNow, product.DurationDays);
-                    break;
-                case MetaProductKind.ClubMonthly:
-                case MetaProductKind.ClubYearly:
-                    data.ClubEndUtcTicks = ExtendEnd(data.ClubEndUtcTicks, utcNow, product.DurationDays);
-                    break;
             }
             if (data.SimulatedPurchases == null) data.SimulatedPurchases = new List<string>();
             data.SimulatedPurchases.Add(product.Id + "@" + utcNow.Ticks.ToString());
@@ -372,8 +382,9 @@ namespace PereNoelDash
         }
 
         /// <summary>Achat simulé d'un traîneau (raccourci payant, TEST).</summary>
-        public static MetaReward SimulateSledPurchase(MetaData data, string sledId, DateTime utcNow)
+        public static MetaReward SimulateSledPurchase(MetaData data, string sledId, DateTime utcNow, bool testGrantsAllowed)
         {
+            if (!testGrantsAllowed) return Denied("test_grants_disabled");
             if (data == null) return Denied("no_data");
             SledDefinition def = MetaConfig.Sled(sledId);
             if (def == null || def.PriceUsdCents <= 0) return Denied("not_for_sale");
@@ -386,34 +397,33 @@ namespace PereNoelDash
             return new MetaReward { Granted = true, SledId = sledId, Reason = "test_purchase" };
         }
 
-        private static long ExtendEnd(long currentEndTicks, DateTime utcNow, int days)
-        {
-            DateTime baseTime = currentEndTicks > utcNow.Ticks
-                ? new DateTime(currentEndTicks, DateTimeKind.Utc)
-                : utcNow;
-            return baseTime.AddDays(days).Ticks;
-        }
-
+        // Droits d'abonnement : SOURCE UNIQUE PremiumAccess (fusion 3.1).
+        // Les paramètres data/utcNow sont conservés pour compatibilité
+        // d'appel mais les champs legacy MetaData ne donnent plus aucun
+        // droit (migration AdminStore au premier accès).
         public static bool SeasonPassActive(MetaData data, DateTime utcNow)
         {
-            return data != null && data.SeasonPassEndUtcTicks > utcNow.Ticks;
+            return PremiumAccess.IsPass;
         }
 
         public static bool ClubActive(MetaData data, DateTime utcNow)
         {
-            return data != null && data.ClubEndUtcTicks > utcNow.Ticks;
+            return PremiumAccess.IsClub;
         }
 
-        /// <summary>Sans pub forcée (achat simulé ou Club actif).</summary>
+        /// <summary>Sans pub forcée : achat unique simulé OU Club actif
+        /// (le Pass ne supprime pas les pubs, voir SubscriptionCatalog).</summary>
         public static bool AdsRemoved(MetaData data, DateTime utcNow)
         {
-            return data != null && (data.AdsRemovedSimulated || ClubActive(data, utcNow));
+            return (data != null && data.AdsRemovedSimulated)
+                || PremiumAccess.Entitlements.AdsDisabled;
         }
 
         // ------------------------------------------------------------------
-        // Pubs récompensées SIMULÉES : volontaires, plafonnées par jour.
-        // La "pub" est un compte à rebours local étiqueté TEST (UI) ;
-        // la récompense n'est versée qu'après la simulation complète.
+        // Pub récompensée : service unique RewardedAdService (voir
+        // CompleteRewardedSimulation fermé ci-dessous). RewardedUsedToday
+        // ne lit que les anciens compteurs MetaData (legacy, affichage /
+        // migration) : ils ne donnent plus aucun droit.
         // ------------------------------------------------------------------
         public static int RewardedUsedToday(MetaData data, string placementId, DateTime utcNow)
         {
@@ -430,44 +440,27 @@ namespace PereNoelDash
             return 0;
         }
 
+        /// <summary>
+        /// Disponibilité pub : source unique RewardedAdService.CanWatch
+        /// (limite OWNER + AdMob réel ou repli TEST dev). MetaLogic,
+        /// logique pure sans accès AdminStore, ne peut pas la calculer :
+        /// toujours false ici pour qu'aucun second chemin ne s'ouvre.
+        /// </summary>
         public static bool RewardedAvailable(MetaData data, string placementId, DateTime utcNow)
         {
-            RewardedPlacement placement = MetaConfig.Placement(placementId);
-            if (placement == null) return false;
-            return RewardedUsedToday(data, placementId, utcNow) < placement.DailyCap;
+            return false;
         }
 
-        /// <summary>À appeler uniquement après la simulation complète (UI).</summary>
+        /// <summary>
+        /// FERMÉ (revue P0-3) : l'ancien grant MetaHub (+75/+100/+60,
+        /// caps séparés) contournait la limite OWNER du +25 unique.
+        /// Aucun crédit ne sort d'ici ; le seul chemin est
+        /// RewardedAdService.CompleteWatch après visionnage complet
+        /// (callback AdMob ou simulation TEST gatée dev, via l'UI).
+        /// </summary>
         public static MetaReward CompleteRewardedSimulation(MetaData data, string placementId, DateTime utcNow)
         {
-            if (data == null) return Denied("no_data");
-            RewardedPlacement placement = MetaConfig.Placement(placementId);
-            if (placement == null) return Denied("unknown_placement");
-            if (!RewardedAvailable(data, placementId, utcNow)) return Denied("capped");
-            string today = DayKey(utcNow);
-            if (data.RewardedDate != today)
-            {
-                data.RewardedDate = today;
-                data.RewardedCounts = new List<string>();
-            }
-            int used = RewardedUsedToday(data, placementId, utcNow);
-            string entry = placementId + "=" + (used + 1).ToString();
-            bool replaced = false;
-            for (int i = 0; i < data.RewardedCounts.Count; i++)
-            {
-                if (data.RewardedCounts[i].StartsWith(placementId + "="))
-                {
-                    data.RewardedCounts[i] = entry;
-                    replaced = true;
-                }
-            }
-            if (!replaced) data.RewardedCounts.Add(entry);
-            return new MetaReward
-            {
-                Granted = true,
-                Stars = placement.RewardStars,
-                Reason = "rewarded_test_" + placementId,
-            };
+            return Denied("single_rewarded_service");
         }
 
         // ------------------------------------------------------------------

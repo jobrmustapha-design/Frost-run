@@ -26,8 +26,11 @@ namespace PereNoelDash
     // pas DateTime.
     // =====================================================================
 
-    /// <summary>Formules d'abonnement proposées (prix indicatifs, à créer dans les stores).</summary>
-    public enum SubscriptionPlanId { None = 0, PremiumMonthly = 1, PremiumYearly = 2, PremiumLifetimeTest = 3 }
+    /// <summary>Formules proposées (prix indicatifs cahier V4 §12, à créer
+    /// dans les stores). Valeurs 1/2 conservées pour les sauvegardes :
+    /// PremiumMonthly = Club Frost mensuel, PremiumYearly = Club annuel.
+    /// SeasonPass (4) ajouté en 3.1 : 30 jours, NON récurrent.</summary>
+    public enum SubscriptionPlanId { None = 0, PremiumMonthly = 1, PremiumYearly = 2, PremiumLifetimeTest = 3, SeasonPass = 4 }
 
     /// <summary>
     /// Cycle de vie d'un abonnement, aligné sur les états réels des stores :
@@ -59,49 +62,88 @@ namespace PereNoelDash
         public string PriceLabelEn;
         public int PeriodDays;            // 30 / 365 ; 0 = à vie (TEST uniquement)
         public int TrialDays;
+        public bool Recurring;            // true = renouvellement auto (Club) ; false = pass 30 j
         public bool TestOnly;             // jamais vendable en production
     }
 
     public static class SubscriptionCatalog
     {
+        // Prix alignés cahier V4 §12 + MetaConfig (mêmes montants partout) :
+        // Club Frost 3,49 $/mois, Pass de saison 5,99 $/30 j. Annuel :
+        // cible cahier 24,99 $/an ramenée à 19,99 $ par le plafond dur
+        // MetaConfig.MaxPriceCents (arbitrage Mustapha si le plafond saute).
         public static readonly SubscriptionPlan[] Plans =
         {
             new SubscriptionPlan { Id = SubscriptionPlanId.PremiumMonthly,
-                ProductId = "frost_premium_monthly",
-                DisplayNameFr = "Premium mensuel", DisplayNameEn = "Premium Monthly",
-                PriceLabelFr = "4,99 €/mois (indicatif)", PriceLabelEn = "$4.99/month (indicative)",
-                PeriodDays = 30, TrialDays = 7, TestOnly = false },
+                ProductId = "frost_club_monthly",
+                DisplayNameFr = "Club Frost — mensuel", DisplayNameEn = "Club Frost — Monthly",
+                PriceLabelFr = "3,49 $/mois (indicatif)", PriceLabelEn = "$3.49/month (indicative)",
+                PeriodDays = 30, TrialDays = 7, Recurring = true, TestOnly = false },
             new SubscriptionPlan { Id = SubscriptionPlanId.PremiumYearly,
-                ProductId = "frost_premium_yearly",
-                DisplayNameFr = "Premium annuel", DisplayNameEn = "Premium Yearly",
-                PriceLabelFr = "29,99 €/an (indicatif)", PriceLabelEn = "$29.99/year (indicative)",
-                PeriodDays = 365, TrialDays = 7, TestOnly = false },
+                ProductId = "frost_club_yearly",
+                DisplayNameFr = "Club Frost — annuel", DisplayNameEn = "Club Frost — Yearly",
+                PriceLabelFr = "19,99 $/an (indicatif)", PriceLabelEn = "$19.99/year (indicative)",
+                PeriodDays = 365, TrialDays = 7, Recurring = true, TestOnly = false },
+            new SubscriptionPlan { Id = SubscriptionPlanId.SeasonPass,
+                ProductId = "frost_season_pass_30d",
+                DisplayNameFr = "Pass de saison (30 jours)", DisplayNameEn = "Season Pass (30 days)",
+                PriceLabelFr = "5,99 $ / 30 jours (indicatif)", PriceLabelEn = "$5.99 / 30 days (indicative)",
+                PeriodDays = 30, TrialDays = 0, Recurring = false, TestOnly = false },
             new SubscriptionPlan { Id = SubscriptionPlanId.PremiumLifetimeTest,
                 ProductId = "frost_premium_lifetime_TEST",
                 DisplayNameFr = "Premium à vie (TEST OWNER)", DisplayNameEn = "Premium Lifetime (OWNER TEST)",
                 PriceLabelFr = "TEST — aucun paiement", PriceLabelEn = "TEST — no payment",
-                PeriodDays = 0, TrialDays = 0, TestOnly = true },
+                PeriodDays = 0, TrialDays = 0, Recurring = false, TestOnly = true },
         };
 
-        /// <summary>Avantages Premium (affichés dans le dashboard et l'écran joueur futur).</summary>
+        /// <summary>Avantages Club Frost (mensuel/annuel) — accès rapide complet.
+        /// Tout reste aussi déblocable gratuitement en jouant (cahier §11).</summary>
         public static readonly string[] PremiumPerksFr =
         {
-            "Tous les personnages débloqués",
-            "Tous les skins débloqués",
-            "Tous les circuits débloqués",
+            "Les 5 héros débloqués tout de suite",
+            "Toutes les tenues incluses",
+            "Les 9 circuits ouverts",
             "Étoiles et cadeaux x2 en course",
-            "Aucune publicité (si des pubs sont ajoutées plus tard)",
-            "Badge Premium sur le profil",
+            "Aucune pub forcée + radios premium (pub volontaire +25 conservée)",
+            "Badge Club Frost sur le profil",
         };
         public static readonly string[] PremiumPerksEn =
         {
-            "All characters unlocked",
-            "All skins unlocked",
-            "All tracks unlocked",
+            "All 5 heroes unlocked right away",
+            "All outfits included",
+            "All 9 tracks open",
             "2x stars and gifts in runs",
-            "No ads (if ads are added later)",
-            "Premium profile badge",
+            "No forced ads + premium radio (voluntary +25 ad kept)",
+            "Club Frost profile badge",
         };
+
+        /// <summary>Avantages Pass de saison (30 jours, sans renouvellement) :
+        /// accès rapide héros + circuits, tenues NON incluses (différence Club).</summary>
+        public static readonly string[] PassPerksFr =
+        {
+            "Les 5 héros débloqués pendant 30 jours",
+            "Les 9 circuits ouverts pendant 30 jours",
+            "Étoiles et cadeaux x2 en course",
+            "Sans renouvellement automatique",
+            "Tenues non incluses (voir Club Frost)",
+        };
+        public static readonly string[] PassPerksEn =
+        {
+            "All 5 heroes unlocked for 30 days",
+            "All 9 tracks open for 30 days",
+            "2x stars and gifts in runs",
+            "No auto-renewal",
+            "Outfits not included (see Club Frost)",
+        };
+
+        public static string[] PerksFr(SubscriptionPlanId id)
+        {
+            return id == SubscriptionPlanId.SeasonPass ? PassPerksFr : PremiumPerksFr;
+        }
+        public static string[] PerksEn(SubscriptionPlanId id)
+        {
+            return id == SubscriptionPlanId.SeasonPass ? PassPerksEn : PremiumPerksEn;
+        }
 
         public static SubscriptionPlan Get(SubscriptionPlanId id)
         {
@@ -246,21 +288,33 @@ namespace PereNoelDash
                     || _state.StatusEnum == SubscriptionStatus.Cancelled
                     || _state.StatusEnum == SubscriptionStatus.GracePeriod;
                 if (!active) return PremiumEntitlements.None;
+                bool isPass = _state.Plan == SubscriptionPlanId.SeasonPass;
                 return new PremiumEntitlements
                 {
                     IsPremium = true,
                     IsTest = _state.IsTest,
                     AllCharactersUnlocked = true,
-                    AllSkinsUnlocked = true,
+                    // Pass : tenues et sans-pub réservés au Club Frost.
+                    AllSkinsUnlocked = !isPass,
                     AllTracksUnlocked = true,
                     RewardMultiplier = 2f,
-                    AdsDisabled = true
+                    AdsDisabled = !isPass
                 };
             }
         }
 
         // ---------------- opérations joueur (simulées) ----------------
 
+        /// <summary>
+        /// Activation SIMULÉE TEST. Gate P0-2 à la charge de l'appelant
+        /// (logique pure sans Unity) : boutique = DevTools.Enabled
+        /// uniquement, dashboard = PIN OWNER, QA = directeurs. Aucun
+        /// appelant joueur en build store. Changement de formule :
+        /// remplace le plan courant sans remboursement du temps restant
+        /// — l'UI avertit explicitement avant confirmation (P1), y
+        /// compris la perte des tenues Club -> Pass ; les grants
+        /// persistés sont réconciliés par AdminStore via OnChanged.
+        /// </summary>
         public BillingResult Subscribe(SubscriptionPlanId planId, bool withTrial)
         {
             SubscriptionPlan plan = SubscriptionCatalog.Get(planId);
@@ -278,7 +332,7 @@ namespace PereNoelDash
             _state.CurrentPeriodEndUtcTicks = plan.PeriodDays == 0 && !trial
                 ? 0 : now.AddDays(days).Ticks;
             _state.GraceEndUtcTicks = 0;
-            _state.AutoRenew = plan.PeriodDays > 0;
+            _state.AutoRenew = plan.Recurring && plan.PeriodDays > 0; // Pass : jamais de renouvellement auto
             _state.IsTest = true;
             _state.Source = SourceName;
             _state.TransactionId = "TEST-" + now.Ticks.ToString("X");
@@ -341,7 +395,10 @@ namespace PereNoelDash
             if (end < Now) end = Now;
             _state.CurrentPeriodEndUtcTicks = plan.PeriodDays == 0 ? 0 : end.AddDays(plan.PeriodDays).Ticks;
             _state.Status = (int)SubscriptionStatus.Active;
-            _state.AutoRenew = true;
+            // Pass de saison : JAMAIS de renouvellement automatique,
+            // même après un renouvellement simulé OWNER (sinon Refresh
+            // le prolongerait indéfiniment à l'horloge).
+            _state.AutoRenew = plan.Recurring && plan.PeriodDays > 0;
             _state.GraceEndUtcTicks = 0;
             _state.RenewalCount++;
             Log("renewed", "Renouvellement simulé n°" + _state.RenewalCount + " (TEST).");
@@ -391,6 +448,47 @@ namespace PereNoelDash
             BillingResult r = Subscribe(SubscriptionPlanId.PremiumLifetimeTest, withTrial: false);
             if (r.Ok) { Log("test_granted", "Premium complet accordé par le OWNER (TEST, sans paiement)."); Commit(); }
             return r;
+        }
+
+        /// <summary>
+        /// Migration 3.1 (fusion du double système) : importe un droit
+        /// Club/Pass acheté dans l'ancien MetaHub (MetaData.ClubEndUtcTicks /
+        /// SeasonPassEndUtcTicks) dans l'état unique, en conservant la date
+        /// de fin d'origine. Sans renouvellement automatique : l'ancien
+        /// système n'en avait pas. Refuse si un droit actif couvre déjà
+        /// au-delà de la date importée (jamais de régression).
+        /// </summary>
+        public BillingResult ImportLegacyTestEntitlement(SubscriptionPlanId planId, long endUtcTicks)
+        {
+            SubscriptionPlan plan = SubscriptionCatalog.Get(planId);
+            if (plan == null || endUtcTicks <= Now.Ticks)
+                return BillingResult.Of(BillingResultCode.Error, "Droit legacy expiré ou formule inconnue.");
+            Refresh();
+            if (Entitlements.IsPremium && _state.CurrentPeriodEndUtcTicks >= endUtcTicks)
+                return BillingResult.Of(BillingResultCode.AlreadyOwned,
+                    "Un abonnement actif couvre déjà cette période (TEST).");
+            // Jamais de rétrogradation silencieuse : un Club actif
+            // (tenues + sans-pub) n'est pas remplacé par un Pass legacy
+            // plus long ; le Club ira à son terme, migration ensuite.
+            if (Entitlements.IsPremium
+                && _state.Plan != SubscriptionPlanId.SeasonPass
+                && planId == SubscriptionPlanId.SeasonPass)
+                return BillingResult.Of(BillingResultCode.AlreadyOwned,
+                    "Club actif : migration Pass legacy refusée (pas de rétrogradation).");
+            _state.PlanId = (int)planId;
+            _state.Status = (int)SubscriptionStatus.Active;
+            _state.StartedUtcTicks = Now.Ticks;
+            _state.CurrentPeriodEndUtcTicks = endUtcTicks;
+            _state.GraceEndUtcTicks = 0;
+            _state.AutoRenew = false;
+            _state.IsTest = true;
+            _state.Source = "legacy-meta-migration";
+            _state.TransactionId = "TEST-LEGACY-" + Now.Ticks.ToString("X");
+            Log("legacy_migrated",
+                plan.DisplayNameFr + " importé de l'ancien MetaHub (TEST, fin conservée).");
+            Commit();
+            return BillingResult.Of(BillingResultCode.SimulatedSuccess,
+                "Abonnement TEST migré depuis l'ancien système.");
         }
 
         /// <summary>Retire tout abonnement simulé (retour à l'état joueur gratuit).</summary>
@@ -541,6 +639,22 @@ namespace PereNoelDash
             get { return _service != null ? _service.Entitlements : PremiumEntitlements.None; }
         }
         public static bool IsPremium { get { return Entitlements.IsPremium; } }
+        /// <summary>Formule courante (None si aucun service lié).</summary>
+        public static SubscriptionPlanId Plan
+        {
+            get { return _service != null ? _service.State.Plan : SubscriptionPlanId.None; }
+        }
+        /// <summary>Club Frost actif (mensuel/annuel/à vie TEST) : tenues,
+        /// sans-pub et radios premium inclus. Le Pass n'est PAS un Club.</summary>
+        public static bool IsClub
+        {
+            get { return Entitlements.IsPremium && Plan != SubscriptionPlanId.SeasonPass; }
+        }
+        /// <summary>Pass de saison actif (héros/circuits 30 j, sans tenues).</summary>
+        public static bool IsPass
+        {
+            get { return Entitlements.IsPremium && Plan == SubscriptionPlanId.SeasonPass; }
+        }
         /// <summary>True si les droits viennent d'une simulation locale (badge TEST obligatoire).</summary>
         public static bool IsTestPremium { get { return Entitlements.IsPremium && Entitlements.IsTest; } }
     }
