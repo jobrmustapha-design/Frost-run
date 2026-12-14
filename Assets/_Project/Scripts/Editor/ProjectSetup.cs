@@ -193,7 +193,12 @@ namespace PereNoelDash.Editor
         {
             PlayerSettings.companyName = "AI Made Practical";
             PlayerSettings.productName = "Frost Run";
-            PlayerSettings.bundleVersion = "3.1.0";
+            // VERSION : ne JAMAIS la forcer ici (V4, agent 6). EnsureProject
+            // est appelé avant chaque build ; l'ancien code réécrivait
+            // 3.1.0/code 6 et aurait silencieusement rétrogradé la
+            // 3.1.1/code 7 (et toute version future) au prochain build.
+            // La version finale est posée par l'intégrateur dans
+            // ProjectSettings, pas par le setup.
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
             PlayerSettings.allowedAutorotateToPortrait = true;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
@@ -210,7 +215,8 @@ namespace PereNoelDash.Editor
 
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, BundleId);
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.iOS, BundleId);
-            PlayerSettings.Android.bundleVersionCode = 6;
+            // Android.bundleVersionCode : laissé tel quel (voir ci-dessus,
+            // monotonie des codes = responsabilité de l'intégrateur).
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel35;
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
@@ -218,7 +224,8 @@ namespace PereNoelDash.Editor
             PlayerSettings.SetApiCompatibilityLevel(BuildTargetGroup.Android, ApiCompatibilityLevel.NET_Standard);
 
             PlayerSettings.iOS.targetOSVersionString = "15.0";
-            PlayerSettings.iOS.buildNumber = "6";
+            // iOS.buildNumber : laissé tel quel (même raison que ci-dessus ;
+            // App Store Connect exige un numéro croissant par version).
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.iOS, ScriptingImplementation.IL2CPP);
             PlayerSettings.SetApiCompatibilityLevel(BuildTargetGroup.iOS, ApiCompatibilityLevel.NET_Standard);
 

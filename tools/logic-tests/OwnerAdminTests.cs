@@ -63,7 +63,7 @@ public static class OwnerAdminTests
             subs.Restore().Ok && !subs.Entitlements.IsPremium);
 
         // Grâce puis suspension puis renouvellement.
-        subs.Subscribe(SubscriptionPlanId.PremiumYearly, false);
+        subs.Subscribe(SubscriptionPlanId.PremiumMonthly, false); // V4 : annuel retiré, grâce testée sur le mensuel
         check("échec paiement -> grâce (droits maintenus)",
             subs.SimulatePaymentFailure(7).Ok
             && subs.State.StatusEnum == SubscriptionStatus.GracePeriod

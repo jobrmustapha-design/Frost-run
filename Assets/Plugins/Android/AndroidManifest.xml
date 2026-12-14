@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- FROST RUN 3.1 : manifeste principal Unity + AdMob.
-     App ID AdMob public (compte Mustapha) requis par le SDK Google
-     Mobile Ads ; sans lui l'app crashe au démarrage sur Android.
-     Aucun interstitiel : seul le format récompensé volontaire existe. -->
+<!-- FROST RUN V4 : manifeste principal Unity + AdMob.
+     App ID AdMob PRODUCTION public (compte Mustapha) requis par le SDK
+     Google Mobile Ads ; sans lui l'app crashe au démarrage sur Android.
+     Environnements : le manifeste garde l'App ID réel dans tous les
+     builds (exigence SDK) ; la séparation TEST/PROD se fait sur le BLOC
+     récompensé dans AdMobRewardedAdProvider (DEV/STAGING = bloc de test
+     officiel Google ca-app-pub-3940256099942544/5224354917, PROD = bloc
+     réel). Aucun clic de test ne doit toucher le bloc de production.
+     Aucun interstitiel, aucune bannière : seul le format récompensé
+     volontaire (+25 étoiles, confirmation explicite) existe. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>

@@ -359,12 +359,15 @@ namespace PereNoelDash.Editor
             SetBool(so, "m_AdditionalLightShadowsSupported", false);
             SetInt(so, "m_AdditionalLightsShadowmapResolution",
                 (int)UnityEngine.Rendering.Universal.ShadowResolution._512);
-            // Ombres : 48 m (le brouillard finit à 78-105 selon zone, le
-            // gameplay net est à < 40), 2 cascades resserrées sur le
+            // Ombres : 42 m en V4 (48 avant : le brouillard commence à
+            // 30-42 m selon circuit, les ombres au-delà sont invisibles
+            // dans la brume — la même shadow map 2048 couvre donc une
+            // zone plus courte, ombres de contact héros/décor plus
+            // nettes sans coût supplémentaire), 2 cascades resserrées sur le
             // héros (1.3.0 : 4 cascades coûtaient 4 passes d'ombre pour
             // un gain invisible au-delà de 20 m). AdaptiveQuality peut
             // resserrer encore la distance aux paliers bas.
-            SetFloat(so, "m_ShadowDistance", 48f);
+            SetFloat(so, "m_ShadowDistance", 42f);
             SetInt(so, "m_ShadowCascadeCount", 2);
             // 3.1 : première cascade resserrée sur le héros/premier
             // plan (0,22 -> 0,16) : ombres de contact plus nettes là

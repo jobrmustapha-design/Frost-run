@@ -22,11 +22,20 @@ sysinfo.txt
 *.keystore
 *.jks
 *.p12
+*.p8
+*.cer
+AuthKey_*.p8
 *.mobileprovision
 *.ulf
 *.alf
 .env
 .env.*
+key.properties
+local.properties
+service-account*.json
+*-service-account.json
+google-services.json
+GoogleService-Info.plist
 
 # IDE / OS
 .vs/

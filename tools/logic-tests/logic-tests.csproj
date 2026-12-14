@@ -11,6 +11,10 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="TrackPlannerTests.cs" />
+    <Compile Include="GameplayV4Tests.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/DifficultyDirector.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/ContinueSystem.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/PowerCatalog.cs" />
     <Compile Include="CollisionTests.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/CollisionLogic.cs" />
     <Compile Include="OwnerAdminTests.cs" />
@@ -29,6 +33,7 @@
     <Compile Include="../../Assets/_Project/Scripts/Meta/MetaConfig.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Meta/MetaLogic.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Meta/MetaAnalytics.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Meta/MetaStore.cs" />
     <Compile Include="../../tools/validation/UnityEngineStubs.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Core/GameContracts.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Services/SaveManager.cs" />

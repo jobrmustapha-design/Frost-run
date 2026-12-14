@@ -5,7 +5,7 @@ public static class RadioTests
 {
     public static void Run(Action<string, bool> check)
     {
-        check("radio 6 stations", RadioCatalog.Stations.Length == 6);
+        check("radio 11 stations", RadioCatalog.Stations.Length == 11);
         int free = 0;
         bool idsUnique = true;
         bool pricesValid = true;
@@ -18,7 +18,7 @@ public static class RadioTests
             for (int j = i + 1; j < RadioCatalog.Stations.Length; j++)
                 if (s.Id == RadioCatalog.Stations[j].Id) idsUnique = false;
         }
-        check("radio 3 stations gratuites", free == 3);
+        check("radio 5 stations gratuites", free == 5);
         check("radio ids uniques", idsUnique);
         check("radio prix catalogue valides", pricesValid);
         check("radio fallback station inconnue", RadioCatalog.Get("inconnue").Id == "frost-fm");
@@ -47,6 +47,23 @@ public static class RadioTests
             RadioCatalog.PreviewAllowed(0)
             && !RadioCatalog.PreviewAllowed(1)
             && !RadioCatalog.PreviewAllowed(5));
+        check("radio mapping désert", RadioCatalog.StationIdForTrack(TrackId.GoldenDesert) == "golden-groove");
+        // Précédent/suivant : saute les verrouillées, boucle.
+        System.Func<RadioStation, bool> playable =
+            s => s.Id == "frost-fm" || s.Id == "neon-drive";
+        check("radio suivant saute verrouillées + boucle",
+            RadioCatalog.StepIndex(0, 1, playable) == 1
+            && RadioCatalog.StepIndex(1, 1, playable) == 0
+            && RadioCatalog.StepIndex(0, -1, playable) == 1);
+        var hist = RadioCatalog.PushHistory(new System.Collections.Generic.List<string>(), "frost-fm");
+        hist = RadioCatalog.PushHistory(hist, "neon-drive");
+        hist = RadioCatalog.PushHistory(hist, "frost-fm");
+        check("radio historique dédupliqué, plus récent d'abord",
+            hist.Count == 2 && hist[0] == "frost-fm");
+        var favs = new System.Collections.Generic.List<string>();
+        check("radio favori on/off",
+            RadioCatalog.ToggleFavorite(favs, "frost-fm") && favs.Contains("frost-fm")
+            && !RadioCatalog.ToggleFavorite(favs, "frost-fm") && favs.Count == 0);
         check("radio prix gratuit FR/EN",
             RadioCatalog.PriceLabel(0, true) == "Gratuit"
             && RadioCatalog.PriceLabel(0, false) == "Free");

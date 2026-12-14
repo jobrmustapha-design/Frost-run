@@ -62,6 +62,7 @@ public static class Program
         Check("double réclamation refusée", firstClaimable == null || missions.Claim(firstClaimable) == 0);
 
         TrackPlannerTests.Run(Check);
+        GameplayV4Tests.Run(Check);
         CollisionTests.Run(Check);
         OwnerAdminTests.Run(Check);
 

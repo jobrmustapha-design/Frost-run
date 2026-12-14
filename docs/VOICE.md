@@ -1,4 +1,4 @@
-# FROST RUN — Voix : SUPPRIMÉES (état réel au 2026-12-13)
+# FROST RUN — Voix : SUPPRIMÉES (état réel, revérifié V4 le 2026-12-14)
 
 **Décision de Mustapha (2026-12-13, remplace la demande précédente)** :
 toutes les voix de félicitation sont supprimées. Plus aucun « Bravo »,
@@ -36,10 +36,12 @@ Documents historiques **non** réécrits (ils décrivent leur époque) :
   Givre (grognement, rugissement, souffle, pas, alerte, capture),
   victoire/défaite — fichiers `Resources/Audio/*.wav` + sons synthétisés.
 - **Musique de fond** (`music.mp3` + couche de tension, ducking sur
-  crash/capture) et **radio** : 6 stations (`RadioCatalog`), 3 gratuites
-  (Frost FM, Neon Drive, Tropical Breeze), 3 déblocables (Club/achat ;
-  aperçu premium 12 s, 1 seul par station et par session, non
-  répétable en boucle).
+  crash/capture) et **radio V4** : 11 stations (`RadioCatalog`, une par
+  ambiance hiver/synthwave/tropical/rock/chill/funk/electronic/EDM/
+  ambient/futuriste/épique, toutes synthétisées par code, aucun morceau
+  tiers), 5 gratuites, 6 déblocables (Club/achat ; aperçu premium 12 s,
+  1 seul par station et par session, non répétable en boucle). Lecteur :
+  play/pause, précédent/suivant, favoris, historique, filtre ambiance.
 - **Volumes réglables séparés** : Musique et Effets, persistés
   (`MusicVolume`/`SfxVolume`), sliders dans le menu Radio. Il n'y a plus
   de volume voix.
@@ -56,7 +58,7 @@ Documents historiques **non** réécrits (ils décrivent leur époque) :
   `PhrasesFr/PhrasesEn` du catalogue) : données de présentation, plus
   jamais émises en course ni prononcées.
 
-## Vérification (2026-12-13, revérifiée 2026-12-14, sans lancer Unity)
+## Vérification (2026-12-13, revérifiée V4 le 2026-12-14 par l'agent 4/6, sans lancer Unity)
 
 ```bash
 grep -Rn -i -E "voice|tts|bravo|waouh|bien joué|texttospeech|avspeech" \
@@ -75,3 +77,10 @@ Aucune référence aux scripts supprimés dans les scènes/prefabs/assets
 (ils étaient auto-bootstrapés, jamais posés en scène). Compilation Unity
 et test sur appareil restent à faire par le coordinateur au prochain
 build (non lancés ici, consigne).
+
+Revérification V4 (2026-12-14, agent 4/6) : mêmes greps relancés —
+hors les deux commentaires d'absence ci-dessus (`Qa31Director`,
+`HeroReactionHud`), **zéro** occurrence voix/TTS/bravo/waouh/bien joué/
+TextToSpeech/AVSpeech et zéro champ `PlayerName`/`VoiceEnabled`/
+`VoiceVolume`/`voice-capture`. Effets sonores + musique uniquement,
+confirmé. Rapport complet : `docs/V4_AGENT4_AUDIO_ADMOB.md`.
