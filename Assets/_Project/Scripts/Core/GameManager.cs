@@ -305,6 +305,7 @@ namespace PereNoelDash
         public void Resume()
         {
             if (State != GameState.Paused) return;
+            if (Track != null) Track.InvalidatePrevBoxes();
             if (Player != null) Player.SetPausedVisual(false);
             if (Audio != null) Audio.PauseMusic(false);
             SetState(GameState.Playing);
@@ -361,7 +362,13 @@ namespace PereNoelDash
             if (Economy == null || !Economy.SpendStars(ContinueCost)) return false;
 
             ContinueCount++;
-            if (Track != null) Track.ClearObstaclesAhead(38f);
+            if (Track != null)
+            {
+                Track.ClearObstaclesAhead(38f);
+                // Boîtes précédentes périmées pendant le game over
+                // (revue M4) : pas de balayage fantôme à la reprise.
+                Track.InvalidatePrevBoxes();
+            }
             if (Player != null) Player.Revive();
             if (Audio != null)
             {
@@ -413,7 +420,7 @@ namespace PereNoelDash
             SprintBoostActive = active;
         }
 
-        /// <summary>Notification réaction/voix/effets pour les power-ups
+        /// <summary>Notification réaction/effets pour les power-ups
         /// Frost sans équivalent dans l'ancien enum.</summary>
         internal void NotifyFrostPowerUpActivated(FrostPowerUpType type)
         {

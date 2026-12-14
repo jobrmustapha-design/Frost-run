@@ -65,6 +65,10 @@ namespace PereNoelDash
         public Color SkyColor; public Color FogColor; public Color GroundColor;
         public Color LaneColor; public Color AccentColor; public Color SunColor;
         public float BaseSpeed = 11f; public float MaxSpeed = 26f;
+        /// <summary>0 = nuit, 1 = plein jour (revue visuelle P1 : les
+        /// circuits diurnes ne doivent pas être rendus avec
+        /// l'atmosphère nuit). Pilote soleil/ambiance/brouillard.</summary>
+        public float DayFactor;
     }
 
     public static class GameCatalog
@@ -122,11 +126,11 @@ namespace PereNoelDash
             new TrackDefinition { Id = TrackId.Jungle, DisplayNameFr = "Jungle tropicale", DisplayNameEn = "Tropical Jungle",
                 MechanicFr = "Trésors dorés cachés, très précieux.", MechanicEn = "Hidden golden treasures worth a fortune.",
                 SkyColor = DesignSystem.Hex(0x073B2A), FogColor = DesignSystem.Hex(0x14532D), GroundColor = DesignSystem.Hex(0x2F6B3A),
-                LaneColor = DesignSystem.Hex(0xD9B36A), AccentColor = DesignSystem.PremiumGold, SunColor = DesignSystem.Hex(0xFFF0B3), BaseSpeed = 11.5f, MaxSpeed = 26f },
+                LaneColor = DesignSystem.Hex(0xD9B36A), AccentColor = DesignSystem.PremiumGold, SunColor = DesignSystem.Hex(0xFFF0B3), BaseSpeed = 11.5f, MaxSpeed = 26f, DayFactor = 0.55f },
             new TrackDefinition { Id = TrackId.GoldenDesert, DisplayNameFr = "Désert doré", DisplayNameEn = "Golden Desert",
                 MechanicFr = "Rafales de vent annoncées par une flèche.", MechanicEn = "Wind gusts are announced by an arrow.",
                 SkyColor = DesignSystem.Hex(0x3E7CB1), FogColor = DesignSystem.Hex(0xD9903F), GroundColor = DesignSystem.Hex(0xE7B958),
-                LaneColor = DesignSystem.Hex(0xFFF3C4), AccentColor = DesignSystem.Hex(0x14B8A6), SunColor = DesignSystem.Hex(0xFFD9A0), BaseSpeed = 12f, MaxSpeed = 27f },
+                LaneColor = DesignSystem.Hex(0xFFF3C4), AccentColor = DesignSystem.Hex(0x14B8A6), SunColor = DesignSystem.Hex(0xFFD9A0), BaseSpeed = 12f, MaxSpeed = 27f, DayFactor = 1f },
             new TrackDefinition { Id = TrackId.ChristmasVillage, DisplayNameFr = "Village de Noël", DisplayNameEn = "Christmas Village",
                 MechanicFr = "Marché de Noël : cadeaux bonus et neige occasionnelle.", MechanicEn = "Christmas market: bonus gifts and occasional snow.",
                 SkyColor = DesignSystem.Hex(0x16264F), FogColor = DesignSystem.Hex(0x2A4470), GroundColor = DesignSystem.Hex(0xC7DDF2),
@@ -138,7 +142,7 @@ namespace PereNoelDash
             new TrackDefinition { Id = TrackId.TropicalIsland, DisplayNameFr = "Île tropicale", DisplayNameEn = "Tropical Island",
                 MechanicFr = "Plages et port : zones d'élan le long de l'océan.", MechanicEn = "Beaches and harbour: boost zones along the ocean.",
                 SkyColor = DesignSystem.Hex(0x1B6FA8), FogColor = DesignSystem.Hex(0x7FC4DE), GroundColor = DesignSystem.Hex(0xF0D9A0),
-                LaneColor = DesignSystem.Hex(0xFFF3C4), AccentColor = DesignSystem.Hex(0xFF7A59), SunColor = DesignSystem.Hex(0xFFF2C4), BaseSpeed = 11.5f, MaxSpeed = 26.5f },
+                LaneColor = DesignSystem.Hex(0xFFF3C4), AccentColor = DesignSystem.Hex(0xFF7A59), SunColor = DesignSystem.Hex(0xFFF2C4), BaseSpeed = 11.5f, MaxSpeed = 26.5f, DayFactor = 1f },
             new TrackDefinition { Id = TrackId.VolcanoKingdom, DisplayNameFr = "Royaume volcanique", DisplayNameEn = "Volcano Kingdom",
                 MechanicFr = "Ponts de lave : boost brûlant, cendres dans l'air.", MechanicEn = "Lava bridges: fiery boost, ash in the air.",
                 SkyColor = DesignSystem.Hex(0x2B0F14), FogColor = DesignSystem.Hex(0x4A1E1E), GroundColor = DesignSystem.Hex(0x33262B),
@@ -146,7 +150,7 @@ namespace PereNoelDash
             new TrackDefinition { Id = TrackId.FantasyMountains, DisplayNameFr = "Montagnes fantastiques", DisplayNameEn = "Fantasy Mountains",
                 MechanicFr = "Sommets et grottes : rafales de vent annoncées.", MechanicEn = "Peaks and caves: announced wind gusts.",
                 SkyColor = DesignSystem.Hex(0x2A3E6E), FogColor = DesignSystem.Hex(0x5A74A8), GroundColor = DesignSystem.Hex(0x6E7F5E),
-                LaneColor = DesignSystem.Hex(0xFFE9A8), AccentColor = DesignSystem.Hex(0x8FE3FF), SunColor = DesignSystem.Hex(0xFFE8C4), BaseSpeed = 12f, MaxSpeed = 28f },
+                LaneColor = DesignSystem.Hex(0xFFE9A8), AccentColor = DesignSystem.Hex(0x8FE3FF), SunColor = DesignSystem.Hex(0xFFE8C4), BaseSpeed = 12f, MaxSpeed = 28f, DayFactor = 0.45f },
         };
 
         public static HeroDefinition Hero(HeroId id) { return Heroes[(int)id]; }

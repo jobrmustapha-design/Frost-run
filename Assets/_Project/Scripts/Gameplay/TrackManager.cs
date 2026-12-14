@@ -8,8 +8,10 @@ namespace PereNoelDash
     /// Piste défilante FROST RUN : génération dense et validée (TrackPlanner),
     /// trains de Noël longs à toit courable via rampes, wagons, barrières
     /// SAUTE, arches GLISSE, bonhommes/boules/murs ESQUIVE, pièces étoile
-    /// dorées en lignes/arcs/zigzags, power-ups fréquents, collisions avec
-    /// trébuchement (PlayerController.RegisterHit) plutôt que mort immédiate.
+    /// dorées en lignes/arcs/zigzags, power-ups fréquents, collisions
+    /// AABB logiques balayées chaque frame (CollisionLogic) : aucun
+    /// obstacle solide traversable, trébuchement/éjection/capture selon
+    /// la règle « une erreur » (PlayerController.RegisterHit).
     ///
     /// Coordonnée de génération : distance absolue de course D. Un item à la
     /// distance D est affiché à z = D - TrackDistance (joueur en z = 0).
@@ -18,6 +20,12 @@ namespace PereNoelDash
     /// pooling propre. Zéro allocation par frame en régime établi (buffers
     /// et pools réutilisés, aucun LINQ, aucune chaîne dans la boucle).
     /// </summary>
+    // Ordre d'exécution (revue M2) : PlayerController (-100) intègre
+    // voies/saut, GameManager (0, défaut) avance Distance/EffectiveSpeed,
+    // puis la piste déplace le monde du même dz et teste les collisions
+    // sur des positions fraîches et synchrones (train arrivant inclus),
+    // avant ChaserController (100) et PowerUpManager (500).
+    [DefaultExecutionOrder(50)]
     public class TrackManager : MonoBehaviour
     {
         public TrackId CurrentTrack { get; private set; }
@@ -55,6 +63,22 @@ namespace PereNoelDash
         public event Action<string> OnMechanicTriggered;
 
         // ---- Types internes ----
+        private int _contactResolvedFrame = -1;
+
+        /// <summary>Reprise après pause : les boîtes précédentes sont
+        /// périmées, le balayage repart de la position courante (pas de
+        /// capture fantôme, revue M4).</summary>
+        public void InvalidatePrevBoxes()
+        {
+            for (int i = 0; i < _items.Count; i++)
+            {
+                _items[i].HasPrevBox = false;
+                // Un contact différé d'avant la pause/reprise ne doit
+                // pas se résoudre après (capture fantôme, revue M4).
+                _items[i].PendingContact = false;
+            }
+        }
+
         private enum ItemKind { Obstacle, Collectible, Zone }
         private enum ZoneKind { Ice, Boost, Wind }
 
@@ -79,7 +103,24 @@ namespace PereNoelDash
             public float BaseY;
             public bool HasRamp;
             public bool OnRoof;
-            public bool HitResolved;
+            // Collision AABB continue : verrou tant que le recouvrement
+            // dure (réarmé à la sortie du volume), résolu définitif si
+            // détruit/fatal, front effectif précédent pour le balayage.
+            public bool ContactLatched;
+            // Contact différé (revue M3) : un seul contact résolu par
+            // frame ; les autres gardent leur nature (face/flanc) et
+            // sont résolus la frame suivante, sans perdre le balayage.
+            public bool PendingContact;
+            public ContactKind PendingContactKind;
+            // Évaluation du sous-pas courant (arbitrage M3).
+            public ObstacleBox FrameBox;
+            public bool FrameOverlaps;
+            public bool FrameOnSupportPath;
+            public bool Resolved;
+            public bool PassedCounted;
+            public float PrevFrontZ;
+            public float PrevBackZ;
+            public bool HasPrevBox;
             public string TutorialHint;
             public bool HintShown;
             // Collectible
@@ -219,11 +260,23 @@ namespace PereNoelDash
             float dt = Time.deltaTime;
             if (state == GameState.Playing)
             {
-                float dz = CurrentSpeed * dt;
                 SpawnFlightCoinsIfNeeded();
-                _spawner.Move(dz);
-                UpdateSupportHeight();
-                UpdateItems(dt, dz, true);
+                // Sous-pas de collision (revue M2) : le monde avance par
+                // pas de <= 0,55 m (et <= 1/60 s) pour que support,
+                // AABB balayée et push-out voient des positions
+                // intermédiaires même à 44 m/s / frame de 0,33 s.
+                // L'AABB balayée reste le filet anti-tunneling.
+                float dz = CurrentSpeed * dt;
+                int steps = Mathf.Clamp(Mathf.Max(
+                    Mathf.CeilToInt(dt / (1f / 60f)),
+                    Mathf.CeilToInt(dz / 0.55f)), 1, 40);
+                float subDt = dt / steps;
+                float subDz = dz / steps;
+                for (int i = 0; i < steps; i++)
+                {
+                    _spawner.Move(subDz);
+                    UpdateItems(subDt, subDz, true);
+                }
                 UpdatePendingWind(dt);
             }
             else if (state == GameState.GameOver && _decelSpeed > 0f)
@@ -237,9 +290,52 @@ namespace PereNoelDash
         }
 
         /// <summary>
+        /// Front effectif d'un obstacle : pour un train ARRIVANT, le front
+        /// est piloté en distance de course (ObstacleView.LateUpdate le
+        /// recopie en visuel) ; le calculer ici synchronise collision et
+        /// support sur la distance, sans retard d'une frame du visuel.
+        /// </summary>
+        private float EffectiveFrontZ(TrackItem item)
+        {
+            ObstacleView view = item.ObstacleView;
+            if (view != null && view.Motion == ObstacleMotion.IncomingTrain)
+                return (view.ArrivalDistance - TrackDistance) * view.MotionRatio;
+            return item.Transform.position.z - item.Length * 0.5f;
+        }
+
+        private float EffectiveBackZ(TrackItem item)
+        {
+            return EffectiveFrontZ(item) + item.Length;
+        }
+
+        /// <summary>Hauteur de la rampe à z = 0 (0 avant, toit après).</summary>
+        private float RampTopAtPlayer(TrackItem item)
+        {
+            float frontZ = EffectiveFrontZ(item);
+            float progress = Mathf.Clamp01((0f - frontZ) / item.Length);
+            return progress * TrackPlanner.TrainRoofHeight;
+        }
+
+        /// <summary>Boîte logique courante d'un obstacle (CollisionLogic).</summary>
+        private ObstacleBox BoxOf(TrackItem item)
+        {
+            float frontZ = EffectiveFrontZ(item);
+            float backZ = frontZ + item.Length;
+            float prevFrontZ = item.HasPrevBox ? item.PrevFrontZ : frontZ;
+            float prevBackZ = item.HasPrevBox ? item.PrevBackZ : backZ;
+            float topOverride = item.ObstacleKind == ObstacleKind.TrainRamp
+                ? RampTopAtPlayer(item) : 0f;
+            return CollisionLogic.BoxFor(item.ObstacleKind,
+                item.Transform.position.x, item.BaseY,
+                frontZ, backZ, prevFrontZ, prevBackZ, topOverride);
+        }
+
+        /// <summary>
         /// Sol sous le joueur : rampe de train (montée progressive) ou toit
-        /// de train/wagon si le joueur est dessus / en train d'y atterrir.
-        /// Jamais de téléportation depuis le sol contre un train.
+        /// de train/wagon si les pieds sont au niveau du toit (atterrissage,
+        /// course sur toit, transition rampe -> toit). Jamais de
+        /// téléportation depuis le sol ou le flanc : en dessous du seuil
+        /// StepUpTolerance, c'est un contact solide (UpdateObstacles).
         /// </summary>
         private void UpdateSupportHeight()
         {
@@ -247,27 +343,65 @@ namespace PereNoelDash
             if (player == null) return;
             float support = 0f;
             float playerY = player.JumpHeight;
+            float prevSupport = player.GroundHeight;
 
             for (int i = 0; i < _items.Count; i++)
             {
                 TrackItem item = _items[i];
-                if (item.Kind != ItemKind.Obstacle || item.Collected) continue;
-                float z = item.Transform.position.z;
-                float frontZ = z - item.Length * 0.5f;
-                float backZ = z + item.Length * 0.5f;
+                if (item.Kind != ItemKind.Obstacle || item.Collected ||
+                    item.Resolved) continue;
+                float frontZ = EffectiveFrontZ(item);
+                float backZ = frontZ + item.Length;
+                if (Mathf.Abs(player.LaneX - TrackLayout.LaneX(item.Lane)) > 0.98f)
+                    continue;
+                // Rampe franchie EN UNE FRAME (hitch / bas FPS : dz peut
+                // dépasser la longueur de rampe 4,6 m) : le support est
+                // balayé comme la collision AABB, sinon le front du train
+                // devient fatal alors que le joueur suivait la rampe.
+                // Rampe ENTIÈRE franchie en un sous-pas (hitch) : le
+                // joueur qui la suivait arrive sur le toit. Le simple
+                // passage du FRONT de rampe ne donne que la hauteur
+                // de rampe au joueur (branche TrainRamp ci-dessous),
+                // jamais une téléportation au toit.
+                bool crossedWholeRamp = item.HasPrevBox &&
+                    item.PrevFrontZ > 0f && backZ <= 0f;
+                bool crossedTrainFront = item.HasPrevBox &&
+                    item.PrevFrontZ > 0f && frontZ <= 0f;
+                if (player.IsGrounded &&
+                    ((crossedWholeRamp &&
+                      item.ObstacleKind == ObstacleKind.TrainRamp) ||
+                     (crossedTrainFront && item.HasRamp &&
+                      prevSupport > 0.35f)))
+                {
+                    support = Mathf.Max(support,
+                        TrackPlanner.TrainRoofHeight);
+                    continue;
+                }
                 if (frontZ > 0f || backZ < 0f) continue;
-                if (Mathf.Abs(player.LaneX - TrackLayout.LaneX(item.Lane)) > 1.02f) continue;
 
                 if (item.ObstacleKind == ObstacleKind.TrainRamp)
                 {
-                    float progress = Mathf.Clamp01((0f - frontZ) / item.Length);
-                    float rampHeight = progress * TrackPlanner.TrainRoofHeight;
-                    if (playerY >= rampHeight - 0.85f)
+                    float rampHeight = RampTopAtPlayer(item);
+                    // Suivi de rampe tolérant au retard d'une frame entre
+                    // PlayerController.Update et TrackManager.Update
+                    // (à haute vitesse les pieds peuvent laguer la rampe).
+                    bool following = player.IsGrounded && prevSupport > 0.35f;
+                    if (playerY >= rampHeight - 0.85f || following)
                         support = Mathf.Max(support, rampHeight);
                 }
-                else if (item.TopY > 1.2f)
+                else if (item.TopY > 1.2f &&
+                    CollisionLogic.IsLong(item.ObstacleKind) &&
+                    !item.OnRoof)
                 {
-                    if (playerY >= item.TopY - 0.80f || player.IsOnRoof)
+                    // Support = toit de train/wagon uniquement (revue
+                    // C2) : mur/bonhomme/arche ne portent jamais le héros.
+                    bool landing = playerY >=
+                        item.TopY - CollisionLogic.StepUpTolerance;
+                    // Déjà sur rampe/toit (grounded, support haut) et
+                    // au-dessus de ce toit : transition rampe -> toit
+                    // malgré le retard d'une frame des pieds.
+                    bool roofWalk = player.IsGrounded && prevSupport > 1.2f;
+                    if (landing || roofWalk)
                         support = Mathf.Max(support, item.TopY);
                 }
             }
@@ -277,6 +411,8 @@ namespace PereNoelDash
         private void UpdateItems(float dt, float dz, bool collisions)
         {
             PlayerController player = Player;
+
+            // Phase 1 : déplacement du monde vers le joueur (z = 0).
             for (int i = _items.Count - 1; i >= 0; i--)
             {
                 TrackItem item = _items[i];
@@ -310,21 +446,45 @@ namespace PereNoelDash
 
                 pos.z -= move;
                 item.Transform.position = pos;
+                // Mouvement propre synchronisé AVANT support/collisions
+                // du même sous-pas (revue M2) : x du bonhomme glissant,
+                // oscillation, serpentin et front du train arrivant
+                // sont ceux que l'AABB va tester, pas ceux de la frame
+                // précédente (ancien LateUpdate d'ObstacleView).
+                if (item.Kind == ItemKind.Obstacle &&
+                    item.ObstacleView != null)
+                    item.ObstacleView.SyncMotionBeforeCollision();
+            }
 
-                if (collisions && player != null)
+            // Phase 2 : support (rampe/toit) sur les positions à jour,
+            // avant les collisions de la même frame.
+            if (collisions) UpdateSupportHeight();
+
+            // Phase 3 : collectes / zones, puis collisions obstacles
+            // arbitrées (un seul contact résolu par frame, revue M3).
+            if (collisions && player != null)
+            {
+                for (int i = 0; i < _items.Count; i++)
                 {
+                    TrackItem item = _items[i];
+                    if (item.Collected) continue;
                     if (item.Kind == ItemKind.Collectible)
                         UpdateCollectible(item, player, dt);
-                    else if (item.Kind == ItemKind.Obstacle)
-                        UpdateObstacle(item, player);
-                    else
+                    else if (item.Kind == ItemKind.Zone)
                         UpdateZone(item, player);
-                    if (item.Collected) continue;
-                    pos = item.Transform.position;
                 }
+                UpdateObstacles(player);
+            }
 
+            // Phase 4 : culling + retour au pool derrière le joueur.
+            for (int i = _items.Count - 1; i >= 0; i--)
+            {
+                TrackItem item = _items[i];
+                if (item.Collected) continue;
+                Vector3 pos = item.Transform.position;
                 ApplyItemCulling(item, pos.z);
-                float backZ = pos.z + (item.Kind == ItemKind.Obstacle ? item.Length * 0.5f : 0f);
+                float backZ = item.Kind == ItemKind.Obstacle
+                    ? EffectiveBackZ(item) : pos.z;
                 if (backZ < -15f)
                 {
                     _items.RemoveAt(i);
@@ -335,128 +495,314 @@ namespace PereNoelDash
 
         // ================= Collisions obstacles =================
 
-        private void UpdateObstacle(TrackItem item, PlayerController player)
+        /// <summary>
+        /// Collision continue d'un obstacle : AABB balayée en Z évaluée
+        /// chaque frame (CollisionLogic.Overlaps), verrouillée tant que
+        /// le recouvrement dure et réarmée à la sortie du volume. C'est
+        /// ce qui rend tout solide infranchissable : front, flanc,
+        /// retombée dans le corps, train arrivant et haute vitesse sont
+        /// tous détectés, sans plan unique ni tunneling.
+        /// </summary>
+        /// <summary>
+        /// Collisions obstacles d'un sous-pas, arbitrées (revue M3) :
+        ///  1. chaque obstacle est évalué (AABB balayée, exemption
+        ///     support limitée au volume porteur, revue C2) ;
+        ///  2. UN seul contact est résolu par frame — le plus grave
+        ///     (front solide &gt; flanc solide &gt; rampe &gt; cassable),
+        ///     les contacts différés des frames précédentes d'abord à
+        ///     gravité égale. Les autres sont différés en gardant leur
+        ///     nature face/flanc : un front fatal ne dégénère plus en
+        ///     flanc parce qu'un cassable de la même rangée a consommé
+        ///     le budget de la frame, et le balayage n'est pas perdu si
+        ///     l'obstacle finit de traverser pendant le différé ;
+        ///  3. garantie géométrique (revue C3) : tout solide qui
+        ///     recouvre encore le héros après résolution (verrouillé,
+        ///     différé, grâce) le repousse positionnellement hors du
+        ///     volume — jamais dedans, jamais de traversée intérieure.
+        /// </summary>
+        private void UpdateObstacles(PlayerController player)
         {
-            float z = item.Transform.position.z;
-            float frontZ = z - item.Length * 0.5f;
-            float prevFrontZ = item.PrevZ - item.Length * 0.5f;
+            float playerHeight = player.IsSliding
+                ? CollisionLogic.SlidingHeight
+                : CollisionLogic.StandingHeight;
+            bool capturePhase = player.ChasePhase == ChasePhase.Attack ||
+                player.ChasePhase == ChasePhase.Capture;
 
-            if (!item.HintShown && item.TutorialHint != null && prevFrontZ > 34f && frontZ <= 34f)
+            // 1. Évaluation de tous les obstacles du sous-pas.
+            TrackItem best = null;
+            int bestPriority = -1;
+            for (int i = 0; i < _items.Count; i++)
             {
-                item.HintShown = true;
-                if (GM != null) GM.EmitPhrase(item.TutorialHint);
-            }
+                TrackItem item = _items[i];
+                if (item.Kind != ItemKind.Obstacle || item.Collected)
+                    continue;
+                ObstacleBox box = BoxOf(item);
+                item.FrameBox = box;
 
-            if (item.HitResolved || GM == null) return;
-
-            float dx = Mathf.Abs(player.LaneX - TrackLayout.LaneX(item.Lane));
-            bool inLane = dx < 0.95f;
-            float relativeY = player.JumpHeight - item.BaseY;
-
-            // Rampe de train : le support fait le travail, on récompense l'entrée.
-            if (item.ObstacleKind == ObstacleKind.TrainRamp)
-            {
-                if (prevFrontZ > 0f && frontZ <= 0f)
+                if (!item.HintShown && item.TutorialHint != null &&
+                    box.PrevFrontZ > 34f && box.FrontZ <= 34f)
                 {
-                    item.HitResolved = true;
-                    if (inLane && player.JumpHeight < 1.2f) GM.RegisterRamp();
+                    item.HintShown = true;
+                    if (GM != null) GM.EmitPhrase(item.TutorialHint);
                 }
-                return;
-            }
+                if (box.PrevFrontZ > 0f && box.FrontZ <= 0f)
+                    item.Evaluated = true; // front franchi (zones/vent)
 
-            bool longBlock = item.ObstacleKind == ObstacleKind.Wagon ||
-                             item.ObstacleKind == ObstacleKind.ChristmasTrain;
+                // Trajectoire supportée légitime (rampe suivie, toit
+                // couru, transition rampe -> toit) : les pieds peuvent
+                // laguer le support d'une frame, ce n'est pas un choc.
+                // Exemption STRICTEMENT limitée au volume porteur
+                // (revue C2) : rampe suivie ou train/wagon dont le toit
+                // porte le héros. Un obstacle posé SUR le toit, un mur,
+                // un bonhomme ou une arche restent toujours actifs.
+                bool onSupportPath = player.IsGrounded &&
+                    player.GroundHeight > 0.35f &&
+                    CollisionLogic.IsSupportCarrier(item.ObstacleKind,
+                        item.OnRoof) &&
+                    Mathf.Abs(player.LaneX -
+                        TrackLayout.LaneX(item.Lane)) < 0.98f &&
+                    (item.ObstacleKind == ObstacleKind.TrainRamp ||
+                     (item.TopY > 1.2f &&
+                      player.GroundHeight >= item.TopY - 0.35f &&
+                      player.JumpHeight >= item.TopY - 0.90f));
+                item.FrameOnSupportPath = onSupportPath;
+                item.FrameOverlaps = !item.Resolved && GM != null &&
+                    !player.IsDead && !onSupportPath && !capturePhase &&
+                    CollisionLogic.Overlaps(box, player.LaneX,
+                        player.JumpHeight, playerHeight);
 
-            // Entrée latérale contre un train/wagon déjà à hauteur du joueur.
-            if (longBlock && frontZ <= 0f && z + item.Length * 0.5f > 0f && inLane &&
-                player.JumpHeight < item.TopY - 0.55f && item.Evaluated)
-            {
-                ResolveHit(item, player, true);
-                return;
-            }
-
-            if (item.Evaluated || prevFrontZ <= 0f || frontZ > 0f) return;
-            item.Evaluated = true;
-
-            if (!inLane)
-            {
-                bool adjacentDodge = item.Action == ObstacleAction.Dodge && dx < 2.65f;
-                bool squeezedPast = dx < 1.6f;
-                if ((adjacentDodge || squeezedPast) &&
-                    Mathf.Abs(item.FrontDistance - _lastNearMissDistance) > 2f)
+                bool candidate = !item.Resolved && GM != null &&
+                    !player.IsDead && !capturePhase &&
+                    (item.PendingContact ||
+                     (item.FrameOverlaps && !item.ContactLatched));
+                if (candidate)
                 {
-                    _lastNearMissDistance = item.FrontDistance;
-                    GM.RegisterNearMiss();
+                    ContactKind kind = item.PendingContact
+                        ? item.PendingContactKind
+                        : CollisionLogic.ContactOf(box, player.LaneX);
+                    int priority = CollisionLogic.ContactPriority(
+                        item.ObstacleKind, kind) +
+                        (item.PendingContact ? 5 : 0);
+                    if (priority > bestPriority)
+                    {
+                        bestPriority = priority;
+                        best = item;
+                    }
                 }
-                if (!longBlock) item.HitResolved = true;
-                return;
             }
 
-            bool passed;
-            bool closeCall = false;
-            switch (item.Action)
+            // 2. Résolution : un seul contact par frame (tous sous-pas
+            // confondus). Les autres candidats sont différés avec leur
+            // nature de contact figée.
+            bool budgetFree = _contactResolvedFrame != Time.frameCount;
+            for (int i = 0; i < _items.Count; i++)
             {
-                case ObstacleAction.Jump:
-                    passed = relativeY >= 0.55f;
-                    closeCall = passed && relativeY < 0.92f;
-                    break;
-                case ObstacleAction.Slide:
-                    passed = player.IsSliding && relativeY < 0.35f;
-                    break;
-                default: // Dodge : super saut par-dessus, ou toit de train
-                    if (longBlock)
-                        passed = player.JumpHeight >= item.TopY - 0.55f;
-                    else
-                        passed = relativeY >= 1.78f;
-                    break;
-            }
-
-            if (passed)
-            {
-                // Train/wagon : rester vigilant à l'entrée latérale si le
-                // joueur redescend du toit contre le flanc.
-                if (!longBlock) item.HitResolved = true;
-                GM.RegisterObstaclePassed();
-                if (closeCall && Mathf.Abs(item.FrontDistance - _lastNearMissDistance) > 2f)
+                TrackItem item = _items[i];
+                if (item.Kind != ItemKind.Obstacle || item.Collected)
+                    continue;
+                bool candidate = !item.Resolved && GM != null &&
+                    !player.IsDead && !capturePhase &&
+                    (item.PendingContact ||
+                     (item.FrameOverlaps && !item.ContactLatched));
+                if (!candidate) continue;
+                if (item == best && budgetFree)
                 {
-                    _lastNearMissDistance = item.FrontDistance;
-                    GM.RegisterNearMiss();
+                    _contactResolvedFrame = Time.frameCount;
+                    ContactKind kind = item.PendingContact
+                        ? item.PendingContactKind
+                        : CollisionLogic.ContactOf(item.FrameBox,
+                            player.LaneX);
+                    item.PendingContact = false;
+                    item.ContactLatched = true;
+                    ResolveHit(item, player, item.FrameBox, kind);
                 }
-                return;
+                else if (!item.PendingContact)
+                {
+                    item.PendingContact = true;
+                    item.PendingContactKind = CollisionLogic.ContactOf(
+                        item.FrameBox, player.LaneX);
+                }
             }
 
-            ResolveHit(item, player, item.Action == ObstacleAction.Dodge);
+            // 3. Push-out géométrique + sortie de volume + PrevBox.
+            // Recalculé avec la position APRÈS résolution (une éjection
+            // a pu sortir le héros d'un autre volume, ou l'y pousser).
+            for (int i = 0; i < _items.Count; i++)
+            {
+                TrackItem item = _items[i];
+                if (item.Kind != ItemKind.Obstacle || item.Collected)
+                    continue;
+                ObstacleBox box = item.FrameBox;
+                // Le volume porteur exempté (C2) ne repousse jamais :
+                // transition rampe -> toit pieds encore sous le toit.
+                bool stillOverlaps = !item.Resolved && GM != null &&
+                    !player.IsDead && !capturePhase &&
+                    !item.FrameOnSupportPath &&
+                    CollisionLogic.Overlaps(box, player.LaneX,
+                        player.JumpHeight, playerHeight);
+                if (stillOverlaps &&
+                    CollisionLogic.IsSolid(item.ObstacleKind) &&
+                    !item.OnRoof)
+                {
+                    player.PushOutOfSolid(box.CenterX, box.HalfWidth);
+                }
+                else if (!item.FrameOverlaps && !item.PendingContact)
+                {
+                    // Sortie du volume : un nouveau contact (réentrée
+                    // contre le flanc d'un train) sera réévalué.
+                    item.ContactLatched = false;
+                    RegisterPassedIfNeeded(item, player, box);
+                }
+                item.PrevFrontZ = box.FrontZ;
+                item.PrevBackZ = box.BackZ;
+                item.HasPrevBox = true;
+            }
         }
 
-        private void ResolveHit(TrackItem item, PlayerController player, bool heavy)
+        /// <summary>Obstacle franchi proprement / frôlement / entrée rampe.</summary>
+        private void RegisterPassedIfNeeded(TrackItem item,
+            PlayerController player, ObstacleBox box)
         {
-            item.HitResolved = true;
+            if (GM == null || item.PassedCounted) return;
+
+            if (item.ObstacleKind == ObstacleKind.TrainRamp)
+            {
+                if (box.PrevFrontZ > 0f && box.FrontZ <= 0f)
+                {
+                    item.PassedCounted = true;
+                    float rampDx = Mathf.Abs(player.LaneX -
+                        TrackLayout.LaneX(item.Lane));
+                    if (rampDx < 0.98f && player.JumpHeight < 1.2f)
+                        GM.RegisterRamp();
+                }
+                return;
+            }
+
+            if (box.BackZ >= -CollisionLogic.PlayerHalfDepth) return;
+            item.PassedCounted = true;
+            if (item.Resolved) return;
+
+            float dx = Mathf.Abs(player.LaneX - box.CenterX);
+            if (dx < 1.7f) GM.RegisterObstaclePassed();
+            bool adjacentDodge = item.Action == ObstacleAction.Dodge &&
+                Mathf.Abs(player.CurrentLane - item.Lane) == 1 &&
+                dx < 2.65f;
+            if (adjacentDodge &&
+                Mathf.Abs(item.FrontDistance - _lastNearMissDistance) > 2f)
+            {
+                _lastNearMissDistance = item.FrontDistance;
+                GM.RegisterNearMiss();
+            }
+        }
+
+        private void ResolveHit(TrackItem item, PlayerController player,
+            ObstacleBox box, ContactKind contact)
+        {
+            int safeLane = FindSafeEjectLane(item, player);
             string cause = CrashCause(item);
-            HitOutcome outcome = player.RegisterHit(heavy, cause);
-            bool longBlock = item.ObstacleKind == ObstacleKind.Wagon ||
-                             item.ObstacleKind == ObstacleKind.ChristmasTrain;
+            HitOutcome outcome = player.RegisterHit(item.ObstacleKind,
+                contact, cause, safeLane, box.CenterX, box.HalfWidth);
+            bool smashable = CollisionLogic.IsSmashable(item.ObstacleKind);
             switch (outcome)
             {
                 case HitOutcome.Smashed:
-                    if (!longBlock) item.Object.SetActive(false);
+                    // Seuls les cassables sont détruits ; un solide ne
+                    // disparaît jamais et ne se traverse jamais.
+                    if (smashable)
+                    {
+                        item.Resolved = true;
+                        item.Object.SetActive(false);
+                    }
                     GM.RegisterObstacleSmashed();
                     break;
                 case HitOutcome.ShieldAbsorbed:
-                    if (!longBlock) item.Object.SetActive(false);
-                    break;
                 case HitOutcome.Stumbled:
-                    // On traverse l'obstacle court en trébuchant ; le train
-                    // reste, mais HitResolved empêche tout second choc.
-                    if (!longBlock) item.Object.SetActive(false);
+                    if (smashable)
+                    {
+                        item.Resolved = true;
+                        item.Object.SetActive(false);
+                    }
+                    // Solide : il reste en place, le héros a été éjecté
+                    // latéralement par PlayerController ; le verrou de
+                    // contact se réarme à la sortie du volume.
                     break;
                 case HitOutcome.Fatal:
+                    item.Resolved = true;
                     // Capture animée par le poursuivant (il appelle GameOver
                     // après l'étreinte, même cause) ; repli immédiat sinon.
                     if (ChaserController.Instance == null) GM.GameOver(cause);
                     break;
-                default: // PassedGrace : on traverse sans pénalité
+                default: // PassedGrace / Ejected : rien à détruire
                     break;
             }
+        }
+
+        /// <summary>
+        /// Voie d'éjection sûre à côté d'un solide : voie adjacente sans
+        /// aucun volume d'obstacle recouvrant le héros à z = 0 (les 3
+        /// voies sont vérifiées, pas seulement la voie cible du joueur).
+        /// -2 si aucune : la décision devient fatale (pas de traversée).
+        /// </summary>
+        private int FindSafeEjectLane(TrackItem obstacle,
+            PlayerController player)
+        {
+            float offset = player.LaneX - TrackLayout.LaneX(obstacle.Lane);
+            int preferred = offset > 0.2f ? 1 : (offset < -0.2f ? -1
+                : (obstacle.Lane <= 0 ? 1 : -1));
+            float playerHeight = player.IsSliding
+                ? CollisionLogic.SlidingHeight
+                : CollisionLogic.StandingHeight;
+
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                int direction = attempt == 0 ? preferred : -preferred;
+                // Jamais d'éjection à travers le solide (revue M1) : si
+                // le héros est décalé d'un côté (coin/flanc), seul ce
+                // côté est permis ; l'autre traverserait le volume.
+                if (!CollisionLogic.EjectDirectionAllowed(offset, direction))
+                    continue;
+                int lane = obstacle.Lane + direction;
+                if (lane < -1 || lane > 1) continue;
+                float candidateX = TrackLayout.LaneX(lane);
+                bool blocked = false;
+                for (int i = 0; i < _items.Count && !blocked; i++)
+                {
+                    TrackItem other = _items[i];
+                    if (other == obstacle || other.Kind != ItemKind.Obstacle ||
+                        other.Collected || other.Resolved) continue;
+                    ObstacleBox otherBox = BoxOf(other);
+                    // Solide dont le front arrive dans la voie d'éjection
+                    // dans les 0,8 s (revue M1, horizon TEMPOREL : à
+                    // 44 m/s cela fait 35 m, pas 6 m fixes ; un train
+                    // ARRIVANT se rapproche Ratio fois plus vite, son
+                    // horizon est allongé d'autant) : éjecter là serait
+                    // un choc de face fatal quasi immédiat sans temps
+                    // de réaction, voie refusée aussi.
+                    float ratio = other.ObstacleView != null &&
+                        other.ObstacleView.Motion ==
+                            ObstacleMotion.IncomingTrain
+                        ? other.ObstacleView.MotionRatio : 1f;
+                    float horizon = CollisionLogic.EjectHorizon(
+                        CurrentSpeed, ratio,
+                        CollisionLogic.IsSolid(other.ObstacleKind));
+                    if (otherBox.FrontZ > horizon || otherBox.BackZ < -0.45f)
+                        continue;
+                    // Boîte ramenée à z = 0 pour le test de voie (pour un
+                    // solide en approche, on simule son arrivée).
+                    if (otherBox.FrontZ > 0.45f)
+                    {
+                        otherBox.FrontZ = 0f;
+                        otherBox.BackZ = other.Length;
+                    }
+                    otherBox.PrevFrontZ = otherBox.FrontZ;
+                    otherBox.PrevBackZ = otherBox.BackZ;
+                    if (CollisionLogic.Overlaps(otherBox, candidateX,
+                            player.JumpHeight, playerHeight))
+                        blocked = true;
+                }
+                if (!blocked) return lane;
+            }
+            return -2;
         }
 
         private string CrashCause(TrackItem item)
@@ -559,6 +905,68 @@ namespace PereNoelDash
             return count;
         }
 
+        /// <summary>
+        /// QA/playtest uniquement (Qa31Director) : pose un obstacle réel
+        /// (même SpawnObstacle + AABB balayée que la génération) dont le
+        /// FRONT est à frontAheadMeters devant le joueur. incoming=true
+        /// relie le mouvement train arrivant (ratio planificateur).
+        /// N'est appelé par aucun code de gameplay.
+        /// </summary>
+        public ObstacleView DebugSpawnObstacle(ObstacleKind kind, int lane,
+            float frontAheadMeters, float length, bool hasRamp, bool incoming)
+        {
+            float frontDistance = TrackDistance + frontAheadMeters;
+            var planned = new PlannedObstacle
+            {
+                Distance = frontDistance + length * 0.5f,
+                Lane = lane,
+                Kind = kind,
+                Length = length,
+                HasRamp = hasRamp,
+                OnRoof = false,
+                Variant = 0,
+            };
+            TrackItem item = SpawnObstacle(planned);
+            if (hasRamp && kind == ObstacleKind.ChristmasTrain)
+            {
+                SpawnObstacle(new PlannedObstacle
+                {
+                    Distance = frontDistance - 2.6f,
+                    Lane = lane,
+                    Kind = ObstacleKind.TrainRamp,
+                    Length = TrackPlanner.DefaultLength(ObstacleKind.TrainRamp),
+                    HasRamp = false,
+                    OnRoof = false,
+                    Variant = 0,
+                });
+            }
+            ObstacleView view = item != null ? item.ObstacleView : null;
+            if (view != null && incoming)
+            {
+                var descriptor = new MotionDescriptor
+                {
+                    Kind = kind,
+                    Lane = lane,
+                    Length = length,
+                    BeatDistance = frontDistance,
+                    Motion = ObstacleMotion.IncomingTrain,
+                    Speed = 7f,
+                    Ratio = 1.4f,
+                    Amplitude = 0f,
+                    Phase = 0f,
+                    SourceLane = lane,
+                    Golden = false,
+                };
+                view.ApplyMotion(descriptor,
+                    French ? "⚠ TRAIN !" : "⚠ TRAIN!");
+            }
+            else if (view != null)
+            {
+                view.MarkStatic();
+            }
+            return view;
+        }
+
         /// <summary>Reprise après crash : dégage les obstacles devant le joueur.</summary>
         public void ClearObstaclesAhead(float meters)
         {
@@ -566,9 +974,8 @@ namespace PereNoelDash
             {
                 TrackItem item = _items[i];
                 if (item.Kind != ItemKind.Obstacle) continue;
-                float z = item.Transform.position.z;
-                float frontZ = z - item.Length * 0.5f;
-                float backZ = z + item.Length * 0.5f;
+                float frontZ = EffectiveFrontZ(item);
+                float backZ = frontZ + item.Length;
                 if (backZ > -2f && frontZ < meters)
                 {
                     _items.RemoveAt(i);
@@ -901,7 +1308,11 @@ namespace PereNoelDash
             item.PoolKey = key;
             item.FrontDistance = planned.Distance - length * 0.5f;
             item.BackDistance = planned.Distance + length * 0.5f;
+            if (view != null) view.FrontDistance = item.FrontDistance;
             item.PrevZ = obj.transform.position.z;
+            item.PrevFrontZ = obj.transform.position.z - length * 0.5f;
+            item.PrevBackZ = obj.transform.position.z + length * 0.5f;
+            item.HasPrevBox = true;
             PrepareItemCulling(item);
             ApplyItemCulling(item, obj.transform.position.z);
             _items.Add(item);
@@ -1473,7 +1884,15 @@ namespace PereNoelDash
             TrackItem item = _itemPool.Count > 0 ? _itemPool.Pop() : new TrackItem();
             item.Evaluated = false;
             item.Collected = false;
-            item.HitResolved = false;
+            item.ContactLatched = false;
+            item.PendingContact = false;
+            item.FrameOverlaps = false;
+            item.FrameOnSupportPath = false;
+            item.Resolved = false;
+            item.PassedCounted = false;
+            item.HasPrevBox = false;
+            item.PrevFrontZ = 0f;
+            item.PrevBackZ = 0f;
             item.TutorialHint = null;
             item.HintShown = false;
             item.Magnetized = false;

@@ -78,9 +78,7 @@ namespace PereNoelDash
         public event Action<CharacterId> OnCharacterChanged;
         public event Action<CharacterId> OnCharacterUnlocked;
 
-        private const float PhraseCooldownSeconds = 5f;
         private const string KeyPrefix = "frost:";
-        private float _lastPhraseTime = -10f;
         private int _giftsThisRun;
         private bool _eventsWired;
         private GameManager _wiredManager;
@@ -88,11 +86,6 @@ namespace PereNoelDash
         private float _powerCooldownRemaining;
 
         private GameManager GM { get { return GameManager.Instance; } }
-        private bool French
-        {
-            get { return GM != null ? GM.Language != "en" : Language != "en"; }
-        }
-
         private void Awake()
         {
             PreviewCharacterId = -1;
@@ -120,7 +113,6 @@ namespace PereNoelDash
                 _wiredManager.OnRunStarted -= HandleRunStarted;
                 _wiredManager.OnCollect -= HandleCollect;
                 _wiredManager.OnNearMiss -= HandleNearMiss;
-                _wiredManager.OnCrash -= HandleCrash;
                 _wiredManager.OnGameOver -= HandleGameOver;
                 _wiredManager.OnStateChanged -= HandleStateChanged;
             }
@@ -134,7 +126,6 @@ namespace PereNoelDash
             GM.OnRunStarted += HandleRunStarted;
             GM.OnCollect += HandleCollect;
             GM.OnNearMiss += HandleNearMiss;
-            GM.OnCrash += HandleCrash;
             GM.OnGameOver += HandleGameOver;
             GM.OnStateChanged += HandleStateChanged;
             _eventsWired = true;
@@ -157,6 +148,10 @@ namespace PereNoelDash
         {
             if (!CharacterCatalog.IsValid(id)) return false;
             if (CharacterCatalog.Get(id).IsFree) return true;
+            // Club Frost / Pass de saison actif : accès rapide temporaire à
+            // tous les héros (droit lu en direct, jamais persisté : à
+            // l'expiration seuls les déblocages gagnés/achetés restent).
+            if (PremiumAccess.Entitlements.AllCharactersUnlocked) return true;
             return SaveManager.Data.OwnedSkins.Contains(UnlockKey(id));
         }
 
@@ -243,12 +238,10 @@ namespace PereNoelDash
                 if (GM.State == GameState.CharacterSelect)
                 {
                     if (Animator != null) Animator.PlayPresent();
-                    Speak(SignaturePhrase(id), true);
                 }
                 else if (GM.State == GameState.Home)
                 {
                     if (Animator != null) Animator.PlaySignature();
-                    Speak(SignaturePhrase(id), true);
                 }
             }
 
@@ -277,7 +270,6 @@ namespace PereNoelDash
             _previewSkin = skinIndex >= 0 ? skinIndex : EquippedSkinFor(id);
             RefreshModel();
             if (Animator != null) Animator.PlayPresent();
-            Speak(SignaturePhrase(id), true);
         }
 
         private int _previewSkin;
@@ -323,7 +315,6 @@ namespace PereNoelDash
                 (GM.State == GameState.CharacterSelect || GM.State == GameState.Home))
             {
                 if (Animator != null) Animator.PlaySignature();
-                Speak(SignaturePhrase(id), true);
             }
             if (changed)
             {
@@ -490,41 +481,9 @@ namespace PereNoelDash
                     if (GM.Player != null) GM.Player.ApplyPowerUp(PowerUpType.Magnet);
                     EconomyManager.Instance.AddGifts(Mathf.Max(1, mods.MysteryGiftValue));
                     if (Animator != null) Animator.PlayCollect();
-                    Speak(French ? "Cadeau mystère, ho ho ho !" : "Mystery gift, ho ho ho!", true);
                     break;
             }
             return true;
-        }
-
-        // ================= phrases =================
-
-        /// <summary>Phrase signature (sélection/victoire) dans la langue courante.</summary>
-        public string SignaturePhrase(CharacterId id)
-        {
-            CharacterDefinition def = CharacterCatalog.Get(id);
-            return French ? def.SignatureFr : def.SignatureEn;
-        }
-
-        /// <summary>Phrase contextuelle : 0 signature, 1 frôlement, 2 collecte, 3 crash, 4 victoire.</summary>
-        public string PhraseFor(CharacterId id, int index)
-        {
-            CharacterDefinition def = CharacterCatalog.Get(id);
-            string[] phrases = French ? def.PhrasesFr : def.PhrasesEn;
-            if (phrases == null || phrases.Length == 0) return null;
-            return phrases[Mathf.Clamp(index, 0, phrases.Length - 1)];
-        }
-
-        private string Phrase(int index)
-        {
-            return PhraseFor(SelectedCharacter, index);
-        }
-
-        private void Speak(string text, bool force = false)
-        {
-            if (string.IsNullOrEmpty(text) || GM == null) return;
-            if (!force && Time.unscaledTime - _lastPhraseTime < PhraseCooldownSeconds) return;
-            _lastPhraseTime = Time.unscaledTime;
-            GM.EmitPhrase(text);
         }
 
         // ================= persistance =================
@@ -613,7 +572,6 @@ namespace PereNoelDash
             _powerCharge = 0f;
             _powerCooldownRemaining = 0f;
             PreviewCharacterId = -1;
-            Speak(SignaturePhrase(SelectedCharacter), true);
         }
 
         private void HandleCollect(CollectibleType type, PowerUpType powerUp)
@@ -623,7 +581,6 @@ namespace PereNoelDash
                 case CollectibleType.GoldenGift:
                     AddPowerCharge(0.25f);
                     if (Animator != null) Animator.PlayCollect();
-                    Speak(Phrase(2), true);
                     break;
                 case CollectibleType.Star:
                     AddPowerCharge(0.10f);
@@ -635,7 +592,6 @@ namespace PereNoelDash
                     if (_giftsThisRun % 12 == 0)
                     {
                         if (Animator != null) Animator.PlayCollect();
-                        Speak(Phrase(2));
                     }
                     break;
                 case CollectibleType.PowerUp:
@@ -649,19 +605,12 @@ namespace PereNoelDash
         {
             AddPowerCharge(0.08f);
             if (Animator != null) Animator.PlayFear(0.55f);
-            Speak(Phrase(1));
-        }
-
-        private void HandleCrash(string cause)
-        {
-            Speak(Phrase(3), true);
         }
 
         private void HandleGameOver(int score, bool newRecord)
         {
             if (newRecord)
             {
-                Speak(Phrase(4), true);
                 if (Animator != null) Animator.PlayVictory();
             }
         }

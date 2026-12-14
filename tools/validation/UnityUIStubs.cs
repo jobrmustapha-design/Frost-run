@@ -612,6 +612,8 @@ namespace UnityEngine.UI
         public void PopulateUIVertex(ref UIVertex vertex, int i) { }
         public void SetUIVertex(UIVertex vertex, int i) { }
         public void FillMesh(Mesh mesh) { }
+        public void GetUIVertexStream(List<UIVertex> stream) { }
+        public void AddUIVertexTriangleStream(List<UIVertex> verts) { }
     }
     public struct UIVertex
     {

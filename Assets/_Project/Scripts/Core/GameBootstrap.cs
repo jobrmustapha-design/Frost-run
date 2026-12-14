@@ -14,13 +14,24 @@ namespace PereNoelDash
     /// d'ombres et image délavée).
     ///
     /// Direction artistique « nuit de Noël cinématographique » :
-    ///  - Post-traitement URP créé par code : Bloom (guirlandes/étoiles),
-    ///    Vignette douce, saturation/contraste, Tonemapping ACES,
-    ///    balance des blancs légèrement froide, aberration chromatique
-    ///    subtile qui monte avec la vitesse.
-    ///  - Lune dorée chaude en lumière principale, ambiance nuit bleue
-    ///    trilight, brouillard atmosphérique, rim light cyan derrière le
-    ///    héros + fill chaud près de la caméra (aucune ombre additionnelle).
+    ///  - Post-traitement URP créé par code : Bloom sélectif
+    ///    (guirlandes/étoiles), Vignette, contraste/saturation,
+    ///    Tonemapping ACES, LiftGammaGain (ombres froides, hautes
+    ///    lumières chaudes), balance des blancs, aberration
+    ///    chromatique subtile qui monte avec la vitesse.
+    ///  - Lune dorée chaude en lumière principale BASSE et latérale
+    ///    (modelé + longues ombres), ambiance trilight CONTENUE,
+    ///    brouillard atmosphérique assombri, rim light cyan derrière
+    ///    le héros + fill chaud près de la caméra (aucune ombre
+    ///    additionnelle).
+    /// REFONTE 3.1 (retour Mustapha : 3.0.0 « trop ancienne ») : le
+    /// diagnostic des captures Redmi est un éclairage PLAT — ambiance
+    /// trilight si forte qu'elle effaçait le modelé du soleil, ombres
+    /// à 62 % quasi invisibles, fill qui délavant le héros, fog clair
+    /// qui voilait le fond, bloom à seuil bas qui lavait l'image.
+    /// Correction : ratio clé/ambiance cinématographique (soleil
+    /// renforcé, ambiance divisée ~2, ombres franches), profondeur
+    /// atmosphérique sombre, étalonnage split-tone chaud/froid.
     ///  - Ciel procédural sans fog (Sprites/Default) : dôme dégradé,
     ///    étoiles scintillantes, lune + halo, aurore boréale discrète
     ///    (Royaume de glace). Suit la caméra en X/Z, coût quasi nul.
@@ -51,6 +62,57 @@ namespace PereNoelDash
         // Cadrage menu (héros face caméra) et constantes de feel.
         private static readonly Vector3 MenuCameraPos = new Vector3(0f, 2.6f, -6.2f);
         private static readonly Vector3 MenuLookPos = new Vector3(0f, 1.15f, 0f);
+
+        /// <summary>
+        /// Cadrage présentation 3.1 par écran et par format : le héros
+        /// entier tient dans la fenêtre libre de l'UI (sélection : entre
+        /// bulle signature et indice de rotation ; accueil : entre
+        /// pastille record et chip héros, layouts UIManager). Sur écran
+        /// court (1080x1920 / 720x1280, aspect 1,78) la fenêtre est plus
+        /// basse : caméra reculée et point visé abaissé (héros remonté
+        /// dans le cadre). Sur écran long (1080x2400, aspect 2,22),
+        /// cadrage plus proche, héros en grand. Interpolation continue
+        /// entre les deux ; la caméra de course n'est pas concernée.
+        /// </summary>
+        private void MenuFraming(out float cameraY, out float cameraZ, out float lookY)
+        {
+            // Portrait : aspect = hauteur/largeur (1,78 court -> 2,22 long).
+            // L'ancien width/height clampait t à 1 : cadrage écran court
+            // partout, héros plus petit sur Redmi (revue visuelle P0-1).
+            float aspect = Screen.width > 0
+                ? (float)Screen.height / Screen.width : 1.78f;
+            float t = Mathf.Clamp01((2.22f - aspect) / (2.22f - 1.78f));
+            // Écrans plus courts que 16:9 (tablette portrait, pliable
+            // ouvert ~1,33) : t sature à 1, on recule encore pour
+            // garder les marges tête/pieds au lieu de rogner le héros.
+            float shortExtra = Mathf.Clamp(1.78f - aspect, 0f, 0.55f) * 1.35f;
+            switch (_game != null ? _game.State : GameState.Home)
+            {
+                case GameState.CharacterSelect:
+                    cameraY = 2.55f;
+                    cameraZ = Mathf.Lerp(-5.9f, -6.9f, t) - shortExtra;
+                    lookY = Mathf.Lerp(0.86f, 0.74f, t);
+                    break;
+                case GameState.Home:
+                case GameState.Boot:
+                // Boutique/game over : même fenêtre libre que l'accueil.
+                // Avant, ils retombaient sur le cadrage fixe -6,2 sans
+                // correction d'aspect ni marge pieds (P0-1 résiduel).
+                case GameState.Shop:
+                case GameState.GameOver:
+                    cameraY = 2.6f;
+                    // Recul +0,3 : marge garantie sous les pieds (rebond
+                    // inclus) au-dessus du chip héros, formats court/long.
+                    cameraZ = Mathf.Lerp(-6.85f, -7.85f, t) - shortExtra;
+                    lookY = 1.0f;
+                    break;
+                default:
+                    cameraY = MenuCameraPos.y;
+                    cameraZ = MenuCameraPos.z;
+                    lookY = MenuLookPos.y;
+                    break;
+            }
+        }
         private static readonly Color GoldenMoon = new Color(1f, 0.80f, 0.55f);
         private static readonly Color RimColor = new Color(0.42f, 0.72f, 1f);
         private static readonly Color FillColor = new Color(1f, 0.70f, 0.42f);
@@ -58,9 +120,17 @@ namespace PereNoelDash
         private GameManager _game;
         private Camera _camera;
         private Light _sun;
+        private Light _rim;
         private Light _fill;
+        private float _dayFactor;
+        private GameObject _moon;
+        private GameObject _moonGlow;
+        private Material _moonMaterial;
+        private Material _moonGlowMaterial;
         private Transform _sky;
         private GameObject _aurora;
+        private Material _auroraMaterial;
+        private Material _auroraMaterial2;
         private Material _starMaterial;
         private string _starColorProperty = "_Color";
         private Mesh _domeMesh;
@@ -94,6 +164,10 @@ namespace PereNoelDash
             // + régulation Auto (remplace l'ancien cap 60 en dur).
             FrameRateManager.Ensure();
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
+            // AdMob réel 3.1 : UMP (RGPD) puis SDK puis préchargement de
+            // la pub récompensée volontaire. Sans effet hors mobile ;
+            // repli simulation TEST étiquetée si indisponible.
+            RewardedAdService.EnsureAdMobInitialized();
 
             if (UseTunedFraming)
             {
@@ -102,6 +176,13 @@ namespace PereNoelDash
             }
 
             SaveManager.Load();
+            // Expiration abonnement : retirer les clés unlock premium si
+            // le droit a expiré pendant l'absence (revue P0-1). Accéder
+            // d'abord à Subscriptions crée le service (le getter
+            // réconcilie) ; ReconcilePremiumGrants seul était un no-op
+            // tant que le service n'existait pas.
+            _ = AdminStore.Subscriptions;
+            AdminStore.ReconcilePremiumGrants();
             BuildCameraAndLights();
             BuildPostProcessing();
             BuildSky();
@@ -198,24 +279,37 @@ namespace PereNoelDash
                 _sun = sunGo.AddComponent<Light>();
                 _sun.type = LightType.Directional;
             }
-            _sun.intensity = 1.18f;
+            // 3.1 : soleil bas et latéral (42°/-48°) = modelé franc,
+            // ombres longues lisibles sur la piste, héros détaché du sol.
+            _sun.intensity = 1.62f;
             _sun.color = GoldenMoon;
             _sun.shadows = LightShadows.Soft;
-            _sun.shadowStrength = 0.62f;
-            _sun.shadowBias = 0.03f;
-            _sun.shadowNormalBias = 0.5f;
-            _sun.transform.rotation = Quaternion.Euler(50f, -35f, 0f);
+            _sun.shadowStrength = 0.84f;
+            _sun.shadowBias = 0.02f;
+            _sun.shadowNormalBias = 0.35f;
+            _sun.transform.rotation = Quaternion.Euler(42f, -48f, 0f);
             RenderSettings.sun = _sun;
+            // Budget lumières additionnelles URP = 3/objet : soleil
+            // (principal) + rim + fill = 2 additionnelles en course/
+            // accueil. En sélection, l'UI éteint rim+fill et allume
+            // clé+rim portrait (2). Les portraits HeroPortraitProvider
+            // vivent sur le layer 31 avec leur propre trio : exclure
+            // ce layer des lumières de scène, sinon soleil/rim/fill
+            // s'y ajoutent et la limite de 3 en éjecte une au hasard.
+            const int portraitLayerMask = 1 << 31;
+            _sun.cullingMask &= ~portraitLayerMask;
 
             // Rim cyan depuis l'horizon (derrière le héros) : détache la
             // silhouette du fond bleu nuit. Sans ombres, coût faible.
             var rimGo = new GameObject("Rim Light");
             var rim = rimGo.AddComponent<Light>();
+            _rim = rim;
             rim.type = LightType.Directional;
             rim.color = RimColor;
-            rim.intensity = 0.55f;
+            rim.intensity = 0.90f;
             rim.shadows = LightShadows.None;
-            rimGo.transform.rotation = Quaternion.Euler(16f, 158f, 0f);
+            rim.cullingMask &= ~(1 << 31);
+            rimGo.transform.rotation = Quaternion.Euler(13f, 162f, 0f);
 
             // Fill chaud près de la caméra (lanterne) : visage en menu,
             // dos du héros et neige du premier plan en course. Suit la
@@ -224,24 +318,31 @@ namespace PereNoelDash
             _fill = fillGo.AddComponent<Light>();
             _fill.type = LightType.Point;
             _fill.color = FillColor;
-            _fill.intensity = 4.2f;
-            _fill.range = 11f;
+            // 3.1 : fill contenu (4,2 -> 2,4, portée 11 -> 8) : il
+            // délavant le visage/dos du héros et écrasait le modelé.
+            _fill.intensity = 2.4f;
+            _fill.range = 8f;
             _fill.shadows = LightShadows.None;
+            _fill.cullingMask &= ~(1 << 31);
             fillGo.transform.position = new Vector3(0f, 3.1f, -3.4f);
 
             // Ambiance nuit bleue trilight (retintée par circuit ensuite).
+            // 3.1 : ambiance divisée ~2 et écart ciel/sol creusé — le
+            // soleil redevient la source qui sculpte les volumes.
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.30f, 0.44f, 0.80f);
-            RenderSettings.ambientEquatorColor = new Color(0.20f, 0.27f, 0.47f);
-            RenderSettings.ambientGroundColor = new Color(0.10f, 0.13f, 0.24f);
-            RenderSettings.reflectionIntensity = 1f;
+            RenderSettings.ambientSkyColor = new Color(0.16f, 0.24f, 0.46f);
+            RenderSettings.ambientEquatorColor = new Color(0.10f, 0.14f, 0.26f);
+            RenderSettings.ambientGroundColor = new Color(0.045f, 0.06f, 0.12f);
+            RenderSettings.reflectionIntensity = 1.05f;
 
             // Brouillard atmosphérique : la piste se perd dans la nuit,
             // les guirlandes lointaines deviennent des halos.
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogStartDistance = 26f;
-            RenderSettings.fogEndDistance = 92f;
+            // 3.1 : début reculé (premier plan net et contrasté), fin
+            // repoussée (couches de profondeur lisibles plus loin).
+            RenderSettings.fogStartDistance = 30f;
+            RenderSettings.fogEndDistance = 108f;
             RenderSettings.fogColor = DesignSystem.Hex(0x1B3A66);
         }
 
@@ -263,39 +364,54 @@ namespace PereNoelDash
             _runtimeProfile.name = "FrostRun_RuntimeVolume";
             _runtimeProfile.hideFlags = HideFlags.DontSave;
 
-            // Bloom : seuil bas pour que guirlandes/étoiles (émission
-            // 1.5-3) rayonnent, intensité modérée pour rester premium.
+            // Bloom SÉLECTIF (3.1) : seuil relevé (0,72 -> 0,88) pour
+            // que seules les vraies sources (guirlandes, étoiles, or)
+            // rayonnent — avant, tout le premier plan bavait en halo
+            // laiteux. Intensité/scatter relevés pour un halo ample.
             var bloom = _runtimeProfile.Add<Bloom>(true);
-            bloom.threshold.Override(0.72f);
-            bloom.intensity.Override(0.55f);
-            bloom.scatter.Override(0.62f);
-            bloom.tint.Override(new Color(1f, 0.96f, 0.90f));
+            bloom.threshold.Override(0.88f);
+            bloom.intensity.Override(0.62f);
+            bloom.scatter.Override(0.70f);
+            bloom.tint.Override(new Color(1f, 0.95f, 0.88f));
             bloom.highQualityFiltering.Override(false); // perf mobile
 
             var vignette = _runtimeProfile.Add<Vignette>(true);
-            vignette.color.Override(new Color(0.03f, 0.05f, 0.13f));
-            vignette.intensity.Override(0.32f);
-            vignette.smoothness.Override(0.5f);
+            vignette.color.Override(new Color(0.02f, 0.035f, 0.10f));
+            vignette.intensity.Override(0.38f);
+            vignette.smoothness.Override(0.45f);
             vignette.rounded.Override(true);
 
             var colors = _runtimeProfile.Add<ColorAdjustments>(true);
-            colors.postExposure.Override(0.02f); // compense le rolloff ACES
-            colors.contrast.Override(14f);
-            colors.saturation.Override(16f);
+            // Exposition relevée : compense l'ambiance contenue 3.1,
+            // le héros reste lumineux, les ombres deviennent profondes.
+            colors.postExposure.Override(0.12f);
+            colors.contrast.Override(23f);
+            colors.saturation.Override(21f);
+            colors.hueShift.Override(0f);
 
             // ACES : hautes lumières filmiques, la neige ne brûle plus.
             var tonemapping = _runtimeProfile.Add<Tonemapping>(true);
             tonemapping.mode.Override(TonemappingMode.ACES);
 
-            // Nuit légèrement froide : le chaud des guirlandes ressort.
+            // Split-tone cinématographique (3.1) : ombres froides
+            // bleues légèrement écrasées, tons moyens neutres chauds,
+            // hautes lumières dorées — la signature « nuit de Noël »
+            // des films d'animation premium, en un seul passage LUT.
+            var liftGammaGain = _runtimeProfile.Add<LiftGammaGain>(true);
+            liftGammaGain.lift.Override(new Vector4(0.88f, 0.96f, 1.12f, -0.018f));
+            liftGammaGain.gamma.Override(new Vector4(1.02f, 1.0f, 0.98f, 0.015f));
+            liftGammaGain.gain.Override(new Vector4(1.05f, 1.0f, 0.93f, 0.02f));
+
+            // Nuit à peine froide (3.1 : -12 -> -6, la dominante
+            // turquoise des captures 3.0.0 venait aussi de là).
             var whiteBalance = _runtimeProfile.Add<WhiteBalance>(true);
-            whiteBalance.temperature.Override(-12f);
-            whiteBalance.tint.Override(2f);
+            whiteBalance.temperature.Override(-6f);
+            whiteBalance.tint.Override(1f);
 
             // Aberration chromatique quasi invisible au repos, monte avec
             // la vitesse (pilotée en LateUpdate, sans allocation).
             _chroma = _runtimeProfile.Add<ChromaticAberration>(true);
-            _chroma.intensity.Override(0.05f);
+            _chroma.intensity.Override(0.02f);
 
             Volume volume = FindAnyObjectByType<Volume>();
             if (volume == null)
@@ -393,19 +509,38 @@ namespace PereNoelDash
 
         /// <summary>Retinte le dôme selon le circuit (horizon = brouillard,
         /// zénith = ciel profond, sous l'horizon = sol sombre).</summary>
-        private void TintSkyDome(Color sky, Color fog, Color ground)
+        private void TintSkyDome(Color sky, Color fog, Color ground, float day)
         {
             if (_domeMesh == null || _domeColors == null) return;
             Vector3[] vertices = _domeMesh.vertices;
-            Color zenith = Color.Lerp(sky, Color.black, 0.64f); // nuit profonde
+            // Jour : zénith bleu franc (avant : assombri à 74 % même en
+            // plein désert/île, le ciel restait nocturne au-dessus
+            // d'un sol diurne). Nuit : nuit profonde inchangée.
+            Color zenith = Color.Lerp(sky, Color.black,
+                Mathf.Lerp(0.74f, 0.06f, day));
             Color horizon = Color.Lerp(fog, sky, 0.60f);
-            Color below = Color.Lerp(ground, Color.black, 0.55f);
+            // Bande de lueur chaude juste au-dessus de l'horizon
+            // (3.1) : le fond de piste baigne dans une lumière de
+            // crépuscule, les silhouettes se découpent dessus.
+            Color glowBand = Color.Lerp(horizon, GoldenMoon,
+                Mathf.Lerp(0.34f, 0.12f, day));
+            Color below = Color.Lerp(ground, Color.black,
+                Mathf.Lerp(0.62f, 0.25f, day));
             for (int i = 0; i < vertices.Length; i++)
             {
                 float h = vertices[i].y / 115f; // -1..1
-                Color c = h >= 0f
-                    ? Color.Lerp(horizon, zenith, Mathf.Pow(Mathf.Clamp01(h * 1.6f), 0.65f))
-                    : Color.Lerp(horizon, below, Mathf.Clamp01(-h * 3f));
+                Color c;
+                if (h >= 0f)
+                {
+                    c = Color.Lerp(horizon, zenith,
+                        Mathf.Pow(Mathf.Clamp01(h * 1.45f), 0.58f));
+                    float band = Mathf.Exp(-Mathf.Pow((h - 0.045f) / 0.075f, 2f));
+                    c = Color.Lerp(c, glowBand, band * 0.55f);
+                }
+                else
+                {
+                    c = Color.Lerp(horizon, below, Mathf.Clamp01(-h * 3f));
+                }
                 c.a = 1f;
                 _domeColors[i] = c;
             }
@@ -414,7 +549,7 @@ namespace PereNoelDash
 
         private void BuildStars(Shader shader)
         {
-            const int count = 420;
+            const int count = 680;
             const float radius = 108f;
             var rng = new System.Random(20261225);
             var vertices = new Vector3[count * 4];
@@ -430,7 +565,7 @@ namespace PereNoelDash
             {
                 // Bande visible en portrait comme en paysage, plus dense
                 // et plus brillante vers le haut du ciel.
-                float azimuth = Mathf.Lerp(-0.62f, 0.62f, (float)rng.NextDouble());
+                float azimuth = Mathf.Lerp(-0.85f, 0.85f, (float)rng.NextDouble());
                 float elevation = 0.03f + Mathf.Pow((float)rng.NextDouble(), 0.7f) * 0.85f;
                 var dir = new Vector3(
                     Mathf.Sin(azimuth) * Mathf.Cos(elevation),
@@ -439,7 +574,7 @@ namespace PereNoelDash
                 Vector3 center = dir * radius;
                 Vector3 right = Vector3.Cross(Vector3.up, dir).normalized;
                 Vector3 up = Vector3.Cross(dir, right);
-                float size = 0.16f + Mathf.Pow((float)rng.NextDouble(), 2.2f) * 0.55f;
+                float size = 0.11f + Mathf.Pow((float)rng.NextDouble(), 2.6f) * 0.52f;
                 float alpha = Mathf.Lerp(0.25f, 1f, Mathf.Clamp01(elevation * 1.8f))
                               * (0.55f + 0.45f * (float)rng.NextDouble());
                 Color tint = tints[rng.Next(tints.Length)];
@@ -483,6 +618,7 @@ namespace PereNoelDash
 
             // Halo doux (texture radiale générée, mise en cache locale).
             var glowGo = new GameObject("Moon Glow");
+            _moonGlow = glowGo;
             glowGo.transform.SetParent(_sky, false);
             glowGo.transform.localPosition = center;
             glowGo.transform.localScale = new Vector3(20f, 20f, 1f);
@@ -490,19 +626,22 @@ namespace PereNoelDash
             var glowRenderer = glowGo.AddComponent<MeshRenderer>();
             Material glowMat = SkyMaterial(shader, new Color(1f, 0.88f, 0.66f, 0.27f), 1090);
             if (glowMat.HasProperty("_MainTex")) glowMat.SetTexture("_MainTex", RadialTexture());
+            _moonGlowMaterial = glowMat;
             glowRenderer.sharedMaterial = glowMat;
             glowRenderer.shadowCastingMode = ShadowCastingMode.Off;
             glowRenderer.receiveShadows = false;
 
             // Disque lunaire doré, assez lumineux pour un halo de bloom.
             var moonGo = new GameObject("Moon");
+            _moon = moonGo;
             moonGo.transform.SetParent(_sky, false);
             moonGo.transform.localPosition = center;
             moonGo.transform.localScale = new Vector3(8f, 8f, 1f);
             moonGo.AddComponent<MeshFilter>().sharedMesh = QuadMesh();
             var moonRenderer = moonGo.AddComponent<MeshRenderer>();
             Material moonMat = SkyMaterial(shader, new Color(1.55f, 1.34f, 1.02f, 1f), 1100);
-            if (moonMat.HasProperty("_MainTex")) moonMat.SetTexture("_MainTex", RadialTexture());
+            if (moonMat.HasProperty("_MainTex")) moonMat.SetTexture("_MainTex", MoonTexture());
+            _moonMaterial = moonMat;
             moonRenderer.sharedMaterial = moonMat;
             moonRenderer.shadowCastingMode = ShadowCastingMode.Off;
             moonRenderer.receiveShadows = false;
@@ -518,11 +657,31 @@ namespace PereNoelDash
             _aurora.transform.localScale = new Vector3(120f, 26f, 1f);
             _aurora.AddComponent<MeshFilter>().sharedMesh = QuadMesh();
             var renderer = _aurora.AddComponent<MeshRenderer>();
-            Material mat = SkyMaterial(shader, new Color(0.25f, 0.95f, 0.72f, 0.13f), 1080);
+            Material mat = SkyMaterial(shader, new Color(0.25f, 0.95f, 0.72f, 0.15f), 1080);
             if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", AuroraTexture());
             renderer.sharedMaterial = mat;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
+            _auroraMaterial = mat;
+
+            // Second voile (3.1) : plus haut, plus pâle, déphasé — la
+            // parallaxe entre les deux nappes donne le volume, et
+            // l'offset UV animé (LateUpdate) les fait onduler lentement.
+            var veil = new GameObject("AuroraVeil");
+            veil.transform.SetParent(_aurora.transform, false);
+            veil.transform.localPosition = new Vector3(0.06f, 0.34f, 0.01f);
+            veil.transform.localRotation = Quaternion.Euler(0f, 0f, 4f);
+            veil.transform.localScale = new Vector3(1.12f, 0.72f, 1f);
+            veil.AddComponent<MeshFilter>().sharedMesh = QuadMesh();
+            var veilRenderer = veil.AddComponent<MeshRenderer>();
+            Material veilMat = SkyMaterial(shader,
+                new Color(0.45f, 0.75f, 1f, 0.09f), 1079);
+            if (veilMat.HasProperty("_MainTex"))
+                veilMat.SetTexture("_MainTex", AuroraTexture());
+            veilRenderer.sharedMaterial = veilMat;
+            veilRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            veilRenderer.receiveShadows = false;
+            _auroraMaterial2 = veilMat;
         }
 
         private static Mesh _quadMesh;
@@ -572,6 +731,65 @@ namespace PereNoelDash
             return _radialTexture;
         }
 
+        private static Texture2D _moonTexture;
+        /// <summary>Disque lunaire texturé (3.1) : mers/cratères en
+        /// bruit doux + terminateur ombré sur le bord gauche — la lune
+        /// cesse d'être un rond blanc de dessin animé basique.</summary>
+        private static Texture2D MoonTexture()
+        {
+            if (_moonTexture != null) return _moonTexture;
+            const int size = 256;
+            var pixels = new Color32[size * size];
+            var rng = new System.Random(20261214);
+            // Cratères déterministes : (x, y, rayon, profondeur).
+            float[,] craters = new float[26, 4];
+            for (int i = 0; i < 26; i++)
+            {
+                craters[i, 0] = (float)(rng.NextDouble() * 1.3 - 0.65);
+                craters[i, 1] = (float)(rng.NextDouble() * 1.3 - 0.65);
+                craters[i, 2] = 0.05f + (float)rng.NextDouble() * 0.13f;
+                craters[i, 3] = 0.10f + (float)rng.NextDouble() * 0.20f;
+            }
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = (x + 0.5f) / size * 2f - 1f;
+                float dy = (y + 0.5f) / size * 2f - 1f;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                float alpha = Mathf.Clamp01((1f - d) * 24f);
+                float shade = 1f;
+                // Terminateur : bord gauche dans l'ombre douce.
+                shade *= 0.72f + 0.28f * Mathf.Clamp01((dx + 1f) * 0.62f);
+                // Assombrissement du limbe.
+                shade *= 1f - 0.22f * Mathf.Pow(Mathf.Clamp01(d), 3f);
+                for (int i = 0; i < 26; i++)
+                {
+                    float cx = dx - craters[i, 0];
+                    float cy = dy - craters[i, 1];
+                    float cd = Mathf.Sqrt(cx * cx + cy * cy) / craters[i, 2];
+                    if (cd < 1.4f)
+                    {
+                        float bowl = Mathf.Exp(-cd * cd * 2.2f);
+                        float rim = Mathf.Exp(-Mathf.Pow(cd - 1f, 2f) * 14f);
+                        shade -= bowl * craters[i, 3];
+                        shade += rim * craters[i, 3] * 0.55f;
+                    }
+                }
+                byte g = (byte)Mathf.RoundToInt(
+                    Mathf.Clamp01(shade) * 255f);
+                pixels[y * size + x] = new Color32(g, g, g,
+                    (byte)Mathf.RoundToInt(alpha * 255f));
+            }
+            _moonTexture = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                name = "MoonDisc", hideFlags = HideFlags.DontSave,
+                wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear
+            };
+            _moonTexture.SetPixels32(pixels);
+            _moonTexture.Apply(true, true);
+            return _moonTexture;
+        }
+
         private static Texture2D _auroraTexture;
         private static Texture2D AuroraTexture()
         {
@@ -600,7 +818,8 @@ namespace PereNoelDash
 
         /// <summary>Cubemap de réflexion nuit générée par code : sans elle,
         /// or/glace (métal) n'ont rien à réfléchir et virent au noir.</summary>
-        private void BuildReflectionCube(Color sky, Color fog, Color ground)
+        private void BuildReflectionCube(Color sky, Color fog, Color ground,
+            float day)
         {
             const int size = 64;
             if (_reflectionCube == null)
@@ -613,8 +832,10 @@ namespace PereNoelDash
                     filterMode = FilterMode.Trilinear
                 };
             }
-            Color zenith = Color.Lerp(sky, Color.black, 0.2f);
-            Color horizon = Color.Lerp(fog, GoldenMoon, 0.18f); // lueur chaude
+            Color zenith = Color.Lerp(sky, Color.black,
+                Mathf.Lerp(0.2f, 0.0f, day));
+            Color horizon = Color.Lerp(fog, GoldenMoon,
+                Mathf.Lerp(0.18f, 0.05f, day)); // lueur chaude
             Color below = Color.Lerp(ground, fog, 0.45f);
             var pixels = new Color[size * size];
             CubemapFace[] faces =
@@ -623,6 +844,11 @@ namespace PereNoelDash
                 CubemapFace.PositiveY, CubemapFace.NegativeY,
                 CubemapFace.PositiveZ, CubemapFace.NegativeZ
             };
+            // Direction de la lune dorée (alignée sur le soleil 42°/-48°) :
+            // 3.1, les reflets métal/glace gagnent un point chaud
+            // directionnel au lieu de bandes horizontales uniformes.
+            Vector3 moonDir = Quaternion.Euler(42f, -48f, 0f) *
+                              new Vector3(0f, 0f, -1f);
             foreach (CubemapFace face in faces)
             {
                 for (int y = 0; y < size; y++)
@@ -634,8 +860,28 @@ namespace PereNoelDash
                     else c = v < 0.5f
                         ? Color.Lerp(below, horizon, v * 2f)
                         : Color.Lerp(horizon, zenith, (v - 0.5f) * 2f);
-                    c.a = 1f;
-                    for (int x = 0; x < size; x++) pixels[y * size + x] = c;
+                    for (int x = 0; x < size; x++)
+                    {
+                        float u = x / (float)(size - 1) * 2f - 1f;
+                        float w = v * 2f - 1f;
+                        Vector3 dir;
+                        switch (face)
+                        {
+                            case CubemapFace.PositiveX: dir = new Vector3(1f, w, -u); break;
+                            case CubemapFace.NegativeX: dir = new Vector3(-1f, w, u); break;
+                            case CubemapFace.PositiveY: dir = new Vector3(u, 1f, w); break;
+                            case CubemapFace.NegativeY: dir = new Vector3(u, -1f, -w); break;
+                            case CubemapFace.PositiveZ: dir = new Vector3(u, w, 1f); break;
+                            default: dir = new Vector3(-u, w, -1f); break;
+                        }
+                        dir.Normalize();
+                        float glow = Mathf.Pow(
+                            Mathf.Max(0f, Vector3.Dot(dir, moonDir)), 18f);
+                        Color px = c + GoldenMoon *
+                            (glow * Mathf.Lerp(1.6f, 2.2f, day));
+                        px.a = 1f;
+                        pixels[y * size + x] = px;
+                    }
                 }
                 _reflectionCube.SetPixels(pixels, face);
             }
@@ -654,25 +900,92 @@ namespace PereNoelDash
             var track = GameCatalog.Track(trackId);
             if (_camera != null) _camera.backgroundColor = track.SkyColor;
 
-            // Brouillard approfondi vers la couleur du ciel : profondeur
-            // atmosphérique plutôt que voile plat.
-            Color fog = Color.Lerp(track.FogColor, track.SkyColor, 0.55f);
+            // Jour/nuit par circuit (revue visuelle P1) : Désert doré et
+            // Île tropicale sont diurnes (DayFactor 1), Jungle/Montagnes
+            // en demi-jour. Sans ce paramètre, l'atmosphère nuit 3.1
+            // (ambiance divisée, brouillard assombri, lune dorée)
+            // rendait ces circuits comme des nuits.
+            float day = Mathf.Clamp01(track.DayFactor);
+            _dayFactor = day;
+
+            // Brouillard de profondeur (3.1) : assombri la nuit, clair
+            // et lumineux le jour (perspective atmosphérique diurne).
+            Color fog = Scale(
+                Color.Lerp(track.FogColor, track.SkyColor, 0.32f),
+                Mathf.Lerp(0.82f, 1.05f, day));
             RenderSettings.fogColor = fog;
+            RenderSettings.fogStartDistance = Mathf.Lerp(30f, 42f, day);
+            RenderSettings.fogEndDistance = Mathf.Lerp(108f, 135f, day);
 
             if (_sun != null)
-                _sun.color = Color.Lerp(track.SunColor, GoldenMoon, 0.30f);
+            {
+                _sun.color = Color.Lerp(
+                    Color.Lerp(track.SunColor, GoldenMoon, 0.30f),
+                    track.SunColor, day);
+                _sun.intensity = Mathf.Lerp(1.62f, 2.35f, day);
+                _sun.shadowStrength = Mathf.Lerp(0.84f, 0.62f, day);
+                // Soleil plus haut le jour (ombres courtes diurnes),
+                // lune basse la nuit (longues ombres cinématographiques).
+                _sun.transform.rotation = Quaternion.Euler(
+                    Mathf.Lerp(42f, 58f, day), -48f, 0f);
+            }
+            // Rim cyan nocturne et fill lanterne : atténués le jour,
+            // où le ciel clair fait le remplissage (sinon teinte nuit
+            // sur désert/île/jungle/montagnes).
+            if (_rim != null) _rim.intensity = Mathf.Lerp(0.90f, 0.28f, day);
+            if (_fill != null) _fill.intensity = Mathf.Lerp(2.4f, 0.9f, day);
 
+            // Ambiance : contenue la nuit (modelé par soleil/rim),
+            // franche le jour (ciel clair qui remplit les ombres).
             RenderSettings.ambientSkyColor = Scale(
-                Color.Lerp(track.SkyColor, new Color(0.42f, 0.56f, 0.92f), 0.62f), 1.05f);
+                Color.Lerp(track.SkyColor, new Color(0.42f, 0.56f, 0.92f), 0.62f),
+                Mathf.Lerp(0.58f, 1.15f, day));
             RenderSettings.ambientEquatorColor = Scale(
-                Color.Lerp(fog, track.SkyColor, 0.4f), 0.85f);
-            RenderSettings.ambientGroundColor = Scale(fog, 0.42f);
+                Color.Lerp(fog, track.SkyColor, 0.4f),
+                Mathf.Lerp(0.46f, 0.85f, day));
+            RenderSettings.ambientGroundColor = Scale(fog,
+                Mathf.Lerp(0.20f, 0.55f, day));
+
+            // Étoiles éteintes le jour (aurore déjà réservée à la glace).
+            // Le scintillement LateUpdate multiplie par (1-jour) : avant,
+            // il réécrivait 1,22 chaque frame et les étoiles restaient
+            // visibles en plein jour malgré ce réglage.
+            if (_starMaterial != null)
+            {
+                float star = Mathf.Lerp(1.45f, 0f, day);
+                _starMaterial.SetColor(_starColorProperty,
+                    new Color(star, star, star, 1f));
+            }
+            // Lune + halo masqués le jour (désert/île), fondus en
+            // demi-jour (jungle 0,55 / montagnes 0,45 : lune pâle).
+            float moonT = Mathf.Clamp01((day - 0.35f) / 0.5f);
+            float moonFade = 1f - moonT * moonT * (3f - 2f * moonT);
+            if (_moon != null) _moon.SetActive(moonFade > 0.01f);
+            if (_moonGlow != null) _moonGlow.SetActive(moonFade > 0.01f);
+            if (_moonMaterial != null)
+            {
+                Color mc = new Color(1.55f, 1.34f, 1.02f, 1f) * moonFade;
+                mc.a = moonFade;
+                if (_moonMaterial.HasProperty("_Color"))
+                    _moonMaterial.SetColor("_Color", mc);
+                if (_moonMaterial.HasProperty("_BaseColor"))
+                    _moonMaterial.SetColor("_BaseColor", mc);
+            }
+            if (_moonGlowMaterial != null)
+            {
+                Color gc = new Color(1f, 0.88f, 0.66f, 0.27f * moonFade);
+                if (_moonGlowMaterial.HasProperty("_Color"))
+                    _moonGlowMaterial.SetColor("_Color", gc);
+                if (_moonGlowMaterial.HasProperty("_BaseColor"))
+                    _moonGlowMaterial.SetColor("_BaseColor", gc);
+            }
 
             if (_atmosphereTrack != (int)trackId)
             {
                 _atmosphereTrack = (int)trackId;
-                TintSkyDome(track.SkyColor, fog, track.GroundColor);
-                BuildReflectionCube(track.SkyColor, fog, track.GroundColor);
+                TintSkyDome(track.SkyColor, fog, track.GroundColor, day);
+                BuildReflectionCube(track.SkyColor, fog,
+                    track.GroundColor, day);
                 if (_aurora != null)
                     _aurora.SetActive(trackId == TrackId.IceKingdom);
             }
@@ -840,11 +1153,13 @@ namespace PereNoelDash
             //     la caméra monte légèrement pendant les sauts ---
             bool jetFlying = !menu && _game.Player.IsJetFlying;
             bool hoverboarding = !menu && _game.Player.IsHoverboarding;
-            float targetY = menu ? MenuCameraPos.y
+            float menuCameraY, menuCameraZ, menuLookY;
+            MenuFraming(out menuCameraY, out menuCameraZ, out menuLookY);
+            float targetY = menu ? menuCameraY
                 : CameraOffset.y + (jetFlying
                     ? Mathf.Clamp(playerPos.y, 0f, 4.6f) * 0.52f
                     : Mathf.Clamp(playerPos.y, 0f, 2.2f) * 0.22f);
-            float targetZ = menu ? MenuCameraPos.z
+            float targetZ = menu ? menuCameraZ
                 : CameraOffset.z - (jetFlying ? 1.7f : hoverboarding ? 0.7f : 0f);
             _cameraY = Damp(_cameraY, targetY, 5.5f, dt);
             _cameraZ = Damp(_cameraZ, targetZ, 3.5f, dt);
@@ -884,7 +1199,7 @@ namespace PereNoelDash
 
             // --- Point visé lissé (anticipe légèrement le saut) ---
             Vector3 lookTarget = menu
-                ? MenuLookPos
+                ? new Vector3(0f, menuLookY, 0f)
                 : new Vector3(_cameraX * 0.8f,
                     CameraLookOffset.y + (jetFlying
                         ? Mathf.Clamp(playerPos.y, 0f, 4.6f) * 0.62f
@@ -921,7 +1236,7 @@ namespace PereNoelDash
 
             // --- Aberration chromatique liée à la vitesse ---
             if (_chroma != null)
-                _chroma.intensity.value = 0.05f + 0.13f * _speed01
+                _chroma.intensity.value = 0.02f + 0.13f * _speed01
                     + (fx != null ? fx.DangerPulse01 * 0.12f : 0f);
 
             // --- Le ciel et le fill suivent la caméra (parallaxe nulle) ---
@@ -930,10 +1245,22 @@ namespace PereNoelDash
             if (_fill != null)
                 _fill.transform.position = new Vector3(_cameraX, 3.1f, -3.4f);
 
+            // --- Ondulation lente des aurores (offset UV, 2 matériaux) ---
+            if (_auroraMaterial != null && _aurora != null && _aurora.activeSelf)
+            {
+                float t = Time.time;
+                _auroraMaterial.mainTextureOffset =
+                    new Vector2(Mathf.Sin(t * 0.05f) * 0.06f, 0f);
+                if (_auroraMaterial2 != null)
+                    _auroraMaterial2.mainTextureOffset =
+                        new Vector2(0.35f + Mathf.Sin(t * 0.037f + 1.7f) * 0.08f, 0f);
+            }
+
             // --- Scintillement lent des étoiles (1 matériau) ---
             if (_starMaterial != null)
             {
-                float twinkle = 1.22f + Mathf.Sin(Time.time * 1.7f) * 0.13f;
+                float twinkle = (1.22f + Mathf.Sin(Time.time * 1.7f) * 0.13f)
+                                * (1f - _dayFactor);
                 _starMaterial.SetColor(_starColorProperty,
                     new Color(twinkle, twinkle, twinkle, 1f));
             }

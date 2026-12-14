@@ -1029,6 +1029,8 @@ namespace UnityEngine
         public Color[] GetPixels() { return new Color[0]; }
         public void SetPixels32(Color32[] colors) { }
         public Color32[] GetPixels32() { return new Color32[0]; }
+        public void ReadPixels(Rect source, int destX, int destY) { }
+        public void ReadPixels(Rect source, int destX, int destY, bool recalculateMipMaps) { }
         public void Apply() { }
         public void Apply(bool updateMipmaps) { }
         public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
@@ -1189,8 +1191,11 @@ namespace UnityEngine
         public static Font CreateDynamicFontFromOSFont(string[] fontnames, int size) { return new Font(); }
         public static string[] GetOSInstalledFontNames() { return new string[0]; }
         public void RequestCharactersInTexture(string characters) { }
+        public void RequestCharactersInTexture(string characters, int size, FontStyle style) { }
+        public bool GetCharacterInfo(char ch, out CharacterInfo info, int size, FontStyle style) { info = new CharacterInfo(); return true; }
         public bool HasCharacter(char c) { return true; }
     }
+    public struct CharacterInfo { public int index; public int size; public FontStyle style; public float advance; public float bearing; public float minX; public float maxX; public float minY; public float maxY; public Vector2 uvBottomLeft; public Vector2 uvBottomRight; public Vector2 uvTopLeft; public Vector2 uvTopRight; }
     public enum FontStyle { Normal, Bold, Italic, BoldAndItalic }
     public enum TextAnchor { UpperLeft, UpperCenter, UpperRight, MiddleLeft, MiddleCenter, MiddleRight, LowerLeft, LowerCenter, LowerRight }
     public enum HorizontalWrapMode { Wrap, Overflow }
@@ -2347,6 +2352,7 @@ namespace UnityEngine.Rendering.Universal
     public class ScriptableRendererData : ScriptableObject
     {
         public List<ScriptableRendererFeature> rendererFeatures = new List<ScriptableRendererFeature>();
+        public void SetDirty() { }
         public virtual ScriptableRenderer Create() { return null; }
         public virtual void OnValidate() { }
     }
@@ -2360,6 +2366,7 @@ namespace UnityEngine.Rendering.Universal
     }
     public class ScriptableRenderer { }
     public struct RenderingData { }
+    public class ScreenSpaceAmbientOcclusion : ScriptableRendererFeature { }
     public class UniversalRendererData : ScriptableRendererData
     {
         public RenderingMode renderingMode;
@@ -2379,15 +2386,16 @@ namespace UnityEngine.Rendering.Universal
         public bool supportsHDR { get; set; }
         public bool supportsDynamicBatching { get; set; }
         public bool supportsMixedLighting { get; set; }
-        public MsaaQuality msaaSampleCount { get; set; }
+        public int msaaSampleCount { get; set; }
         public float renderScale { get; set; }
         public LightRenderingMode mainLightRenderingMode { get; set; }
         public bool mainLightShadowsSupported { get; set; }
-        public ShadowResolution mainLightShadowmapResolution { get; set; }
+        public int mainLightShadowmapResolution { get; set; }
         public LightRenderingMode additionalLightsRenderingMode { get; set; }
         public bool additionalLightShadowsSupported { get; set; }
-        public ShadowResolution additionalLightsShadowmapResolution { get; set; }
+        public int additionalLightsShadowmapResolution { get; set; }
         public int additionalLightsPerObjectLimit { get; set; }
+        public int maxAdditionalLightsCount { get; set; }
         public float shadowDistance { get; set; }
         public int shadowCascadeCount { get; set; }
         public float shadowCascade2Split { get; set; }
@@ -2512,6 +2520,13 @@ namespace UnityEngine.Rendering.Universal
     {
         public ClampedFloatParameter temperature = new ClampedFloatParameter(0f, -100f, 100f);
         public ClampedFloatParameter tint = new ClampedFloatParameter(0f, -100f, 100f);
+        public override bool IsActive() { return active; }
+    }
+    public sealed class LiftGammaGain : VolumeComponent
+    {
+        public Vector4Parameter lift = new Vector4Parameter(new Vector4(1f, 1f, 1f, 0f));
+        public Vector4Parameter gamma = new Vector4Parameter(new Vector4(1f, 1f, 1f, 0f));
+        public Vector4Parameter gain = new Vector4Parameter(new Vector4(1f, 1f, 1f, 0f));
         public override bool IsActive() { return active; }
     }
     public sealed class LensDistortion : VolumeComponent
