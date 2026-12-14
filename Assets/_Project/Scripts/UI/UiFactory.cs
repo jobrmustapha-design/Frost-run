@@ -610,6 +610,54 @@ namespace PereNoelDash
         }
     }
 
+    /// <summary>Pop élastique rejouable (changement de circuit focalisé,
+    /// carte profil) : préserve l'échelle de repos responsive, contrairement
+    /// à un retour forcé à 1 qui cassait les layouts écran court.</summary>
+    public class UiPop : MonoBehaviour
+    {
+        private Coroutine _anim;
+        private Vector3 _baseScale = Vector3.one;
+        private bool _hasBase;
+
+        public void Play(float duration = 0.28f, float fromScale = 0.94f)
+        {
+            if (!isActiveAndEnabled) return;
+            if (!_hasBase) { _baseScale = transform.localScale; _hasBase = true; }
+            if (_anim != null) StopCoroutine(_anim);
+            _anim = StartCoroutine(PopRoutine(duration, fromScale));
+        }
+
+        /// <summary>Échelle de repos (layout responsive) à restaurer.</summary>
+        public void SetBaseScale(Vector3 scale)
+        {
+            _baseScale = scale;
+            _hasBase = true;
+        }
+
+        private IEnumerator PopRoutine(float duration, float fromScale)
+        {
+            float t = 0f;
+            duration = Mathf.Max(0.05f, duration);
+            while (t < duration)
+            {
+                t += Time.unscaledDeltaTime;
+                float k = Mathf.LerpUnclamped(fromScale, 1f,
+                    UiFactory.EaseOutBack(Mathf.Clamp01(t / duration)));
+                transform.localScale = _baseScale * k;
+                yield return null;
+            }
+            transform.localScale = _baseScale;
+            _anim = null;
+        }
+
+        private void OnDisable()
+        {
+            if (_anim != null) StopCoroutine(_anim);
+            _anim = null;
+            if (_hasBase) transform.localScale = _baseScale;
+        }
+    }
+
     /// <summary>
     /// Dégradé vertical sur les glyphes (façon logo jeu mobile) :
     /// multiplie la couleur des sommets par un facteur haut->bas.
@@ -1513,6 +1561,154 @@ namespace PereNoelDash
         }
 
         // ------------------------------------------------------------------
+        // Défilement vertical fluide (V4) + champ de saisie (pseudo profil)
+        // ------------------------------------------------------------------
+        /// <summary>
+        /// Zone défilante verticale premium : inertie, rebond élastique
+        /// borné, barre de défilement fine toujours visible (repère de
+        /// position), masque rectangulaire (RectMask2D, pas de stencil).
+        /// Retourne le contenu : enfants ancrés (0.5, 1), posY négatif
+        /// vers le bas, contentHeight = hauteur totale du contenu.
+        /// Le viewport ne déborde jamais sur l'en-tête ni la navigation :
+        /// c'est l'appelant qui borne posY/height dans la safe area.
+        /// </summary>
+        public static RectTransform ScrollView(Transform parent, string name,
+            float anchorX, float anchorY, float posX, float posY,
+            float width, float height, float contentHeight,
+            out ScrollRect scroll)
+        {
+            RectTransform root = Rect(parent, name, anchorX, anchorY,
+                posX, posY, width, height);
+            RectTransform viewport = Stretch(root, "Viewport");
+            viewport.offsetMax = new Vector2(-26f, 0f); // place barre fine
+            var viewportImage = viewport.gameObject.AddComponent<Image>();
+            viewportImage.color = new Color(1f, 1f, 1f, 0f);
+            viewportImage.raycastTarget = true;
+            viewport.gameObject.AddComponent<RectMask2D>();
+
+            RectTransform content = Rect(viewport, "Content",
+                0.5f, 1f, 0f, 0f, width - 26f, contentHeight);
+            content.anchorMin = new Vector2(0f, 1f);
+            content.anchorMax = new Vector2(1f, 1f);
+            content.pivot = new Vector2(0.5f, 1f);
+            content.anchoredPosition = Vector2.zero;
+            content.sizeDelta = new Vector2(0f, contentHeight);
+
+            // Barre fine à droite : piste + curseur doré.
+            RectTransform barRt = Rect(root, "Scrollbar", 1f, 0.5f,
+                -11f, 0f, 14f, height - 24f);
+            Image barBg = PanelOn(barRt,
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.55f), 7);
+            barBg.raycastTarget = true;
+            RectTransform sliding = Stretch(barRt, "SlidingArea", 2f);
+            RectTransform handle = Stretch(sliding, "Handle");
+            Image handleImage = PanelOn(handle,
+                DesignSystem.WithAlpha(DesignSystem.PremiumGold, 0.85f), 6);
+            handleImage.raycastTarget = true;
+            var scrollbar = barRt.gameObject.AddComponent<Scrollbar>();
+            scrollbar.handleRect = handle;
+            scrollbar.direction = Scrollbar.Direction.BottomToTop;
+            scrollbar.targetGraphic = handleImage;
+
+            scroll = root.gameObject.AddComponent<ScrollRect>();
+            scroll.viewport = viewport;
+            scroll.content = content;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Elastic;
+            scroll.elasticity = 0.08f;
+            scroll.inertia = true;
+            scroll.decelerationRate = 0.135f;
+            scroll.scrollSensitivity = 42f;
+            scroll.verticalScrollbar = scrollbar;
+            scroll.verticalScrollbarVisibility =
+                ScrollRect.ScrollbarVisibility.Permanent;
+            scroll.verticalScrollbarSpacing = 0f;
+            return content;
+        }
+
+        /// <summary>Variante pleine hauteur : le viewport s'étire entre
+        /// l'en-tête (topInset) et la navigation (bottomInset), quelle
+        /// que soit la hauteur d'écran (1920, 2400, pliable).</summary>
+        public static RectTransform ScrollViewBetween(Transform parent,
+            string name, float width, float topInset, float bottomInset,
+            float contentHeight, out ScrollRect scroll)
+        {
+            RectTransform content = ScrollView(parent, name, 0.5f, 0.5f,
+                0f, 0f, width, 1200f, contentHeight, out scroll);
+            RectTransform root = content.parent.parent as RectTransform;
+            if (root != null)
+            {
+                root.anchorMin = new Vector2(0.5f, 0f);
+                root.anchorMax = new Vector2(0.5f, 1f);
+                root.pivot = new Vector2(0.5f, 0.5f);
+                root.offsetMin = new Vector2(-width * 0.5f, bottomInset);
+                root.offsetMax = new Vector2(width * 0.5f, -topInset);
+                Transform bar = root.Find("Scrollbar");
+                if (bar != null)
+                {
+                    var barRt = bar as RectTransform;
+                    barRt.anchorMin = new Vector2(1f, 0f);
+                    barRt.anchorMax = new Vector2(1f, 1f);
+                    barRt.pivot = new Vector2(0.5f, 0.5f);
+                    barRt.offsetMin = new Vector2(-18f, 12f);
+                    barRt.offsetMax = new Vector2(-4f, -12f);
+                }
+            }
+            return content;
+        }
+
+        /// <summary>
+        /// Champ de saisie une ligne stylé (pseudo du profil) : fond
+        /// arrondi, placeholder, limite de caractères, callback à la
+        /// validation (touche Entrée / fermeture du clavier mobile).
+        /// Aucune donnée n'est envoyée : persistance locale côté appelant.
+        /// </summary>
+        public static InputField TextInputAt(Transform parent, string name,
+            string placeholder, string initial,
+            float anchorX, float anchorY, float posX, float posY,
+            float width, float height, int fontSize, int characterLimit,
+            Action<string> onEndEdit)
+        {
+            RectTransform rt = Rect(parent, name, anchorX, anchorY,
+                posX, posY, width, height);
+            Image bg = PanelOn(rt,
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.92f),
+                (int)(height * 0.5f));
+            bg.raycastTarget = true;
+            RectTransform ringRt = Stretch(rt, "Ring", 3f);
+            PanelOn(ringRt,
+                DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.45f),
+                (int)(height * 0.5f));
+
+            Text placeholderText = Label(rt, "Placeholder", placeholder,
+                fontSize, DesignSystem.MutedBlue, TextAnchor.MiddleLeft,
+                bold: false);
+            placeholderText.fontStyle = FontStyle.Italic;
+            placeholderText.rectTransform.offsetMin = new Vector2(36f, 6f);
+            placeholderText.rectTransform.offsetMax = new Vector2(-36f, -6f);
+            FitText(placeholderText, 24);
+
+            Text text = Label(rt, "Text", initial ?? string.Empty,
+                fontSize, DesignSystem.SoftWhite, TextAnchor.MiddleLeft);
+            text.rectTransform.offsetMin = new Vector2(36f, 6f);
+            text.rectTransform.offsetMax = new Vector2(-36f, -6f);
+            FitText(text, 24);
+
+            var input = rt.gameObject.AddComponent<InputField>();
+            input.targetGraphic = bg;
+            input.textComponent = text;
+            input.placeholder = placeholderText;
+            input.lineType = InputField.LineType.SingleLine;
+            input.contentType = InputField.ContentType.Standard;
+            input.characterLimit = characterLimit;
+            input.text = initial ?? string.Empty;
+            if (onEndEdit != null)
+                input.onEndEdit.AddListener(value => onEndEdit(value));
+            return input;
+        }
+
+        // ------------------------------------------------------------------
         // Pastilles / badges / jauges
         // ------------------------------------------------------------------
         /// <summary>
@@ -2127,15 +2323,19 @@ namespace PereNoelDash
         public static IEnumerator PopIn(RectTransform rt, float duration = 0.32f, float fromScale = 0.82f)
         {
             if (rt == null) yield break;
+            // Échelle de repos préservée (V4) : un élément resserré par le
+            // layout responsive (0,88/0,92) ne doit pas revenir à 1.
+            Vector3 baseScale = rt.localScale;
+            if (baseScale.x < 0.2f || baseScale.y < 0.2f) baseScale = Vector3.one;
             float t = 0f;
             while (t < duration)
             {
                 t += Time.unscaledDeltaTime;
                 float s = Mathf.LerpUnclamped(fromScale, 1f, EaseOutBack(Mathf.Clamp01(t / duration)));
-                rt.localScale = new Vector3(s, s, 1f);
+                rt.localScale = baseScale * s;
                 yield return null;
             }
-            rt.localScale = Vector3.one;
+            rt.localScale = baseScale;
         }
 
         private static readonly Dictionary<RectTransform, Vector2> SlideBasePositions =

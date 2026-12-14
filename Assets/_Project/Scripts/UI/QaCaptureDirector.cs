@@ -109,8 +109,22 @@ namespace PereNoelDash
             yield return Capture("07-boutique-tenues");
             game.UI.ShowShopTab(0);
             yield return Capture("11-boutique-heros");
-            game.UI.ShowShopTab(4);
+            game.UI.ShowShopTab(6); // onglet Club (7 catégories V4)
             yield return Capture("12-boutique-club");
+            // V4 : véhicules/pouvoirs, radio (cartes + lecteur), profil,
+            // Mon abonnement (Lifetime + comparateur en défilement).
+            game.UI.ShowShopTab(4);
+            yield return Capture("17-boutique-vehicules");
+            game.UI.ShowShopTab(5);
+            yield return Capture("18-boutique-radio");
+            if (RadioManager.Instance != null) RadioManager.Instance.OpenMenu();
+            yield return Capture("19-lecteur-radio");
+            if (RadioManager.Instance != null) RadioManager.Instance.CloseMenu();
+            game.UI.ShowProfile();
+            yield return Capture("20-profil");
+            game.UI.ShowSubscription();
+            yield return Capture("21-mon-abonnement");
+            game.SetState(GameState.Shop);
             game.UI.ShowShopTab(0);
             yield return WaitGame(0.8f);
             ClickIn("ShopHero_santa", "Action");
@@ -216,7 +230,7 @@ namespace PereNoelDash
                 yield return WaitGame(0.3f);
                 yield break;
             }
-            yield return WaitGame(1.4f);
+            yield return WaitGame(0.8f);
             OwnerDashboard.SuppressEntryChip = true;
             yield return new WaitForEndOfFrame();
             string path = Path.Combine(_outDir, name + ".png");

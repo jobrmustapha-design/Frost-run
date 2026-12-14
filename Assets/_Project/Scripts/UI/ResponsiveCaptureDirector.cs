@@ -73,9 +73,24 @@ namespace PereNoelDash
             yield return Capture("boutique-bonus");
             ui.ShowShopTab(1);
             yield return Capture("boutique-tenues");
+            ui.ShowShopTab(4);
+            yield return Capture("boutique-vehicules");
+            ui.ShowShopTab(5);
+            yield return Capture("boutique-radio");
+            if (RadioManager.Instance != null) RadioManager.Instance.OpenMenu();
+            yield return Capture("lecteur-radio");
+            if (RadioManager.Instance != null) RadioManager.Instance.CloseMenu();
+            ui.ShowShopTab(6);
+            yield return Capture("boutique-club");
+            ui.ShowProfile();
+            yield return Capture("profil");
+            ui.ShowSubscription();
+            yield return Capture("mon-abonnement");
 
             game.SetState(GameState.Missions);
             yield return Capture("missions");
+            game.SetState(GameState.CircuitSelect);
+            yield return Capture("circuits");
 
             // HUD course réelle puis game over.
             game.StartRun();
@@ -92,12 +107,12 @@ namespace PereNoelDash
         private IEnumerator Capture(string name)
         {
             // Laisser les animations d'entrée (0,3 s) se terminer.
-            yield return new WaitForSecondsRealtime(1.1f);
+            yield return new WaitForSecondsRealtime(0.8f);
             yield return new WaitForEndOfFrame();
             string path = Path.Combine(_outDir, name + ".png");
             ScreenCapture.CaptureScreenshot(path);
             Debug.Log("[ResponsiveCapture] " + path);
-            yield return new WaitForSecondsRealtime(0.6f);
+            yield return new WaitForSecondsRealtime(0.3f);
         }
     }
 }

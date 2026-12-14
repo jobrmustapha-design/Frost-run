@@ -25,6 +25,11 @@ namespace PereNoelDash
         private readonly List<CardRefs> _cards = new List<CardRefs>();
 
         private Image _detailIllustration;
+        private RawImage _detailPreview3D;
+        private CircuitPreviewRig _previewRig;
+        private Camera _previewCamera;
+        private RenderTexture _previewTexture;
+        private TrackId _previewShown = (TrackId)(-1);
         private Text _detailName, _detailTagline, _detailMeta, _detailHint;
         private RectTransform _detailBadge;
         private Text _detailBadgeText;
@@ -44,7 +49,10 @@ namespace PereNoelDash
             public Image Outline;
             public GameObject LockOverlay;
             public GameObject SelectedBadge;
+            public GameObject FocusBadge;
+            public Text LockText;
             public Text Meta;
+            public UiPop Pop;
         }
 
         public TrackId Focused { get { return _focused; } }
@@ -88,6 +96,7 @@ namespace PereNoelDash
                 0.5f, 0f, 0f, 300f, 720f, 132f, 62,
                 OnPlayButtonPressed, radius: 66);
             _playButtonLabel = _playButton.GetComponentInChildren<Text>();
+            _playButton.gameObject.AddComponent<UiShake>();
 
             _focused = CircuitCatalog.SelectedTrack;
             Refresh();
@@ -107,6 +116,20 @@ namespace PereNoelDash
             _detailIllustration = illustrationHost.gameObject.AddComponent<Image>();
             _detailIllustration.raycastTarget = false;
             _detailIllustration.preserveAspect = true;
+            // Aperçu 3D fidèle (V4) : miniature rotative du vrai segment
+            // (CircuitPreviewRig) rendue dans le panneau détail, par-dessus
+            // l'illustration de repli. Drag = rotation du diorama.
+            RectTransform previewHost = UiFactory.Stretch(illustrationHost,
+                "DetailPreview3D");
+            _detailPreview3D = previewHost.gameObject.AddComponent<RawImage>();
+            _detailPreview3D.raycastTarget = true;
+            // Pas de TapArea ici : RawImage est déjà le Graphic raycast
+            // (un second Image lève une exception Unity).
+            var drag = previewHost.gameObject.AddComponent<PreviewDrag>();
+            drag.OnDragDelta = delta =>
+            {
+                if (_previewRig != null) _previewRig.Drag(delta);
+            };
 
             _detailName = UiFactory.LabelAt(panel, "DetailName", string.Empty, 56,
                 DesignSystem.SoftWhite, 0f, 1f, 396f, -36f, 560f, 68f,
@@ -115,20 +138,24 @@ namespace PereNoelDash
                 DesignSystem.MidnightNavy, 3f);
             UiFactory.FitText(_detailName, 30);
 
+            // Zones réservées disjointes (V4) : nom -36..-104, description
+            // -104..-168, méta 3 lignes max -168..-252, signature/condition
+            // -252..-308. Avant, la méta 3 lignes (avec record) débordait
+            // sur la condition de déblocage.
             _detailTagline = UiFactory.LabelAt(panel, "DetailTagline", string.Empty, 34,
-                DesignSystem.ElectricCyan, 0f, 1f, 396f, -108f, 560f, 64f,
+                DesignSystem.ElectricCyan, 0f, 1f, 396f, -104f, 560f, 64f,
                 TextAnchor.UpperLeft);
             UiFactory.FitTextMultiline(_detailTagline, 24);
 
-            _detailMeta = UiFactory.LabelAt(panel, "DetailMeta", string.Empty, 34,
-                DesignSystem.SoftWhite, 0f, 1f, 396f, -176f, 560f, 76f,
+            _detailMeta = UiFactory.LabelAt(panel, "DetailMeta", string.Empty, 32,
+                DesignSystem.SoftWhite, 0f, 1f, 396f, -168f, 560f, 84f,
                 TextAnchor.UpperLeft);
-            UiFactory.FitTextMultiline(_detailMeta, 23);
+            UiFactory.FitTextMultiline(_detailMeta, 22);
 
-            _detailHint = UiFactory.LabelAt(panel, "DetailHint", string.Empty, 32,
-                DesignSystem.PremiumGold, 0f, 1f, 396f, -256f, 560f, 44f,
-                TextAnchor.MiddleLeft);
-            UiFactory.FitText(_detailHint, 20);
+            _detailHint = UiFactory.LabelAt(panel, "DetailHint", string.Empty, 30,
+                DesignSystem.PremiumGold, 0f, 1f, 396f, -252f, 560f, 56f,
+                TextAnchor.UpperLeft);
+            UiFactory.FitTextMultiline(_detailHint, 20);
 
             _detailBadge = UiFactory.Badge(panel, "DetailBadge",
                 Localization.T("circuit_selected"), DesignSystem.SuccessGreen,
@@ -178,23 +205,34 @@ namespace PereNoelDash
                     DesignSystem.PremiumGold, 0.5f, 1f, 0f, -238f, 296f, 46f);
                 UiFactory.FitText(meta, 20);
 
-                // Badge "choisi" (coin haut-droit).
-                RectTransform badge = UiFactory.Badge(card, "SelectedBadge", "✓",
-                    DesignSystem.SuccessGreen, DesignSystem.MidnightNavy,
-                    1f, 1f, -42f, -42f, 62f, 62f, 40);
-
-                // Voile verrouillé + condition.
+                // Voile verrouillé + condition chiffrée sur la carte même
+                // (V4 : avant, seul « Verrouillé » s'affichait et la
+                // condition n'était lisible que dans le détail).
                 RectTransform lockHost = UiFactory.Stretch(card, "LockOverlay");
                 Image lockDim = lockHost.gameObject.AddComponent<Image>();
                 lockDim.color = new Color(0.03f, 0.05f, 0.12f, 0.62f);
                 lockDim.raycastTarget = false;
-                Text lockGlyph = UiFactory.LabelAt(lockHost, "LockGlyph", "🔒", 64,
-                    DesignSystem.SoftWhite, 0.5f, 0.5f, 0f, 34f, 160f, 84f);
+                Text lockGlyph = UiFactory.LabelAt(lockHost, "LockGlyph", "🔒", 58,
+                    DesignSystem.SoftWhite, 0.5f, 0.5f, 0f, 44f, 160f, 76f);
                 UiFactory.AddShadow(lockGlyph, 0f, -4f, 0.6f);
                 Text lockText = UiFactory.LabelAt(lockHost, "LockText",
-                    Localization.T("circuit_locked"), 34, DesignSystem.PremiumGold,
-                    0.5f, 0.5f, 0f, -38f, 280f, 50f);
+                    Localization.T("circuit_locked"), 33, DesignSystem.PremiumGold,
+                    0.5f, 0.5f, 0f, -30f, 292f, 48f);
+                UiFactory.ApplyButtonFont(lockText);
                 UiFactory.FitText(lockText, 20);
+                UiFactory.AddShadow(lockText, 0f, -3f, 0.6f);
+
+                // Badges APRÈS le voile (visibles même verrouillé) :
+                // « choisi » vert en haut-droit, « aperçu 3D » cyan en
+                // haut-gauche pour le circuit focalisé non choisi. La
+                // sélection est identifiée sans recouvrir la liste.
+                RectTransform badge = UiFactory.Badge(card, "SelectedBadge", "✓",
+                    DesignSystem.SuccessGreen, DesignSystem.MidnightNavy,
+                    1f, 1f, -42f, -42f, 62f, 62f, 40);
+                RectTransform focusBadge = UiFactory.Badge(card, "FocusBadge",
+                    Localization.T("circuit_preview_badge"),
+                    DesignSystem.ElectricCyan, DesignSystem.MidnightNavy,
+                    0f, 1f, 86f, -34f, 156f, 48f, 27);
 
                 TrackId captured = track;
                 UiFactory.TapArea(card, () => OnCardPressed(captured));
@@ -208,13 +246,17 @@ namespace PereNoelDash
                     Outline = outlineImage,
                     LockOverlay = lockHost.gameObject,
                     SelectedBadge = badge.gameObject,
+                    FocusBadge = focusBadge.gameObject,
+                    LockText = lockText,
                     Meta = meta,
+                    Pop = card.gameObject.AddComponent<UiPop>(),
                 });
             }
         }
 
         private void OnCardPressed(TrackId track)
         {
+            bool changed = track != _focused;
             _focused = track;
             bool unlocked = CircuitCatalog.IsUnlocked(track);
             if (unlocked)
@@ -225,17 +267,47 @@ namespace PereNoelDash
             else if (PlaySfx != null) PlaySfx("ui_click");
             if (OnCircuitFocused != null) OnCircuitFocused(track);
             Refresh();
+            // Animation de changement (V4) : la carte focalisée pop et le
+            // panneau détail glisse en fondu d'échelle, sans déplacer la
+            // grille ni recouvrir JOUER.
+            if (changed)
+            {
+                foreach (CardRefs card in _cards)
+                    if (card.Track == track && card.Pop != null)
+                        card.Pop.Play(0.30f, 0.92f);
+                if (_detailPanel != null)
+                {
+                    UiPop detailPop = _detailPanel.GetComponent<UiPop>();
+                    if (detailPop == null)
+                        detailPop = _detailPanel.gameObject.AddComponent<UiPop>();
+                    detailPop.SetBaseScale(_detailPanel.localScale);
+                    detailPop.Play(0.30f, 0.965f);
+                }
+            }
         }
 
         private void OnPlayButtonPressed()
         {
             if (!CircuitCatalog.IsUnlocked(_focused))
             {
+                UiShake shake = _playButton != null
+                    ? _playButton.GetComponent<UiShake>() : null;
+                if (shake != null) shake.Shake();
                 if (PlaySfx != null) PlaySfx("error");
                 if (ShowToast != null) ShowToast(UnlockHintText(_focused));
                 return;
             }
-            CircuitCatalog.TrySelect(_focused);
+            // Circuit chargé = circuit focalisé, vérifié : si la sélection
+            // échoue (droit expiré entre l'affichage et le tap), on ne
+            // lance pas une course sur l'ancien circuit en silence.
+            if (!CircuitCatalog.TrySelect(_focused)
+                || CircuitCatalog.SelectedTrack != _focused)
+            {
+                if (PlaySfx != null) PlaySfx("error");
+                if (ShowToast != null) ShowToast(UnlockHintText(_focused));
+                Refresh();
+                return;
+            }
             if (OnPlayPressed != null) OnPlayPressed();
         }
 
@@ -245,6 +317,35 @@ namespace PereNoelDash
             _focused = track;
             if (notify && OnCircuitFocused != null) OnCircuitFocused(track);
             Refresh();
+        }
+
+        private void EnsurePreviewRig()
+        {
+            if (_previewRig != null || _detailPreview3D == null) return;
+            _previewTexture = new RenderTexture(688, 504, 16);
+            _previewTexture.name = "CircuitPreviewRT";
+            var cameraGo = new GameObject("CircuitPreviewCamera");
+            _previewCamera = cameraGo.AddComponent<Camera>();
+            _previewCamera.targetTexture = _previewTexture;
+            _previewCamera.fieldOfView = 34f;
+            _previewCamera.aspect = 688f / 504f;
+            _previewCamera.depth = -10f;
+            _previewRig = CircuitPreviewRig.Create(_previewCamera);
+            _detailPreview3D.texture = _previewTexture;
+        }
+
+        /// <summary>Active/désactive le rendu de l'aperçu 3D (écran
+        /// circuits uniquement, aucun coût en course/menus).</summary>
+        public void SetPreviewActive(bool active)
+        {
+            if (active) EnsurePreviewRig();
+            if (_previewCamera != null) _previewCamera.enabled = active;
+            if (_previewRig != null) _previewRig.enabled = active;
+            if (active && _previewRig != null && _previewShown != _focused)
+            {
+                _previewShown = _focused;
+                _previewRig.Show(_focused);
+            }
         }
 
         public void Refresh()
@@ -261,6 +362,12 @@ namespace PereNoelDash
                 bool isFocused = card.Track == _focused;
                 if (card.LockOverlay != null) card.LockOverlay.SetActive(!unlocked);
                 if (card.SelectedBadge != null) card.SelectedBadge.SetActive(isSelected);
+                if (card.FocusBadge != null)
+                    card.FocusBadge.SetActive(isFocused && !isSelected);
+                if (card.LockText != null && !unlocked)
+                    card.LockText.text = Localization.T("circuit_unlock_card",
+                        def.UnlockTotalStars,
+                        Mathf.FloorToInt(def.UnlockBestDistance));
                 if (card.Outline != null)
                     card.Outline.color = isSelected
                         ? DesignSystem.PremiumGold
@@ -277,6 +384,12 @@ namespace PereNoelDash
             bool focusedUnlocked = CircuitCatalog.IsUnlocked(_focused);
             if (_detailIllustration != null)
                 _detailIllustration.sprite = CircuitIllustration.SpriteFor(_focused);
+            EnsurePreviewRig();
+            if (_previewRig != null && _previewShown != _focused)
+            {
+                _previewShown = _focused;
+                _previewRig.Show(_focused);
+            }
             if (_detailName != null)
                 _detailName.text = focused.Glyph + " "
                     + (french ? focused.NameFr : focused.NameEn);
@@ -303,12 +416,30 @@ namespace PereNoelDash
             if (_detailHint != null)
                 _detailHint.text = focusedUnlocked
                     ? (french ? focused.SignatureFr : focused.SignatureEn)
-                    : UnlockHintText(_focused);
+                    : UnlockHintText(_focused) + "\n"
+                        + Localization.T("circuit_unlock_progress",
+                            SaveManager.Data.TotalStars,
+                            Mathf.FloorToInt(SaveManager.Data.BestDistance));
             if (_detailBadge != null)
             {
-                _detailBadge.gameObject.SetActive(focusedUnlocked && _focused == selected);
+                // État toujours identifié sur le détail : choisi (vert),
+                // aperçu 3D d'un autre circuit (cyan), verrouillé (corail).
+                _detailBadge.gameObject.SetActive(true);
+                Image badgeBg = _detailBadge.GetComponent<Image>();
+                if (badgeBg != null)
+                    badgeBg.color = !focusedUnlocked ? DesignSystem.CoralRed
+                        : _focused == selected ? DesignSystem.SuccessGreen
+                        : DesignSystem.ElectricCyan;
                 if (_detailBadgeText != null)
-                    _detailBadgeText.text = Localization.T("circuit_selected");
+                {
+                    _detailBadgeText.text = !focusedUnlocked
+                        ? Localization.T("circuit_locked_badge")
+                        : _focused == selected
+                            ? Localization.T("circuit_selected")
+                            : Localization.T("circuit_preview_badge");
+                    _detailBadgeText.color = !focusedUnlocked
+                        ? DesignSystem.SoftWhite : DesignSystem.MidnightNavy;
+                }
             }
             if (_playButtonLabel != null)
                 _playButtonLabel.text = focusedUnlocked
@@ -336,6 +467,9 @@ namespace PereNoelDash
                 _detailPanel.anchoredPosition =
                     new Vector2(0f, Mathf.Lerp(-330f, -318f, t));
                 _detailPanel.localScale = Vector3.one * scale;
+                UiPop detailPop = _detailPanel.GetComponent<UiPop>();
+                if (detailPop != null)
+                    detailPop.SetBaseScale(Vector3.one * scale);
             }
             if (_hintLabel != null)
             {
@@ -351,6 +485,9 @@ namespace PereNoelDash
                     -663f - card.Row * 272f, t);
                 card.Card.anchoredPosition = new Vector2(x, y);
                 card.Card.localScale = Vector3.one * scale;
+                UiButtonFx fx = card.Card.GetComponent<UiButtonFx>();
+                if (fx != null) fx.SetBaseScale(Vector3.one * scale);
+                if (card.Pop != null) card.Pop.SetBaseScale(Vector3.one * scale);
             }
         }
 
@@ -374,6 +511,17 @@ namespace PereNoelDash
     /// fidèle à chaque circuit (ciel, sol, silhouettes signatures, météo),
     /// générée une fois et cachée. Aucun asset externe.
     /// </summary>
+    /// <summary>Drag sur l'aperçu 3D circuit (rotation diorama).</summary>
+    public class PreviewDrag : MonoBehaviour,
+        UnityEngine.EventSystems.IDragHandler
+    {
+        public Action<Vector2> OnDragDelta;
+        public void OnDrag(UnityEngine.EventSystems.PointerEventData eventData)
+        {
+            if (OnDragDelta != null) OnDragDelta(eventData.delta);
+        }
+    }
+
     public static class CircuitIllustration
     {
         private const int Width = 320;
