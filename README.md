@@ -1,13 +1,15 @@
-# 🎅 Père Noël Dash — Unity 3D
+# 🎅 FROST RUN — Endless Adventure (Unity 3D)
 
 Endless runner 3D cartoon premium (3 voies, swipe/saut/glissade), développé
 avec **Unity 6.3 LTS (6000.3.30f1)**, **URP**, C#, pour **Android et iOS**.
+Version **3.1.0** (versionCode 6) : 5 héros jouables (Niko, Santa, Zia,
+Kai, Amira), poursuite par Givre avec règle « une erreur », 9 circuits,
+boutique/abonnements TEST, pub récompensée volontaire AdMob +25 étoiles
+(aucun interstitiel), dashboard OWNER.
 
-> **Priorité produit (décision de Mustapha)** : un premier circuit exceptionnel
-> et parfaitement jouable — **Niko dans le Royaume de glace** — avant de
-> développer les trois autres héros. Zia, Kai et Amira existent dans
-> l'architecture (données, factories, écrans « Bientôt ») mais ne sont pas
-> encore développés en profondeur.
+> **Qualité avant vitesse (Mustapha)** : aucune fonctionnalité déclarée
+> terminée sans test réel ; statuts V4 jusqu'à VALIDÉ PAR MUSTAPHA —
+> rien n'est validé par Mustapha à ce stade.
 
 ## Documentation
 
@@ -16,6 +18,10 @@ avec **Unity 6.3 LTS (6000.3.30f1)**, **URP**, C#, pour **Android et iOS**.
   transmis par Mustapha le 13 décembre 2026.
 - [Cahier des charges V3](docs/CAHIER_DES_CHARGES_V3.md) — version
   précédente, conservée pour historique.
+- [Rapport 3.1](docs/RAPPORT_3_1.md) — intégration, QA, AdMob, preuves,
+  restant.
+- [Boutique / économie 3.1](docs/BOUTIQUE_ECONOMIE_3_1.md) — prix,
+  abonnements, pub récompensée.
 - [Rapport V4 — livraison 3.0.0](docs/RAPPORT_V4_3.0.0.md) — tableau des
   fonctionnalités, statuts et preuves.
 - [Checklist de production](docs/PRODUCTION_CHECKLIST.md) — préparation
@@ -30,12 +36,13 @@ avec **Unity 6.3 LTS (6000.3.30f1)**, **URP**, C#, pour **Android et iOS**.
 
 | Niveau | État |
 |---|---|
-| Implémenté (code) | ✅ gameplay, Niko, Royaume de glace, UI, audio, sauvegarde |
-| Compilé contre stubs C# (sans Unity) | ✅ `tools/validation/validate.sh` — 0 erreur |
-| Tests logiques exécutés (dotnet) | ✅ 17/17 — `tools/logic-tests/` |
-| Testé dans l'éditeur Unity | ⏳ en attente d'activation du compte Unity (voir ci-dessous) |
-| Testé sur appareil | ❌ pas encore — aucun APK produit à ce stade |
-| Captures/vidéo réelles | ❌ aucune tant que l'éditeur n'a pas tourné (aucun mockup) |
+| Implémenté (code) | ✅ 5 héros, 9 circuits, poursuite, boutique, AdMob |
+| Compilé Unity réel (batchmode) | ✅ 0 erreur CS (éditeur + Linux + Android) |
+| Tests logiques exécutés (dotnet) | ✅ 356/356 — `tools/logic-tests/` (124 503 rangées, 0 impossible) |
+| Playtest automatisé Unity player | ✅ QA 3.1 multi-tailles : 41 PASS / 0 FAIL en 1080×1920, 720×1280 et 540×960 ; signaux croisés 5/0 en 1080×2400 et 720×1600 ; captures 16 scènes × 5 formats inspectées |
+| Testé sur appareil | ⏳ 3.0.0 testée sur Redmi par Mustapha ; 3.1 à tester |
+| Captures/vidéo réelles | ✅ captures 3.1 + vidéo gameplay (player Linux) |
+| VALIDÉ PAR MUSTAPHA | ❌ rien pour la 3.1 |
 
 ## Ouvrir le projet
 
@@ -79,7 +86,7 @@ avec **Unity 6.3 LTS (6000.3.30f1)**, **URP**, C#, pour **Android et iOS**.
   bouclier, aimant), combo jusqu'à x5, frôlements bonus.
 - **Pouvoir de Niko** : bouclier de glace, jauge chargée par les collectes.
 - **Mécanique du circuit** : plaques de glace annoncées (glissement latéral).
-- **Écrans** : accueil, personnages (Niko jouable, Zia/Kai/Amira « Bientôt »),
+- **Écrans** : accueil, personnages (5 héros jouables : Niko, Santa, Zia, Kai, Amira),
   boutique de skins, missions/statistiques, réglages (volumes séparés,
   vibrations, FR/EN, tester les sons), comment jouer, HUD, pause, game over
   avec cause du crash et reprise contre étoiles.
@@ -111,7 +118,7 @@ Assets/_Project/
 Packages/manifest.json        URP 17.3.0, uGUI 2.0.0, test-framework
 ProjectSettings/              Android (min 24 / target 35, ARM64, IL2CPP), iOS 15+
 tools/validation/             stubs Unity + validate.sh (compilation sans Unity)
-tools/logic-tests/            tests logiques dotnet (17 tests)
+tools/logic-tests/            tests logiques dotnet (356 tests)
 docs/                         build, pipeline URP, licences
 ```
 
@@ -120,12 +127,12 @@ Les héros/décors/obstacles sont des **modèles 3D procéduraux originaux**
 remplaçables plus tard par des modèles Blender/skinnés via les factories
 (`HeroFactory`, `TrackEnvironmentFactory`) sans toucher au gameplay.
 
-## Ajouter Zia / Kai / Amira (après validation de Niko)
+## Héros et circuits (3.1)
 
-1. Compléter leur modèle dans `HeroFactory` et leur circuit dans
-   `TrackEnvironmentFactory` (silhouettes déjà présentes).
-2. Activer leur mécanique dans `TrackManager` (hooks déjà présents).
-3. Passer `IsHeroPlayable` à `true` pour le héros dans `UIManager`.
+Les 5 héros (Niko, Santa, Zia, Kai, Amira) sont jouables avec pouvoirs,
+et les 9 circuits ont leur météo/décor. Ajouter un héros passe par
+`CharacterCatalog` + `HeroFactory` + l'adaptateur roster ; ajouter un
+circuit par `CircuitCatalog` + les builders d'environnement.
 
 ## Licences
 
