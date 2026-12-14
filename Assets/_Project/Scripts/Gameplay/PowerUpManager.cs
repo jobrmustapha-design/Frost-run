@@ -335,18 +335,24 @@ namespace PereNoelDash
             }
 
             float duration = UpgradedDuration(type);
-            _remaining[(int)type] = duration;
-            _duration[(int)type] = duration;
+            // Re-ramassage pendant l'effet (revues M5/M7) : on prolonge
+            // au maximum des deux, jamais d'écrasement à la baisse, et
+            // le joueur reçoit le temps effectif restant pour que son
+            // timer et celui-ci expirent ensemble (grâce d'atterrissage
+            // avion/hoverboard incluse, une seule fois).
+            float remaining = Mathf.Max(_remaining[(int)type], duration);
+            _remaining[(int)type] = remaining;
+            _duration[(int)type] = Mathf.Max(_duration[(int)type], remaining);
             _primary = type;
 
             PlayerController player = GM != null ? GM.Player : null;
-            if (player != null) player.ApplyPowerUpEffect(type, duration);
+            if (player != null) player.ApplyPowerUpEffect(type, remaining);
 
             PlaySfx(type);
             if (GM != null)
                 GM.EmitPhrase(GM.Language == "en" ? DisplayNameEn(type) + "!" : DisplayNameFr(type) + " !");
             if (OnPowerUpActivated != null) OnPowerUpActivated.Invoke(type, duration);
-            // Réaction visage + voix : le canal historique GameManager est
+            // Réaction visage : le canal historique GameManager est
             // aussi notifié pour les types sans équivalent legacy.
             if (GM != null) GM.NotifyFrostPowerUpActivated(type);
         }
@@ -605,8 +611,20 @@ namespace PereNoelDash
                 for (int i = 0; i < pending.Count; i++)
                 {
                     MotionDescriptor d = pending[i];
+                    // Liaison EXACTE par distance : sans elle, un
+                    // descripteur « train arrivant » pouvait être relié à
+                    // un autre train même voie/longueur proche, qui
+                    // téléportait visuellement et devenait traversable
+                    // (collision à la mauvaise distance).
+                    float descriptorFront = d.Kind == ObstacleKind.ChristmasTrain
+                        ? d.BeatDistance
+                        : d.BeatDistance - d.Length * 0.5f;
+                    // Boule roulante spawnée 3,6 m plus loin (TrackManager).
+                    if (d.Kind == ObstacleKind.GiantSnowball)
+                        descriptorFront += 3.6f;
                     if (d.Kind == view.Kind && d.Lane == view.Lane &&
-                        Mathf.Abs(d.Length - view.Length) < 1.15f)
+                        Mathf.Abs(d.Length - view.Length) < 1.15f &&
+                        Mathf.Abs(descriptorFront - view.FrontDistance) < 2.0f)
                     {
                         match = i;
                         break;

@@ -39,14 +39,14 @@ public static class Program
         // Sauvegarde + économie (fichier dans le dossier courant du test).
         SaveManager.ResetAll();
         var eco = EconomyManager.Instance;
-        eco.AddStars(300);
-        Check("solde étoiles", eco.Stars == 300);
-        Check("dépense refusée si insuffisant", !eco.SpendStars(1000) && eco.Stars == 300);
-        Check("achat skin 1 (100)", eco.TryBuySkin(HeroId.Niko, 1) && eco.Stars == 200);
+        eco.AddStars(500);
+        Check("solde étoiles", eco.Stars == 500);
+        Check("dépense refusée si insuffisant", !eco.SpendStars(1000) && eco.Stars == 500);
+        Check("achat skin 1 (400, grille 3.1)", eco.TryBuySkin(HeroId.Niko, 1) && eco.Stars == 100);
         Check("skin possédé et équipé", eco.IsSkinOwned(HeroId.Niko, 1) && eco.EquippedSkin(HeroId.Niko) == 1);
         SaveManager.Save();
         SaveManager.Load();
-        Check("persistance après rechargement", SaveManager.Data.Stars == 200);
+        Check("persistance après rechargement", SaveManager.Data.Stars == 100);
 
         // Missions : progression + réclamation unique.
         var missions = MissionManager.Instance;
@@ -62,12 +62,12 @@ public static class Program
         Check("double réclamation refusée", firstClaimable == null || missions.Claim(firstClaimable) == 0);
 
         TrackPlannerTests.Run(Check);
+        CollisionTests.Run(Check);
         OwnerAdminTests.Run(Check);
 
         CircuitTests.Run(Check);
         FrameRatePolicyTests.Run(Check);
         MetaTests.Run(Check);
-        VoiceTests.Run(Check);
         RadioTests.Run(Check);
         Console.WriteLine("----------------------------------------");
         Console.WriteLine("RÉSULTAT : " + _passed + " OK, " + _failed + " échec(s).");

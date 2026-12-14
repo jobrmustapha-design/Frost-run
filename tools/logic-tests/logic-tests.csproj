@@ -11,6 +11,8 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="TrackPlannerTests.cs" />
+    <Compile Include="CollisionTests.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/CollisionLogic.cs" />
     <Compile Include="OwnerAdminTests.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Services/SubscriptionService.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Services/AuthService.cs" />
@@ -22,10 +24,8 @@
     <Compile Include="FrameRatePolicyTests.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Core/FrameRatePolicy.cs" />
     <Compile Include="MetaTests.cs" />
-    <Compile Include="VoiceTests.cs" />
     <Compile Include="RadioTests.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Services/RadioCatalog.cs" />
-    <Compile Include="../../Assets/_Project/Scripts/Services/VoicePhraseBank.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Meta/MetaConfig.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Meta/MetaLogic.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Meta/MetaAnalytics.cs" />
@@ -33,6 +33,7 @@
     <Compile Include="../../Assets/_Project/Scripts/Core/GameContracts.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Services/SaveManager.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Services/EconomyManager.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Characters/CharacterCatalog.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Services/MissionManager.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Services/ScoreManager.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Utilities/MathUtil.cs" />

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace PereNoelDash
@@ -7,11 +6,12 @@ namespace PereNoelDash
     /// <summary>Résultat d'un choc, décidé par PlayerController.RegisterHit.</summary>
     public enum HitOutcome
     {
-        Smashed = 0,        // traversé en force (sprint Amira / fusée / invincibilité)
-        PassedGrace = 1,    // traversé pendant la grâce post-choc/reprise
-        ShieldAbsorbed = 2, // bouclier de glace consommé, pas d'erreur comptée
-        Stumbled = 3,       // trébuchement : erreur comptée, le poursuivant se rapproche
-        Fatal = 4           // crash : obstacle plein à pleine vitesse ou 3e erreur rapprochée
+        Smashed = 0,        // cassable détruit (sprint Amira / fusée / invincibilité)
+        PassedGrace = 1,    // cassable traversé pendant la grâce post-choc/reprise
+        ShieldAbsorbed = 2, // bouclier consommé : erreur comptée, Givre proche
+        Stumbled = 3,       // trébuchement : erreur comptée, Givre proche
+        Fatal = 4,          // capture : mur/train de face ou 2e erreur fenêtre proche
+        Ejected = 5         // flanc solide : éjection latérale (voir NeedsEject du choc)
     }
 
     /// <summary>
@@ -22,19 +22,23 @@ namespace PereNoelDash
     /// Support de sol variable : sol 0, rampe et toit de train (TrackManager
     /// appelle SetSupportHeight chaque frame) — on court sur les trains.
     ///
-    /// POUVOIRS HÉROS (inchangés) : Niko bouclier de glace, Zia aimant,
-    /// Kai grappin courte distance (TrackManager.CollectAllVisible),
-    /// Amira accélération traversant les obstacles.
+    /// POUVOIRS HÉROS : Niko bouclier de glace, Zia aimant, Kai grappin
+    /// courte distance (TrackManager.CollectAllVisible), Amira sprint qui
+    /// détruit les obstacles CASSABLES seulement (jamais mur/train/wagon).
     ///
-    /// COORDINATION POURSUITE (ChaserController) :
-    ///   event Action&lt;int&gt; OnStumble        // erreurs récentes après le choc
-    ///   event Action&lt;string&gt; OnCrash       // cause localisée, crash fatal
-    ///   int RecentErrorCount                  // erreurs dans la fenêtre (7 s)
-    ///   float LastStumbleTime / bool IsStumbling / float Stumble01
-    /// Le poursuivant se rapproche à chaque OnStumble, recule quand
-    /// RecentErrorCount retombe, capture sur OnCrash (3e erreur rapprochée
-    /// ou obstacle plein à pleine vitesse).
+    /// COLLISIONS + POURSUITE (CollisionLogic / ChaseRule, logique pure) :
+    ///   event Action&lt;int&gt; OnStumble        // 1 = Givre proche (fenêtre ouverte)
+    ///   event Action&lt;string&gt; OnCrash       // capture (face solide / 2e erreur)
+    ///   event Action OnChaserEscaped          // fenêtre propre terminée, pardonné
+    ///   bool IsChaserClose / ChasePhase ChasePhase / float ChaseRecovery01
+    /// Une erreur non fatale = Givre réapparaît proche ; courir proprement
+    /// ChaseRule.RecoverySeconds le distance ; 2e erreur pendant la
+    /// fenêtre ou mur/train de face = capture immédiate.
     /// </summary>
+    // Ordre d'exécution (revue collisions M2) : le joueur intègre
+    // voies/saut AVANT que TrackManager déplace le monde et teste les
+    // collisions sur la position fraîche ; Givre lit ensuite l'état.
+    [DefaultExecutionOrder(-100)]
     public class PlayerController : MonoBehaviour
     {
         // ---- État exposé (TrackManager / UI / Chaser) ----
@@ -84,11 +88,19 @@ namespace PereNoelDash
         /// <summary>Séquence d'anneaux boost en cours (FOV + grâce).</summary>
         public bool IsBoostKicking { get { return _boostKickRemaining > 0f; } }
 
-        /// <summary>Erreurs récentes (fenêtre glissante) : lu par le poursuivant.</summary>
+        /// <summary>1 si la fenêtre « Givre proche » est ouverte, sinon 0.</summary>
         public int RecentErrorCount
         {
-            get { PruneErrors(); return _errorTimes.Count; }
+            get { return _chase.ErrorWindowActive ? 1 : 0; }
         }
+        /// <summary>Givre est proche : la prochaine erreur = capture.</summary>
+        public bool IsChaserClose { get { return _chase.ErrorWindowActive; } }
+        /// <summary>Phase de poursuite (FOLLOW/THREATEN/CATCH_UP/ATTACK/CAPTURE/RECOVER).</summary>
+        public ChasePhase ChasePhase { get { return _chase.Phase; } }
+        /// <summary>Récupération propre 0..1 pendant la fenêtre proche.</summary>
+        public float ChaseRecovery01 { get { return _chase.Recovery01; } }
+        /// <summary>Distance cible de Givre selon la phase (ChaserController).</summary>
+        public float ChaseTargetGap { get { return _chase.TargetGap; } }
         public float LastStumbleTime { get; private set; }
         public bool IsStumbling { get { return Time.time < _stumbleUntil; } }
         /// <summary>1 au moment du trébuchement, retombe à 0 (proximité poursuivant).</summary>
@@ -113,6 +125,8 @@ namespace PereNoelDash
         public event Action OnBoostRing;
         /// <summary>Crash fatal : cause localisée (capture par le poursuivant).</summary>
         public event Action<string> OnCrash;
+        /// <summary>Erreur pardonnée : Givre distancé après course propre.</summary>
+        public event Action OnChaserEscaped;
 
         // ---- Réglages de game feel ----
         private const float Gravity = -34f;
@@ -128,9 +142,6 @@ namespace PereNoelDash
         private const float GraceAfterReviveSeconds = 2.2f;
         private const float GraceAfterRocketSeconds = 1.1f;
         private const float StumbleSeconds = 0.65f;
-        private const float ErrorWindowSeconds = 7f;
-        private const int MaxRecentErrors = 3;
-        private const float HeavyCrashSpeed = 19f;       // obstacle plein fatal au-delà
         private const float BaseCameraFov = 60f;
         private const float BoostCameraFov = 73f;
 
@@ -166,7 +177,7 @@ namespace PereNoelDash
         private float _bufferedSlideUntil = -1f;
         private float _peakHeight;
         private float _stumbleUntil = -1f;
-        private readonly List<float> _errorTimes = new List<float>(4);
+        private readonly ChaseRule _chase = new ChaseRule();
 
         private Camera _camera;
         private GameObject _shieldBubble;
@@ -236,6 +247,20 @@ namespace PereNoelDash
         public void SetSupportHeight(float height)
         {
             _supportHeight = Mathf.Max(0f, height);
+            // Pieds collés au support MONTANT (rampe) dès le sous-pas
+            // TrackManager qui le calcule : à grand dt (bas FPS, rendu
+            // logiciel QA), attendre le TickVertical de la frame
+            // suivante laissait les pieds ~1 m sous le toit quand le
+            // front du train arrivait -> choc de face au lieu de la
+            // montée (échec QA rampe-toit, solMax 0,38).
+            if (_grounded && !_dead)
+            {
+                float target = _supportHeight +
+                    (IsHoverboarding ? HoverOffset : 0f);
+                if (target > transform.position.y)
+                    transform.position = new Vector3(
+                        transform.position.x, target, 0f);
+            }
         }
 
         /// <summary>Effet de collecte (hooks HeroAnimator si présents).</summary>
@@ -274,7 +299,7 @@ namespace PereNoelDash
             _slideOnLand = false;
             _bufferedJumpUntil = -1f;
             _bufferedSlideUntil = -1f;
-            _errorTimes.Clear();
+            _chase.BeginRun();
             _stumbleUntil = -1f;
             transform.position = Vector3.zero;
             transform.rotation = Quaternion.identity;
@@ -297,7 +322,7 @@ namespace PereNoelDash
             _jetRemaining = 0f;
             _jetDuration = 0f;
             _graceRemaining = GraceAfterReviveSeconds;
-            _errorTimes.Clear();
+            _chase.Revive();
             transform.position = new Vector3(0f, 0f, 0f);
             PlayAnim("run");
         }
@@ -482,68 +507,227 @@ namespace PereNoelDash
         // ================= Chocs / erreurs =================
 
         /// <summary>
-        /// Point d'entrée unique des collisions (TrackManager).
-        /// heavy = obstacle plein (train, wagon, bonhomme, boule, mur).
-        /// Pas de mort immédiate : trébuchement + grâce, sauf obstacle plein
-        /// à pleine vitesse (&gt;= 19 m/s) ou 3e erreur dans la fenêtre de 7 s.
-        /// Le bouclier absorbe sans compter d'erreur.
+        /// Point d'entrée unique des collisions (TrackManager, AABB
+        /// balayée de CollisionLogic). La décision est pure
+        /// (CollisionLogic.Decide) ; ici on applique les effets :
+        ///  - cassable détruit/traversé en grâce : aucun effet ;
+        ///  - bouclier/hoverboard : consommé, erreur comptée (Givre
+        ///    proche), éjection si solide ;
+        ///  - trébuchement : erreur comptée, Givre proche, grâce courte ;
+        ///  - fatal : capture (mur/train de face, ou 2e erreur pendant
+        ///    que Givre est proche).
+        /// safeLane = voie d'éjection choisie par TrackManager (-2 si
+        /// aucune) ; l'éjection est appliquée ici pour sortir le héros
+        /// du volume solide (il ne traverse plus jamais un train).
         /// </summary>
-        public HitOutcome RegisterHit(bool heavy, string cause)
+        public HitOutcome RegisterHit(ObstacleKind kind, ContactKind contact,
+            string cause, int safeLane,
+            float obstacleCenterX = float.NaN, float obstacleHalfWidth = 0f)
         {
             if (_dead) return HitOutcome.Fatal;
 
-            if (IsSprinting || IsRocketing || HasInvincibility)
-                return HitOutcome.Smashed;
-            if (_graceRemaining > 0f)
-                return HitOutcome.PassedGrace;
-            if (IsJetFlying && transform.position.y > 2.35f)
-                return HitOutcome.PassedGrace; // vol au-dessus des obstacles
-            if (IsHoverboarding)
+            CollisionPlayerState state;
+            state.Sprinting = IsSprinting;
+            state.Rocketing = IsRocketing;
+            state.Invincible = HasInvincibility;
+            state.Grace = _graceRemaining > 0f;
+            state.Shield = HasShield;
+            state.Hoverboard = IsHoverboarding;
+            state.ErrorWindow = _chase.ErrorWindowActive;
+            state.SafeLaneAvailable = safeLane >= -1 && safeLane <= 1;
+            CollisionDecision decision =
+                CollisionLogic.Decide(kind, contact, state);
+            Debug.Log("[Hit] " + kind + " " + contact + " -> " +
+                decision.Verdict + " lane=" + CurrentLane +
+                " x=" + transform.position.x.ToString("F2") +
+                " pieds=" + transform.position.y.ToString("F2") +
+                " support=" + _supportHeight.ToString("F2") +
+                " shield=" + state.Shield + " hover=" + state.Hoverboard +
+                " grace=" + state.Grace + " fenetre=" + state.ErrorWindow);
+
+            if (decision.NeedsEject && state.SafeLaneAvailable)
+                EjectToLane(safeLane, obstacleCenterX, obstacleHalfWidth);
+
+            switch (decision.Verdict)
             {
-                // Protection crash : la planche absorbe un choc puis se brise.
-                PowerUps.NotifyHoverboardConsumed();
-                _graceRemaining = Mathf.Max(_graceRemaining, GraceAfterShieldSeconds);
-                RegisterStumbleVisual();
-                if (_animator != null) _animator.PlayShieldBreak();
-                PlaySfx("shieldbreak", 0.9f);
-                Haptics.Thud();
-                if (GM != null)
-                    GM.EmitPhrase(GM.Language == "en"
-                        ? "Hoverboard saved you!" : "L'hoverboard t'a sauvé !");
-                UpdatePowerVisuals(0f);
-                return HitOutcome.ShieldAbsorbed;
+                case CollisionVerdict.Smashed:
+                    return HitOutcome.Smashed;
+                case CollisionVerdict.PassedGrace:
+                    return HitOutcome.PassedGrace;
+                case CollisionVerdict.EjectedGrace:
+                    RegisterStumbleVisual();
+                    Haptics.Thud();
+                    return HitOutcome.Ejected;
+                case CollisionVerdict.HoverAbsorbed:
+                    PowerUps.NotifyHoverboardConsumed();
+                    _hoverRemaining = 0f;
+                    _graceRemaining = Mathf.Max(_graceRemaining,
+                        GraceAfterShieldSeconds);
+                    RegisterCountedError(absorbed: true);
+                    RegisterStumbleVisual();
+                    if (_animator != null) _animator.PlayShieldBreak();
+                    PlaySfx("shieldbreak", 0.9f);
+                    Haptics.Thud();
+                    if (GM != null)
+                        GM.EmitPhrase(GM.Language == "en"
+                            ? "Hoverboard saved you! Givre is close!"
+                            : "L'hoverboard t'a sauvé ! Givre est proche !");
+                    RefreshSpeedBoost();
+                    UpdatePowerVisuals(0f);
+                    return HitOutcome.ShieldAbsorbed;
+                case CollisionVerdict.ShieldAbsorbed:
+                    ConsumeShield(); // grâce + visuel + notification GM
+                    RegisterCountedError(absorbed: true);
+                    Haptics.Thud();
+                    if (GM != null)
+                        GM.EmitPhrase(GM.Language == "en"
+                            ? "Shield broken! Givre is close!"
+                            : "Bouclier brisé ! Givre est proche !");
+                    return HitOutcome.ShieldAbsorbed;
+                case CollisionVerdict.FatalCapture:
+                    // Tout verdict fatal = état capture, quel que soit le
+                    // chemin (face, 2e erreur, rampe, sans voie sûre) :
+                    // jamais de FatalCapture sans capture (revue C4).
+                    _chase.RegisterFatal();
+                    RegisterStumbleVisual();
+                    PlaySfx("crash", 0.9f);
+                    Haptics.Thud();
+                    if (OnCrash != null) OnCrash.Invoke(cause);
+                    return HitOutcome.Fatal;
+                default: // Stumbled
+                    RegisterCountedError();
+                    RegisterStumbleVisual();
+                    _graceRemaining = GraceAfterStumbleSeconds;
+                    _slideRemaining = 0f;
+                    PlaySfx("crash", 1.25f);
+                    Haptics.Thud();
+                    if (GM != null)
+                        GM.EmitPhrase(GM.Language == "en"
+                            ? "Ouch! Givre is close — run clean!"
+                            : "Aïe ! Givre est proche — cours proprement !");
+                    return decision.NeedsEject
+                        ? HitOutcome.Ejected : HitOutcome.Stumbled;
             }
-            if (ConsumeShield())
-                return HitOutcome.ShieldAbsorbed;
-
-            PruneErrors();
-            _errorTimes.Add(Time.time);
-            float speed = GM != null ? GM.EffectiveSpeed : 0f;
-            bool fatal = _errorTimes.Count >= MaxRecentErrors ||
-                         (heavy && speed >= HeavyCrashSpeed);
-
-            if (fatal)
-            {
-                if (OnCrash != null) OnCrash.Invoke(cause);
-                return HitOutcome.Fatal;
-            }
-
-            RegisterStumbleVisual();
-            _graceRemaining = GraceAfterStumbleSeconds;
-            _slideRemaining = 0f;
-            PlaySfx("crash", 1.25f);
-            Haptics.Thud();
-            if (GM != null)
-                GM.EmitPhrase(GM.Language == "en" ? "Ouch! Keep running!" : "Aïe ! Continue de courir !");
-            if (OnStumble != null) OnStumble.Invoke(_errorTimes.Count);
-            return HitOutcome.Stumbled;
         }
 
-        private void PruneErrors()
+        /// <summary>
+        /// Ancien API (PlaytestDirector) : choc générique non fatal.
+        /// heavy = mur de face (fatal), sinon barrière (trébuchement).
+        /// </summary>
+        public HitOutcome RegisterHit(bool heavy, string cause)
         {
-            float cutoff = Time.time - ErrorWindowSeconds;
-            for (int i = _errorTimes.Count - 1; i >= 0; i--)
-                if (_errorTimes[i] < cutoff) _errorTimes.RemoveAt(i);
+            return RegisterHit(
+                heavy ? ObstacleKind.IceWall : ObstacleKind.JumpBarrier,
+                ContactKind.Front, cause, -2);
+        }
+
+        /// <summary>
+        /// Erreur comptée : ouvre la fenêtre « Givre proche » et prévient
+        /// le poursuivant (OnStumble(1)). La 2e erreur est interceptée
+        /// avant par CollisionLogic.Decide (FatalCapture).
+        /// </summary>
+        private void RegisterCountedError(bool absorbed = false)
+        {
+            if (absorbed)
+            {
+                // Bouclier/hoverboard : fenêtre relancée, jamais capture.
+                _chase.RegisterAbsorbedError();
+            }
+            else if (_chase.RegisterError())
+            {
+                // Filet de sécurité : une erreur comptée qui capture doit
+                // toujours produire le game over, jamais un état fantôme.
+                if (OnCrash != null) OnCrash.Invoke("capture");
+                return;
+            }
+            if (OnStumble != null) OnStumble.Invoke(1);
+        }
+
+        /// <summary>
+        /// Push-out positionnel hors d'un volume solide (revue C3) :
+        /// garantit que le héros n'est jamais DANS un train/mur, même
+        /// après un swipe immédiat vers le solide pendant le verrou de
+        /// contact ou la grâce. Sortie par le flanc le plus proche.
+        /// </summary>
+        public void PushOutOfSolid(float centerX, float halfWidth)
+        {
+            if (_dead) return;
+            // Sortie positionnelle immédiate par le flanc qui reste sur
+            // la piste (CollisionLogic.PushOutX) : pour un train de voie
+            // de bord, l'ancien clamp laissait le héros DANS le volume.
+            float targetX = CollisionLogic.PushOutX(transform.position.x,
+                centerX, halfWidth, TrackLayout.LaneWidth);
+            float side = targetX >= centerX ? 1f : -1f;
+            transform.position = new Vector3(targetX,
+                transform.position.y, 0f);
+            _laneVelocityX = side * 4.5f;
+            int lane = Mathf.Clamp(Mathf.RoundToInt(
+                targetX / TrackLayout.LaneWidth), -1, 1);
+            if (lane != CurrentLane)
+            {
+                CurrentLane = lane;
+                if (OnLaneChanged != null) OnLaneChanged.Invoke(CurrentLane);
+            }
+        }
+
+        /// <summary>
+        /// Éjection latérale hors d'un volume solide (flanc de train,
+        /// choc absorbé de face) : voie cible + impulsion, le ressort
+        /// de voie termine le déplacement. Jamais de traversée.
+        /// </summary>
+        public void EjectToLane(int lane,
+            float obstacleCenterX = float.NaN, float obstacleHalfWidth = 0f)
+        {
+            lane = Mathf.Clamp(lane, -1, 1);
+            int direction = lane > CurrentLane ? 1
+                : (lane < CurrentLane ? -1
+                    : (transform.position.x >= TrackLayout.LaneX(lane) ? 1 : -1));
+            // Avec la boîte du solide, la direction est celle de la voie
+            // d'éjection PAR RAPPORT AU SOLIDE (pas à la voie courante) :
+            // héros déjà en voie cible mais encore dans l'emprise du
+            // train voisin, le flanc de sortie est côté voie cible.
+            if (obstacleHalfWidth > 0f && !float.IsNaN(obstacleCenterX))
+                direction = TrackLayout.LaneX(lane) >= obstacleCenterX
+                    ? 1 : -1;
+            // Sortie POSITIONNELLE immédiate (revues C3/M1) : si le
+            // héros est encore dans l'emprise latérale du solide, on le
+            // pose sur le flanc côté voie d'éjection avant que le
+            // ressort de voie ne prenne le relais. L'ancien code ne
+            // changeait que la voie cible : le héros animait sa sortie
+            // À TRAVERS le train, dedans pendant ~0,25 s.
+            if (obstacleHalfWidth > 0f && !float.IsNaN(obstacleCenterX))
+            {
+                float clearance = obstacleHalfWidth +
+                    CollisionLogic.PlayerHalfWidth + 0.04f;
+                float flankX = obstacleCenterX + direction * clearance;
+                float x = transform.position.x;
+                bool insideSpan = Mathf.Abs(x - obstacleCenterX) < clearance;
+                bool wrongSide = (x - obstacleCenterX) * direction < 0f;
+                if (insideSpan || wrongSide)
+                {
+                    float bound = TrackLayout.LaneWidth * 1.35f;
+                    transform.position = new Vector3(
+                        Mathf.Clamp(flankX, -bound, bound),
+                        transform.position.y, 0f);
+                }
+            }
+            CurrentLane = lane;
+            _laneVelocityX = direction * 7.5f;
+            LastLaneChangeTime = Time.time;
+            LastLaneChangeDirection = direction;
+            if (_animator != null) _animator.PlayLaneChange(direction);
+            if (OnLaneChanged != null) OnLaneChanged.Invoke(CurrentLane);
+        }
+
+        /// <summary>
+        /// Bonus/frôlement pendant la fenêtre proche : aucun effet sur
+        /// le temps de récupération (règle Mustapha, revue M6 : 7 s
+        /// propres, sans accélération). API conservée pour les
+        /// appelants (ChaserController), volontairement neutre.
+        /// </summary>
+        public void NotifyRecoveryBoost(float seconds)
+        {
+            _chase.BoostRecovery(seconds);
         }
 
         // ================= Capacité spéciale (pouvoirs héros) =================
@@ -581,7 +765,7 @@ namespace PereNoelDash
                         collected = GM.Track.CollectAllVisible();
                     PlaySfx("powerup", collected > 0 ? 1.2f : 0.9f);
                     break;
-                case AbilityType.Sprint: // Amira : traverse les obstacles
+                case AbilityType.Sprint: // Amira : détruit les cassables (pas les solides)
                     _sprintRemaining = def.AbilityDuration;
                     _abilityActiveRemaining = def.AbilityDuration;
                     if (GM != null) GM.SetSprintBoost(true);
@@ -648,8 +832,23 @@ namespace PereNoelDash
                     PlayAnim("hover", true);
                     break;
                 case FrostPowerUpType.JetpackPlane:
-                    _jetRemaining = duration;
-                    _jetDuration = Mathf.Max(0.1f, duration);
+                    // Re-ramassage en vol (revue M5) : prolonger sans
+                    // réinitialiser la phase, sinon le facteur de
+                    // décollage repart de 0 et l'avion plonge au sol.
+                    if (_jetRemaining > 0f && _jetDuration > 0f)
+                    {
+                        float elapsed = Mathf.Max(0f,
+                            _jetDuration - _jetRemaining);
+                        float total;
+                        _jetRemaining = CollisionLogic.JetTimerRefresh(
+                            elapsed, _jetRemaining, duration, out total);
+                        _jetDuration = Mathf.Max(0.1f, total);
+                    }
+                    else
+                    {
+                        _jetRemaining = duration;
+                        _jetDuration = Mathf.Max(0.1f, duration);
+                    }
                     _slideRemaining = 0f;
                     _slideOnLand = false;
                     _grounded = false;
@@ -716,10 +915,15 @@ namespace PereNoelDash
         {
             bool fromPowerUp = PowerUps.IsActive(FrostPowerUpType.IceShield);
             if (!fromPowerUp && _shieldRemaining <= 0f) return false;
+            // Une seule source consommée par choc (revue M7) : power-up
+            // prioritaire, sinon le timer de capacité ; l'autre reste.
             if (fromPowerUp) PowerUps.NotifyShieldConsumed();
-            _shieldRemaining = 0f;
-            if (_abilityActiveRemaining > 0f && Definition.Ability == AbilityType.IceShield)
-                _abilityActiveRemaining = 0f;
+            else
+            {
+                _shieldRemaining = 0f;
+                if (_abilityActiveRemaining > 0f && Definition.Ability == AbilityType.IceShield)
+                    _abilityActiveRemaining = 0f;
+            }
             _graceRemaining = GraceAfterShieldSeconds;
             RegisterStumbleVisual();
             if (_animator != null) _animator.PlayShieldBreak();
@@ -762,6 +966,15 @@ namespace PereNoelDash
                 TickLane(subDt);
                 TickVertical(subDt);
             }
+            // Fenêtre « Givre proche » : 7 s propres RÉELLES (revue M6),
+            // aucune accélération sprint/hoverboard/avion, puis pardon.
+            if (_chase.Tick(dt))
+            {
+                if (GM != null)
+                    GM.EmitPhrase(GM.Language == "en"
+                        ? "You shook off Givre!" : "Tu as distancé Givre !");
+                if (OnChaserEscaped != null) OnChaserEscaped.Invoke();
+            }
             TickLean(dt);
 
             if (_animator != null)
@@ -787,8 +1000,37 @@ namespace PereNoelDash
             _magnetRemaining = Mathf.Max(0f, _magnetRemaining - dt);
             _invincibleRemaining = Mathf.Max(0f, _invincibleRemaining - dt);
             _boostKickRemaining = Mathf.Max(0f, _boostKickRemaining - dt);
-            _hoverRemaining = Mathf.Max(0f, _hoverRemaining - dt);
-            _jetRemaining = Mathf.Max(0f, _jetRemaining - dt);
+            // Avion/hoverboard (revue M5) : le timer joueur est la source
+            // unique de fin d'effet. L'expiration applique ici la grâce
+            // d'atterrissage ; OnPowerUpEffectExpired (PowerUpManager,
+            // ordre 500) ne fait que confirmer si son timer finit avant.
+            // Avant : les deux timers couraient en parallèle et la grâce
+            // pouvait manquer selon l'ordre d'exécution de la frame.
+            if (_hoverRemaining > 0f)
+            {
+                _hoverRemaining -= dt;
+                if (_hoverRemaining <= 0f)
+                {
+                    _hoverRemaining = 0f;
+                    _graceRemaining = Mathf.Max(_graceRemaining, 0.9f);
+                    RefreshSpeedBoost();
+                }
+            }
+            if (_jetRemaining > 0f)
+            {
+                _jetRemaining -= dt;
+                if (_jetRemaining <= 0f)
+                {
+                    _jetRemaining = 0f;
+                    _jetDuration = 0f;
+                    // Grâce d'atterrissage (revue M5) + vitesse verticale
+                    // remise à zéro : la dérivée de descente de l'avion
+                    // ne doit pas se transformer en slam au sol.
+                    _verticalVelocity = 0f;
+                    _graceRemaining = Mathf.Max(_graceRemaining, 1.15f);
+                    RefreshSpeedBoost();
+                }
+            }
             AbilityCooldownRemaining = Mathf.Max(0f, AbilityCooldownRemaining - dt);
             _abilityActiveRemaining = Mathf.Max(0f, _abilityActiveRemaining - dt);
 

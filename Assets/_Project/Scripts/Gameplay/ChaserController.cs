@@ -20,41 +20,28 @@ namespace PereNoelDash
     /// <summary>
     /// POURSUITE — « Givre », le yéti-gobelin voleur de cadeaux, court
     /// réellement derrière le héros (façon Subway Surfers), suit sa voie
-    /// avec un retard de 0,32 s, mime ses sauts et glissades, se rapproche
-    /// à chaque erreur et le capture après plusieurs erreurs rapprochées.
+    /// avec un retard de 0,32 s, mime ses sauts et glissades.
     ///
-    /// Repère : le joueur est fixe en z = 0, la caméra vers z = -5,9.
-    /// Gap = distance derrière le joueur (m) ; position z = -Gap.
-    /// ÉQUILIBRAGE (réglable dans l'inspecteur) :
-    ///   Gap de départ ............ 2,90 m (bien visible, premier plan)
-    ///   Danger (alerte+grognement) 1,70 m
-    ///   Capture ................... 0,85 m
-    ///   Disparition (sous caméra).. ~3,65 m ; recul max 4,60 m
-    ///   Trébuchement .............. -0,85 m (fermeture à 3,4 m/s)
-    ///   Collision non fatale ...... -1,06 m (NotifyCollision)
-    ///   => 3 erreurs rapprochées depuis le départ = capture
-    ///      (2,90 -> 2,05 -> 1,20 -> capture), 2 si déjà en danger.
-    ///   Récupération .............. après 2,0 s sans erreur, +0,20 m/s
-    ///      (x1,8 en sprint) : ~8 s de jeu propre pour le faire reculer
-    ///      hors cadre depuis le départ, ~14 s depuis le danger.
-    ///   Bonus / power-up .......... +0,65 m et annule la fermeture en cours
-    ///   Erreur quand il est caché.. il resurgit en trombe jusqu'à 1,95 m
-    ///      (rugissement + secousse caméra), sans capture immédiate.
+    /// RÈGLE « UNE ERREUR » (Mustapha, ChaseRule dans CollisionLogic) :
+    ///   Départ ......... visible à 3,30 m, puis recule hors cadre (4,60 m)
+    ///   1re erreur ..... CATCH_UP : il fond jusqu'à 1,55 m, THREATEN
+    ///                    (alerte HUD Danger), puis RECOVER pendant
+    ///                    7,0 s de course propre (bonus/sprint accélèrent)
+    ///   Erreur pardonnée  FOLLOW : distancé, fenêtre refermée
+    ///   2e erreur proche  ATTACK -> CAPTURE immédiate + game over
+    ///   Mur/train de face ATTACK -> CAPTURE directe, même sans erreur
+    /// La fenêtre d'erreur vit dans PlayerController/ChaseRule (source de
+    /// vérité, testée hors Unity) ; ce contrôleur pilote le gap visuel
+    /// vers ChaseTargetGap et pousse l'état HUD existant
+    /// (UiChaserAlert.Danger pendant toute la fenêtre proche).
     ///
-    /// BRANCHEMENT (coordinateur) : ajouter ce composant à un GameObject
-    /// (ou ChaserController.Ensure()) suffit : intro, course, recul en jeu
-    /// propre, bonus (OnCollect), frôlements, et erreurs via les événements
-    /// PlayerController.OnStumble(int) / OnCrash(string) auxquels il
-    /// s'abonne tout seul (contrat RegisterHit : 3 erreurs en 7 s ou
-    /// obstacle plein rapide = OnCrash -> capture animée -> GameOver).
-    /// Le HUD est alimenté via IChaserHudProvider (UiIntegration.Chaser)
-    /// et UIManager.NotifyChaser poussé à chaque changement d'alerte.
-    /// API manuelle conservée pour les cas hors RegisterHit :
-    /// NotifyStumble() / NotifyCollision() / NotifyShieldBroken() /
-    /// NotifyBonus() / NotifyCleanRun(s) / ForceCapture().
-    /// Caméra : lire Threat01 / RecommendedCameraShake chaque frame ou
-    /// s'abonner à OnCameraThreat(threat01, gap).
+    /// BRANCHEMENT : ChaserController.Ensure() suffit ; erreurs via
+    /// PlayerController.OnStumble / OnCrash / OnChaserEscaped.
+    /// API manuelle conservée : NotifyStumble() / NotifyCollision() /
+    /// NotifyShieldBroken() / NotifyBonus() / NotifyCleanRun(s) /
+    /// ForceCapture() — même règle une erreur.
     /// </summary>
+    [DefaultExecutionOrder(100)] // après collisions (TrackManager 50)
     public class ChaserController : MonoBehaviour, IChaserHudProvider
     {
         public static ChaserController Instance { get; private set; }
@@ -73,11 +60,11 @@ namespace PereNoelDash
         public float CaptureGap = 0.85f;
         public float SafeGap = 4.60f;          // recul max (hors cadre)
         public float VisibleGap = 3.55f;       // en dessous : visible caméra
-        public float ReentryGap = 1.95f;       // resurgit jusqu'ici après erreur
+        public float ReentryGap = ChaseRule.CloseGap; // proche après 1 erreur (1,55 m)
         public float StumblePenalty = 0.85f;
         public float ClosingSpeed = 3.4f;      // m/s quand il fond sur le joueur
         public float RecoveryDelay = 2.0f;     // s sans erreur avant recul
-        public float RecoveryRate = 0.20f;     // m/s de recul en jeu propre
+        public float RecoveryRate = 0.40f;     // m/s de recul (départ/récupération)
         public float BonusPushback = 0.65f;
         public float LaneDelay = 0.32f;        // retard de suivi de voie (s)
         public float CaptureGameOverDelay = 1.50f; // cinématique complète avant GameOver
@@ -86,7 +73,33 @@ namespace PereNoelDash
         public float Gap { get { return _gap; } }
         public float Threat01 { get { return _threat01; } }
         public bool IsVisible { get { return _visible; } }
-        public bool IsDanger { get { return _mode == Mode.Chasing && _gap <= DangerGap; } }
+        /// <summary>
+        /// Danger HUD : fenêtre « une erreur » ouverte (Givre proche),
+        /// du trébuchement jusqu'au pardon, pas seulement gap &lt;= seuil.
+        /// </summary>
+        public bool IsDanger
+        {
+            get
+            {
+                return _mode == Mode.Chasing &&
+                    ((_player != null && _player.IsChaserClose) ||
+                     _manualErrorWindow || _gap <= DangerGap);
+            }
+        }
+        /// <summary>Phase FOLLOW/THREATEN/CATCH_UP/ATTACK/CAPTURE/RECOVER.</summary>
+        public ChasePhase Phase
+        {
+            get
+            {
+                if (_mode == Mode.Capturing)
+                    return _captureTime < 0.68f
+                        ? ChasePhase.Attack : ChasePhase.Capture;
+                if (_mode == Mode.Celebrating) return ChasePhase.Capture;
+                if (_mode == Mode.Chasing && _player != null)
+                    return _player.ChasePhase;
+                return ChasePhase.Follow;
+            }
+        }
         public bool IsCapturing { get { return _mode == Mode.Capturing || _mode == Mode.Celebrating; } }
         public int StumblesThisRun { get; private set; }
         public float TimeSinceLastStumble { get { return _sinceStumble; } }
@@ -232,6 +245,7 @@ namespace PereNoelDash
         private float _growlTimer = 2f, _phraseCooldown, _hudPushTimer;
         private string _captureCause;
         private bool _playerWired;
+        private bool _manualErrorWindow; // API manuelle NotifyStumble
         private float _introTime;
         private float _rage01, _rageTarget, _lunge01, _lungeTime = 99f;
         private float _breathTimer = 1.2f, _dangerMemory;
@@ -310,6 +324,8 @@ namespace PereNoelDash
             {
                 _player.OnStumble -= HandlePlayerStumble;
                 _player.OnCrash -= HandlePlayerCrash;
+            _player.OnChaserEscaped -= HandleChaserEscaped;
+                _player.OnChaserEscaped -= HandleChaserEscaped;
             }
             _playerWired = false;
             if ((object)UiIntegration.Chaser == this) UiIntegration.Chaser = null;
@@ -323,6 +339,8 @@ namespace PereNoelDash
             {
                 _player.OnStumble -= HandlePlayerStumble;
                 _player.OnCrash -= HandlePlayerCrash;
+            _player.OnChaserEscaped -= HandleChaserEscaped;
+                _player.OnChaserEscaped -= HandleChaserEscaped;
                 _playerWired = false;
             }
             _player = player;
@@ -334,11 +352,13 @@ namespace PereNoelDash
             if (_playerWired || _player == null) return;
             _player.OnStumble += HandlePlayerStumble;
             _player.OnCrash += HandlePlayerCrash;
+            _player.OnChaserEscaped += HandleChaserEscaped;
             _playerWired = true;
         }
 
-        // Erreur comptée par RegisterHit : la distance cible suit le nombre
-        // d'erreurs récentes (1 -> ~2,05 m, 2 -> ~1,20 m, 3 = OnCrash).
+        // Erreur comptée par RegisterHit : 1re erreur = Givre proche
+        // (CATCH_UP vers CloseGap, alerte HUD Danger). La 2e erreur
+        // pendant la fenêtre arrive par OnCrash (capture), jamais ici.
         private void HandlePlayerStumble(int recentErrors)
         {
             if (_mode != Mode.Chasing && _mode != Mode.Intro) return;
@@ -347,14 +367,10 @@ namespace PereNoelDash
             _sinceStumble = 0f;
             _pendingRetreat = 0f;
             _roar01 = 1f;
-            float targetGap = Mathf.Max(CaptureGap + 0.30f,
-                StartGap - recentErrors * StumblePenalty);
+            float targetGap = ReentryGap;
             if (_gap > VisibleGap)
-            {
                 _gap = VisibleGap + 0.15f; // resurgit dans le cadre
-                targetGap = Mathf.Max(targetGap, ReentryGap - (recentErrors - 1) * StumblePenalty);
-            }
-            _pendingClose = Mathf.Max(_pendingClose, _gap - targetGap);
+            _pendingClose = Mathf.Max(0f, _gap - targetGap);
             if (_player != null)
                 EffectsManager.Instance.PlayStumble(
                     _player.transform.position + Vector3.up * 0.9f);
@@ -362,6 +378,14 @@ namespace PereNoelDash
             PushHudState(true);
             if (OnStumbleReaction != null)
                 OnStumbleReaction.Invoke(recentErrors, targetGap);
+        }
+
+        /// <summary>Erreur pardonnée : Givre distancé, HUD repasse au calme.</summary>
+        private void HandleChaserEscaped()
+        {
+            _manualErrorWindow = false;
+            EmitCue(ChaserCameraCue.Escaped, 0.8f);
+            PushHudState(true);
         }
 
         /// <summary>Réaction spectaculaire à une erreur : rage, bond, rugissement.</summary>
@@ -481,6 +505,7 @@ namespace PereNoelDash
             _roar01 = 1f;
             _growlTimer = 1.2f;
             StumblesThisRun = 0;
+            _manualErrorWindow = false;
             _historyCount = 0;
             _historyHead = 0;
             _x = _player != null ? _player.LaneX : 0f;
@@ -506,6 +531,7 @@ namespace PereNoelDash
         {
             RestoreTimeScale();
             _mode = Mode.Hidden;
+            _manualErrorWindow = false;
             _pendingClose = 0f;
             _pendingRetreat = 0f;
             _threat01 = 0f;
@@ -515,33 +541,30 @@ namespace PereNoelDash
         }
 
         /// <summary>
-        /// Trébuchement / choc absorbé (bouclier, bord de piste...).
-        /// Retourne true si la capture est inévitable (ne pas appeler
+        /// Trébuchement manuel (hors RegisterHit) : même règle une
+        /// erreur. 1er = Givre proche ; 2e pendant la fenêtre (manuelle
+        /// ou joueur) = capture. Retourne true si capture (ne pas appeler
         /// GameOver : la séquence de capture s'en charge).
         /// </summary>
         public bool NotifyStumble(float severity = 1f)
         {
             if (_mode != Mode.Chasing && _mode != Mode.Intro) return false;
             if (_mode == Mode.Intro) _mode = Mode.Chasing;
+            bool secondError = _manualErrorWindow ||
+                (_player != null && _player.IsChaserClose);
             StumblesThisRun++;
             _sinceStumble = 0f;
             _pendingRetreat = 0f;
             _roar01 = 1f;
+            _manualErrorWindow = true;
 
             if (_gap > VisibleGap)
             {
-                // Il était hors cadre : il resurgit en trombe, menaçant
-                // mais sans capture immédiate (première erreur = alerte).
-                _gap = VisibleGap + 0.15f;
-                _pendingClose = Mathf.Max(0f, _gap - ReentryGap);
+                _gap = VisibleGap + 0.15f; // resurgit dans le cadre
                 EffectsManager.Instance.RequestShake(0.05f, 0.35f);
             }
-            else
-            {
-                _pendingClose += StumblePenalty * Mathf.Max(0.1f, severity);
-            }
+            _pendingClose = Mathf.Max(0f, _gap - ReentryGap);
 
-            // Réaction de peur du héros + sons + effets.
             if (_player != null)
             {
                 _player.Stumble();
@@ -551,15 +574,20 @@ namespace PereNoelDash
             }
             AudioManager.Instance.PlayStumble();
             TriggerStumbleReaction(StumblesThisRun);
+            PushHudState(true);
             if (OnStumbleReaction != null)
-                OnStumbleReaction.Invoke(StumblesThisRun, _gap - _pendingClose);
-            return _gap - _pendingClose <= CaptureGap;
+                OnStumbleReaction.Invoke(StumblesThisRun, ReentryGap);
+            if (secondError)
+            {
+                StartCapture();
+                return true;
+            }
+            return false;
         }
 
         /// <summary>
-        /// Collision avec un obstacle. À appeler À LA PLACE du GameOver
-        /// immédiat : true = capture inévitable (le poursuivant termine la
-        /// partie après son animation) ; false = le héros trébuche et continue.
+        /// Collision manuelle : true = capture (2e erreur proche),
+        /// false = trébuchement, Givre proche, fenêtre de récupération.
         /// </summary>
         public bool NotifyCollision()
         {
@@ -573,20 +601,27 @@ namespace PereNoelDash
         /// <summary>Bouclier consommé par un choc = erreur classique.</summary>
         public bool NotifyShieldBroken() { return NotifyStumble(0.9f); }
 
-        /// <summary>Bonus ramassé : il recule et la fermeture en cours est annulée.</summary>
+        /// <summary>
+        /// Bonus ramassé (revue M6) : aucun raccourcissement de la
+        /// fenêtre de récupération — 7 s propres, règle Mustapha.
+        /// Seul un petit recul visuel hors fenêtre subsiste ; pendant
+        /// la fenêtre, le bonus ne change ni le temps ni le gap cible.
+        /// </summary>
         public void NotifyBonus(float strength = 1f)
         {
             if (_mode != Mode.Chasing) return;
-            _pendingClose = 0f;
-            _pendingRetreat += BonusPushback * Mathf.Max(0f, strength);
+            if (_player != null)
+                _player.NotifyRecoveryBoost(0.35f * Mathf.Max(0f, strength));
+            _pendingRetreat += BonusPushback * 0.35f *
+                Mathf.Max(0f, strength);
         }
 
-        /// <summary>Jeu propre prolongé signalé par le coordinateur (secondes).</summary>
+        /// <summary>Jeu propre signalé par le coordinateur : sans effet
+        /// sur les 7 s propres (revue M6), API conservée.</summary>
         public void NotifyCleanRun(float seconds)
         {
             if (_mode != Mode.Chasing || seconds <= 0f) return;
-            _pendingClose = Mathf.Max(0f, _pendingClose - seconds * 0.5f);
-            _pendingRetreat += seconds * RecoveryRate * 0.6f;
+            if (_player != null) _player.NotifyRecoveryBoost(seconds * 0.5f);
         }
 
         /// <summary>Force la capture (tests, cinématique, fin de niveau).</summary>
@@ -672,32 +707,50 @@ namespace PereNoelDash
         {
             if (state != GameState.Playing) return;
 
-            // Fermeture après erreur (rapide, lisible, terrifiante).
-            if (_pendingClose > 0f)
+            // Gap piloté par la phase (ChaseRule) : départ visible puis
+            // recul, proche après une erreur, recul régulier pendant la
+            // récupération propre, distancé après le pardon.
+            bool window = (_player != null && _player.IsChaserClose) ||
+                          _manualErrorWindow;
+            float targetGap;
+            if (_player != null && _player.IsChaserClose)
+                targetGap = _player.ChaseTargetGap;
+            else if (_manualErrorWindow)
             {
-                float step = Mathf.Min(_pendingClose, ClosingSpeed * dt);
-                _gap -= step;
-                _pendingClose -= step;
-                if (_gap <= CaptureGap)
+                float t = Mathf.Clamp01(
+                    (_sinceStumble - ChaseRule.ThreatenSeconds) /
+                    (ChaseRule.RecoverySeconds - ChaseRule.ThreatenSeconds));
+                targetGap = Mathf.Lerp(ReentryGap, ChaseRule.ForgiveGap, t);
+                if (_sinceStumble >= ChaseRule.RecoverySeconds)
                 {
-                    _gap = CaptureGap;
-                    StartCapture();
-                    return;
+                    _manualErrorWindow = false;
+                    targetGap = SafeGap;
+                    EmitCue(ChaserCameraCue.Escaped, 0.8f);
+                    PushHudState(true);
                 }
             }
-            // Recul bonus (rapide) puis recul jeu propre (lent, mérité).
-            if (_pendingRetreat > 0f)
+            else targetGap = SafeGap;
+
+            float speed;
+            if (targetGap < _gap) speed = ClosingSpeed;      // il fond
+            else if (window) speed = 0.45f;                  // récupération
+            else speed = RecoveryRate;                       // recul départ
+            if (_player != null && _player.IsSprinting && targetGap > _gap)
+                speed *= 1.8f;
+            _gap = Mathf.MoveTowards(_gap, targetGap, speed * dt);
+
+            // Bonus : petit recul supplémentaire, borné, sans pardon.
+            if (_pendingRetreat > 0f && !window)
             {
                 float step = Mathf.Min(_pendingRetreat, 2.4f * dt);
                 _gap = Mathf.Min(SafeGap, _gap + step);
                 _pendingRetreat -= step;
             }
-            else if (_sinceStumble > RecoveryDelay && _gap < SafeGap)
+            else if (_pendingRetreat > 0f)
             {
-                float rate = RecoveryRate;
-                if (_player != null && _player.IsSprinting) rate *= 1.8f;
-                _gap = Mathf.Min(SafeGap, _gap + rate * dt);
+                _pendingRetreat = Mathf.Max(0f, _pendingRetreat - dt);
             }
+            _pendingClose = Mathf.Max(0f, _gap - targetGap);
 
             // Grognements d'ambiance, de plus en plus fréquents quand il approche.
             if (_visible)
@@ -737,6 +790,7 @@ namespace PereNoelDash
                 if (animator != null) animator.PlayFear(1.1f);
             }
             EmitCue(ChaserCameraCue.CaptureWindup, 1f);
+            PushHudState(true);
             if (OnCaptureStarted != null) OnCaptureStarted.Invoke();
         }
 
