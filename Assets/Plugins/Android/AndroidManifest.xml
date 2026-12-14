@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FROST RUN 3.1 : manifeste principal Unity + AdMob.
+     App ID AdMob public (compte Mustapha) requis par le SDK Google
+     Mobile Ads ; sans lui l'app crashe au démarrage sur Android.
+     Aucun interstitiel : seul le format récompensé volontaire existe. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="ca-app-pub-9995479950894538~7656747598" />
+        <!-- Classification tous publics / famille (MaxAdContentRating G,
+             pas « conçu pour enfants ») : le SDK déclare ses permissions
+             (INTERNET, AD_ID...) dans le manifeste fusionné, le
+             consentement UMP gère le RGPD avant toute demande de pub. -->
+    </application>
+</manifest>

@@ -2,11 +2,13 @@
 // FROST RUN — RadioManager.cs
 // Radio musicale type GTA : 6 stations originales synthétisées (aucun
 // échantillon tiers), 3 gratuites, 3 déblocables Club Frost ou achat
-// (achat SIMULÉ TEST étiqueté tant que Google Play Billing / StoreKit
-// ne sont pas branchés — aucun paiement réel). Aperçu verrouillé 12 s,
+// (achat SIMULÉ TEST étiqueté, builds dev uniquement, tant que Google
+// Play Billing / StoreKit ne sont pas branchés — aucun paiement réel,
+// aucun bouton d'achat TEST en build store). Aperçu verrouillé 12 s,
+// 1 seul par station premium et par session (non répétable en boucle),
 // fondus croisés via AudioManager, pochette/nom/style par station,
-// sélection automatique par circuit (option), volumes musique/effets/
-// voix séparés, choix sauvegardé, catalogue/prix configurables OWNER.
+// sélection automatique par circuit (option), volumes musique/effets
+// séparés, choix sauvegardé, catalogue/prix configurables OWNER.
 // Menu rapide en course (bouton ♪ à droite) + paramètres (bouton Radio).
 // Capture : -radio-capture -radio-out <dossier>.
 // =============================================================================
@@ -28,6 +30,10 @@ namespace PereNoelDash
             new Dictionary<string, AudioClip>();
         private string _previewStationId;
         private float _previewUntil = -1f;
+        // Budget d'aperçu par station verrouillée, session en cours
+        // (voir RadioCatalog.MaxPreviewsPerStationPerSession).
+        private readonly Dictionary<string, int> _previewsUsed =
+            new Dictionary<string, int>();
         private TrackId _lastTrack;
         private bool _trackKnown;
         private float _pollTimer;
@@ -70,6 +76,19 @@ namespace PereNoelDash
         }
 
         public string PreviewStationId { get { return _previewStationId; } }
+
+        public int PreviewsUsed(string stationId)
+        {
+            int used;
+            return _previewsUsed.TryGetValue(stationId, out used) ? used : 0;
+        }
+
+        /// <summary>Aperçu encore disponible pour cette station ?</summary>
+        public bool CanPreview(RadioStation station)
+        {
+            return IsEnabled(station) && !IsUnlocked(station)
+                && RadioCatalog.PreviewAllowed(PreviewsUsed(station.Id));
+        }
         public bool IsPreviewing
         {
             get { return _previewStationId != null && Time.unscaledTime < _previewUntil; }
@@ -79,11 +98,9 @@ namespace PereNoelDash
         {
             get
             {
-                try
-                {
-                    if (PremiumAccess.IsPremium) return true;
-                    return MetaLogic.ClubActive(MetaStore.Data, DateTime.UtcNow);
-                }
+                // Source unique (fusion 3.1) : Club Frost uniquement.
+                // Le Pass de saison n'inclut pas les radios premium.
+                try { return PremiumAccess.IsClub; }
                 catch { return false; }
             }
         }
@@ -179,12 +196,18 @@ namespace PereNoelDash
         }
 
         /// <summary>Aperçu d'une station verrouillée : 12 s puis retour
-        /// automatique à la station choisie, en fondu.</summary>
+        /// automatique à la station choisie, en fondu. UN seul aperçu par
+        /// station et par session : ni prolongation en re-tapant pendant
+        /// l'aperçu, ni boucle d'aperçus pour écouter gratuitement.</summary>
         public bool PreviewStation(string stationId)
         {
             RadioStation station = RadioCatalog.Get(stationId);
             if (!IsEnabled(station)) return false;
             if (IsUnlocked(station)) return SelectStation(stationId);
+            if (IsPreviewing) return false; // pas de prolongation/re-tap
+            if (!RadioCatalog.PreviewAllowed(PreviewsUsed(station.Id)))
+                return false;
+            _previewsUsed[station.Id] = PreviewsUsed(station.Id) + 1;
             _previewStationId = station.Id;
             _previewUntil = Time.unscaledTime + PreviewSeconds;
             AudioManager.Instance.PlaySfx("radiostatic", 1f, 0.55f);
@@ -201,6 +224,7 @@ namespace PereNoelDash
         /// </summary>
         public bool BuyStationTest(string stationId)
         {
+            if (!DevTools.Enabled) return false;
             RadioStation station = RadioCatalog.Get(stationId);
             if (!IsEnabled(station) || IsOwned(station)) return false;
             SaveManager.Data.OwnedRadioStations.Add(station.Id);
@@ -349,17 +373,15 @@ namespace PereNoelDash
                 BuildStationCard(station, x, y, fr);
             }
 
-            // Volumes séparés musique / effets / voix.
-            float sliderY = -1150f;
+            // Volumes séparés musique / effets (plus de volume voix :
+            // réactions vocales supprimées le 2026-12-13).
+            float sliderY = -1196f;
             AddVolumeRow(fr ? "Musique" : "Music", sliderY,
                 AudioManager.Instance.MusicVolume,
                 v => AudioManager.Instance.SetMusicVolume(v));
             AddVolumeRow(fr ? "Effets" : "Effects", sliderY - 92f,
                 AudioManager.Instance.SfxVolume,
                 v => AudioManager.Instance.SetSfxVolume(v));
-            AddVolumeRow(fr ? "Voix" : "Voice", sliderY - 184f,
-                VoiceReactions.VoiceVolume,
-                v => VoiceReactions.VoiceVolume = v);
 
             UiFactory.ButtonAt(_modalCard, "Close",
                 fr ? "Fermer" : "Close",
@@ -449,17 +471,34 @@ namespace PereNoelDash
                 actionBg = DesignSystem.PremiumGold;
                 onClick = () => { };
             }
+            else if (!CanPreview(station))
+            {
+                // Aperçu de session déjà consommé : plus d'écoute
+                // gratuite, il reste Club / achat (billing réel à venir).
+                string price = RadioCatalog.PriceLabel(
+                    EffectivePriceCents(station), fr);
+                bool club = EffectiveAccess(station) != RadioAccess.PurchaseOnly;
+                action = (fr ? "Aperçu utilisé · " : "Preview used · ") + price +
+                         (club ? " / Club" : "");
+                actionBg = DesignSystem.MutedBlue;
+                onClick = () => { };
+            }
             else
             {
                 string price = RadioCatalog.PriceLabel(
                     EffectivePriceCents(station), fr);
                 bool club = EffectiveAccess(station) != RadioAccess.PurchaseOnly;
                 action = (fr ? "Aperçu · " : "Preview · ") + price +
-                         (club ? " / Club" : "") + " TEST";
+                         (club ? " / Club" : "") +
+                         (DevTools.Enabled ? " TEST" : "");
                 actionBg = DesignSystem.PremiumGold;
                 onClick = () => { PreviewStation(station.Id); RebuildModal(); };
             }
-            bool canBuyTest = IsEnabled(station) && !IsUnlocked(station) &&
+            // Achat TEST : builds dev uniquement. En build store, aucun
+            // bouton d'achat tant que le billing réel n'est pas branché
+            // (pas de bouton mort ni de grant gratuit).
+            bool canBuyTest = DevTools.Enabled && IsEnabled(station) &&
+                !IsUnlocked(station) &&
                 EffectiveAccess(station) != RadioAccess.ClubOnly;
             Button button = UiFactory.ButtonAt(card, "Action", action,
                 actionBg, DesignSystem.MidnightNavy,
@@ -476,9 +515,58 @@ namespace PereNoelDash
                     DesignSystem.WithAlpha(DesignSystem.CoralRed, 0.92f),
                     DesignSystem.SoftWhite,
                     0.5f, 0f, 142f, 48f, 132f, 76f, 24,
-                    () => { BuyStationTest(station.Id); RebuildModal(); },
+                    () => ShowBuyConfirm(station, fr),
                     radius: 26);
             }
+        }
+
+        /// <summary>Confirmation explicite avant tout achat radio TEST
+        /// (fusion 3.1 : aucun achat en 1 tap, nulle part).</summary>
+        private void ShowBuyConfirm(RadioStation station, bool fr)
+        {
+            if (_modalRoot == null) return;
+            string price = RadioCatalog.PriceLabel(EffectivePriceCents(station), fr);
+            RectTransform overlay = UiFactory.Stretch(_modalRoot.transform, "RadioBuyConfirm");
+            Image dim = UiFactory.Dim(overlay, 0.78f);
+            dim.raycastTarget = true;
+            RectTransform card = UiFactory.Rect(overlay, "ConfirmCard",
+                0.5f, 0.5f, 0f, 0f, 880f, 640f);
+            UiFactory.OutlinePanel(card, "CardBg",
+                DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.98f),
+                DesignSystem.PremiumGold, 48, 5f);
+            UiFactory.Badge(card, "TestBadge", "TEST", DesignSystem.CoralRed,
+                DesignSystem.SoftWhite, 0.5f, 1f, 0f, -64f, 200f, 68f, 38);
+            Text title = UiFactory.LabelAt(card, "Title",
+                fr ? "Confirmer l'achat ?" : "Confirm purchase?",
+                52, DesignSystem.SoftWhite, 0.5f, 1f, 0f, -150f, 800f, 72f);
+            UiFactory.ApplyButtonFont(title);
+            UiFactory.FitText(title, 32);
+            Text body = UiFactory.LabelAt(card, "Body",
+                (fr ? station.NameFr : station.NameEn) + "\n" + price
+                + (fr ? " — simulation TEST, aucun paiement réel.\n"
+                        + "La station sera débloquée définitivement sur cet appareil."
+                      : " — TEST simulation, no real payment.\n"
+                        + "The station will be unlocked permanently on this device."),
+                38, DesignSystem.MutedBlue, 0.5f, 1f, 0f, -250f, 780f, 170f,
+                TextAnchor.UpperCenter, bold: false);
+            UiFactory.FitTextMultiline(body, 26);
+            UiFactory.ButtonAt(card, "Confirm",
+                (fr ? "Confirmer TEST · " : "Confirm TEST · ") + price,
+                DesignSystem.PremiumGold, DesignSystem.MidnightNavy,
+                0.5f, 0f, 0f, 196f, 740f, 104f, 40,
+                () =>
+                {
+                    Destroy(overlay.gameObject);
+                    BuyStationTest(station.Id);
+                    RebuildModal();
+                }, radius: 48);
+            UiFactory.ButtonAt(card, "Cancel",
+                fr ? "Annuler" : "Cancel",
+                DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.85f),
+                DesignSystem.SoftWhite,
+                0.5f, 0f, 0f, 72f, 740f, 96f, 40,
+                () => Destroy(overlay.gameObject), radius: 44);
+            overlay.SetAsLastSibling();
         }
 
         private void AddVolumeRow(string label, float y, float value,

@@ -109,6 +109,17 @@ namespace PereNoelDash
             return Stations[0];
         }
 
+        /// <summary>Aperçus d'une station verrouillée par session : 1 seul
+        /// (12 s), jamais répétable en boucle pour écouter gratuitement
+        /// une station premium. Le budget se réinitialise au redémarrage
+        /// de l'app ; débloquer (Club/achat) reste la voie d'écoute.</summary>
+        public const int MaxPreviewsPerStationPerSession = 1;
+
+        public static bool PreviewAllowed(int previewsUsedThisSession)
+        {
+            return previewsUsedThisSession < MaxPreviewsPerStationPerSession;
+        }
+
         public static bool IsUnlocked(RadioAccess access, bool owned, bool clubActive)
         {
             switch (access)

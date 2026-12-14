@@ -1,10 +1,11 @@
 # Politique de confidentialité / Privacy Policy — Frost Run: Endless Adventure
 
-> Brouillon honnête sur l'état actuel (13 décembre 2026) : jeu
-> 100 % hors-ligne, aucun backend, aucun compte, analytics locale
-> uniquement, achats/pubs encore en simulation. **À mettre à jour
-> avant toute activation** d'achats réels, de SDK publicitaire ou
-> d'analytics distante, et à faire relire avant publication.
+> Brouillon honnête sur l'état actuel (3.1, 13 décembre 2026) : aucun
+> backend, aucun compte, analytics locale uniquement, achats encore en
+> simulation TEST, **publicité récompensée volontaire AdMob branchée**
+> (SDK Google Mobile Ads + consentement UMP). **À faire relire avant
+> publication** et à mettre à jour avant toute activation d'achats
+> réels ou d'analytics distante.
 > Champs à compléter par Mustapha : `[ÉDITEUR]`, `[E-MAIL SUPPORT]`,
 > `[DATE D'EFFET]`, URL d'hébergement.
 
@@ -16,18 +17,17 @@
 **Date d'effet** : [DATE D'EFFET]
 
 ### Ce que le jeu ne fait pas
-Frost Run ne demande **aucun compte**, ne collecte **aucune donnée
-personnelle**, n'envoie **rien sur un serveur** et fonctionne
-entièrement hors-ligne. Aucun identifiant publicitaire, aucun
-identifiant d'appareil, aucun suivi entre applications.
+Frost Run ne demande **aucun compte** et ne collecte **aucune donnée
+personnelle** de son côté. Le jeu fonctionne hors-ligne, sauf la
+publicité récompensée volontaire décrite ci-dessous : le SDK Google
+Mobile Ads (AdMob) peut traiter des identifiants publicitaires et
+techniques selon ton consentement.
 
 ### Données stockées sur ton appareil uniquement
 Ta progression (circuits et héros débloqués, records, étoiles,
 réglages, calendrier quotidien, station radio choisie et stations
 débloquées localement) est enregistrée **localement** sur ton
-téléphone. Si tu saisis un prénom pour les réactions vocales, il reste
-aussi sur l'appareil et sert uniquement à la synthèse vocale locale
-du téléphone. Désinstaller le jeu supprime ces données. Elles ne nous
+téléphone. Désinstaller le jeu supprime ces données. Elles ne nous
 sont jamais transmises.
 
 ### Statistiques de jeu locales
@@ -45,11 +45,21 @@ l'App Store** : nous ne voyons ni ne stockons tes informations de
 paiement. Les conditions de ces stores s'appliquent. Les abonnements
 se gèrent et s'annulent dans les réglages de ton compte store.
 
-### Publicités (si activées)
-La version actuelle ne contient **aucune publicité réelle**. Si des
-publicités récompensées volontaires sont ajoutées plus tard, cette
-politique sera mise à jour avant leur activation, avec les
-consentements requis (RGPD, App Tracking Transparency sur iOS).
+### Publicités récompensées volontaires (AdMob)
+Le jeu propose une publicité **100 % volontaire** (« Regarder une pub
+= +25 étoiles »), jamais forcée et jamais pendant une course, fournie
+par **Google AdMob** (SDK Google Mobile Ads). Classification des pubs
+limitée à **G (tous publics)** ; catégories sensibles, alcool et jeux
+d'argent bloqués côté régie. Aucun interstitiel, aucune bannière.
+Avant toute demande de pub, un formulaire de **consentement (UMP)**
+t'est présenté lorsque la loi l'exige (RGPD) ; sans consentement
+permettant les pubs, aucune vraie pub n'est demandée. Google peut
+traiter des données techniques et publicitaires (par ex. identifiant
+publicitaire, adresse IP, informations d'appareil) pour diffuser et
+mesurer les pubs, selon sa propre politique :
+https://policies.google.com/technologies/ads — tu peux gérer tes
+choix via le formulaire de consentement et les réglages publicitaires
+de ton appareil.
 
 ### Enfants
 Le jeu est familial et ne collecte aucune donnée personnelle, y
@@ -74,17 +84,17 @@ son activation dans le jeu.
 **Effective date**: [DATE D'EFFET]
 
 ### What the game does not do
-Frost Run requires **no account**, collects **no personal data**,
-sends **nothing to a server**, and works fully offline. No
-advertising identifier, no device identifier, no cross-app tracking.
+Frost Run requires **no account** and collects **no personal data**
+itself. The game works offline, except for the optional rewarded
+advertising described below: the Google Mobile Ads SDK (AdMob) may
+process advertising and technical identifiers depending on your
+consent.
 
 ### Data stored on your device only
 Your progress (unlocked tracks and heroes, records, stars, settings,
 daily calendar, selected radio station and locally unlocked stations)
-is saved **locally** on your phone. If you enter a first name for
-voice reactions, it also stays on the device and is only used by the
-phone's local text-to-speech. Uninstalling the game deletes this data.
-It is never transmitted to us.
+is saved **locally** on your phone. Uninstalling the game deletes
+this data. It is never transmitted to us.
 
 ### Local gameplay statistics
 The game keeps a gameplay event log (run start/end, track, score)
@@ -100,11 +110,19 @@ App Store**: we never see or store your payment information. Those
 stores' terms apply. Subscriptions are managed and cancelled in your
 store account settings.
 
-### Advertising (if enabled)
-The current version contains **no real advertising**. If optional
-rewarded ads are added later, this policy will be updated before
-they are enabled, with the required consents (GDPR, App Tracking
-Transparency on iOS).
+### Optional rewarded advertising (AdMob)
+The game offers a **100% optional** rewarded ad ("Watch an ad = +25
+stars"), never forced and never during a run, served by **Google
+AdMob** (Google Mobile Ads SDK). Ad content is limited to a **G
+(general audiences)** rating; sensitive categories, alcohol and
+gambling are blocked on the ad network side. No interstitials, no
+banners. Before any ad request, a **consent form (UMP)** is shown
+where required by law (GDPR); without consent allowing ads, no real
+ad is requested. Google may process technical and advertising data
+(e.g. advertising ID, IP address, device information) to serve and
+measure ads, under its own policy:
+https://policies.google.com/technologies/ads — you can manage your
+choices through the consent form and your device ad settings.
 
 ### Children
 The game is family-friendly and collects no personal data, including
