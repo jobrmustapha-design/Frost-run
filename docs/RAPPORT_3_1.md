@@ -119,3 +119,28 @@ Statuts V4 utilisés : IMPLÉMENTÉ / TESTÉ (preuves citées) / À VALIDER.
 - Comptes stores (Google Play / Apple / RevenueCat) et test fermé Play :
   côté Mustapha. Titre complet « FROST RUN — Endless Adventure »
   recommandé (homonymes « Frost Run »).
+
+## Correctif 3.1.1 (2026-12-14) — « Application non installée » sur Redmi
+
+- **Symptôme** : Mustapha, Redmi Note 12 Pro 5G, APK 3.1.0 →
+  « Application non installée ».
+- **Cause exacte prouvée** : le packaging manuel (`package.py`) rezipait
+  la sortie aapt2 en ZIP_DEFLATED systématique, donc `resources.arsc`
+  compressé (compress_type 8). Android 11+ refuse d'installer un APK
+  targetSdk ≥ 30 dont `resources.arsc` n'est pas stocké sans compression
+  (INSTALL_FAILED_INVALID_APK). En 3.0.0, `resources.arsc` était stocké
+  (compress_type 0) → installation OK.
+- **Écarté par vérification** : signature identique 3.0.0/3.1.0
+  (certificat debug SHA-256 `26bee45d…5540ac`, apksigner v2+v3 OK),
+  même package `com.aimadepractical.perenoeldash`, versionCode 6 > 5,
+  minSdk 25 / targetSdk 35 identiques, ABI arm64-v8a, zipalign OK,
+  zip intègre (670 entrées, aucun doublon), manifeste exported OK.
+- **Correctif** : `package.py` préserve le type de compression aapt2 de
+  chaque entrée ; version 3.1.1, versionCode 7 (ProjectSettings inclus).
+- **APK 3.1.1** : `frost-run-3.1.1.apk`, 99 732 889 octets,
+  SHA-256 `fd7902ba04eb52a53a20197b509ddb5a52e1928ea457b76b7deaa5169ea9d28a`.
+  Vérifié : `resources.arsc` compress_type 0 (stocké), zipalign -c -p OK,
+  apksigner verify v2+v3 OK, même certificat que la 3.0.0 installée →
+  mise à jour directe sans désinstallation.
+- **À VALIDER** : installation + test Redmi par Mustapha. Rien n'est
+  VALIDÉ PAR MUSTAPHA avant son retour.
