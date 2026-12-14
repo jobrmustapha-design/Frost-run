@@ -53,6 +53,13 @@ namespace PereNoelDash
         /// <summary>Difficulté 0..1 à la position courante (HUD/debug).</summary>
         public float Difficulty01 { get { return TrackPlanner.DifficultyAt(TrackDistance); } }
 
+        /// <summary>Palier de difficulté V4 courant (HUD/debug, nom +
+        /// déblocages documentés dans DifficultyDirector).</summary>
+        public DifficultyTier CurrentTier
+        {
+            get { return DifficultyDirector.TierAt(TrackDistance); }
+        }
+
         /// <summary>Planificateur de génération (lecture : tests/debug).</summary>
         public TrackPlanner Planner { get { return _planner; } }
 
@@ -967,6 +974,25 @@ namespace PereNoelDash
             return view;
         }
 
+        /// <summary>
+        /// Prépare la reprise « Continuer » au dernier emplacement :
+        /// dégage les obstacles sur clearMeters devant le joueur,
+        /// invalide les boîtes de collision périmées (pas de capture
+        /// fantôme) et retourne la voie de reprise — la voie capturée
+        /// si elle est sûre, sinon la voie sûre la plus proche.
+        /// À appeler avant PlayerController.RestoreRunSnapshot.
+        /// </summary>
+        public int PrepareContinueResume(float clearMeters, int preferredLane)
+        {
+            ClearObstaclesAhead(clearMeters);
+            InvalidatePrevBoxes();
+            float probe = TrackDistance + 2f;
+            return ContinueResume.PickResumeLane(preferredLane,
+                !LaneBlockedAt(-1, probe),
+                !LaneBlockedAt(0, probe),
+                !LaneBlockedAt(1, probe));
+        }
+
         /// <summary>Reprise après crash : dégage les obstacles devant le joueur.</summary>
         public void ClearObstaclesAhead(float meters)
         {
@@ -1196,10 +1222,13 @@ namespace PereNoelDash
 
         private float SpeedAtDistance(float courseDistance)
         {
+            // Même formule que GameManager (vitesse de progression),
+            // source unique DifficultyDirector : la génération est
+            // validée à la vitesse d'arrivée réelle du palier.
             TrackDefinition def = GameCatalog.Track(CurrentTrack);
-            float t = 1f - Mathf.Exp(-Mathf.Max(0f, courseDistance) / 900f);
-            return Mathf.Lerp(def.BaseSpeed, def.MaxSpeed, t)
-                * CircuitCatalog.EffectiveDifficultyMultiplier(CurrentTrack);
+            return DifficultyDirector.SpeedAt(courseDistance,
+                def.BaseSpeed, def.MaxSpeed,
+                CircuitCatalog.EffectiveDifficultyMultiplier(CurrentTrack));
         }
 
         private void SpawnBeat(PlannedBeat beat)
@@ -1458,18 +1487,32 @@ namespace PereNoelDash
                 lane = FreeLaneAt(distance);
                 if (lane < -1) return;
             }
-            float roll = UnityEngine.Random.value;
-            FrostPowerUpType type;
-            if (roll < 0.16f) type = FrostPowerUpType.Magnet;
-            else if (roll < 0.30f) type = FrostPowerUpType.IceShield;
-            else if (roll < 0.43f) type = FrostPowerUpType.SuperJump;
-            else if (roll < 0.56f) type = FrostPowerUpType.ScoreX2;
-            else if (roll < 0.66f) type = FrostPowerUpType.MysteryGift;
-            else if (roll < 0.74f) type = FrostPowerUpType.Invincibility;
-            else if (roll < 0.80f) type = FrostPowerUpType.ChristmasRocket;
-            else if (roll < 0.90f) type = FrostPowerUpType.Hoverboard;
-            else type = FrostPowerUpType.JetpackPlane;
+            // Tirage pondéré du catalogue V4 (SpawnWeight) + cadeau
+            // mystère : tout véhicule/pouvoir est obtenable gratuitement
+            // en course, effet complet au niveau 0.
+            FrostPowerUpType type = RollPowerUpType();
             SpawnCollectible(lane, CollectibleType.PowerUp, type, distance, 1.05f);
+        }
+
+        private const int MysterySpawnWeight = 7;
+
+        private FrostPowerUpType RollPowerUpType()
+        {
+            int total = MysterySpawnWeight;
+            PowerCatalogEntry[] entries = PowerCatalog.All;
+            for (int i = 0; i < entries.Length; i++)
+                total += entries[i].SpawnWeight;
+            int roll = UnityEngine.Random.Range(0, total);
+            if (roll < MysterySpawnWeight)
+                return FrostPowerUpType.MysteryGift;
+            roll -= MysterySpawnWeight;
+            for (int i = 0; i < entries.Length; i++)
+            {
+                if (roll < entries[i].SpawnWeight)
+                    return (FrostPowerUpType)entries[i].FrostType;
+                roll -= entries[i].SpawnWeight;
+            }
+            return FrostPowerUpType.Magnet;
         }
 
         /// <summary>Pièces en hauteur pendant le vol mini-avion : lignes et
@@ -1527,6 +1570,18 @@ namespace PereNoelDash
                 view.Type = type;
                 view.FrostPowerUp = frostPowerUp;
                 view.PowerUp = PowerUpManager.ToLegacy(frostPowerUp);
+                // Types V4 : CollectibleFactory ne les connaît pas encore
+                // (visuel pièce étoile trompeur). On remplace le groupe
+                // visuel par le modèle dédié, une fois par objet poolé.
+                if (VehicleVisuals.HasPickupVisual(frostPowerUp) &&
+                    obj.transform.Find("V4PickupVisual") == null)
+                {
+                    Transform factoryVisual = obj.transform.Find("Visual");
+                    if (factoryVisual != null)
+                        factoryVisual.gameObject.SetActive(false);
+                    view.Visual = VehicleVisuals.BuildPickupVisual(
+                        obj.transform, frostPowerUp);
+                }
             }
 
             TrackItem item = RentItem();

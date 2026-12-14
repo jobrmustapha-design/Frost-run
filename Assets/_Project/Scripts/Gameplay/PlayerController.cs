@@ -65,6 +65,31 @@ namespace PereNoelDash
         public bool IsJetFlying { get { return _jetRemaining > 0f; } }
         public float HoverboardRemaining { get { return _hoverRemaining; } }
         public float JetpackRemaining { get { return _jetRemaining; } }
+        // ---- V4 véhicules / super-pouvoirs (PowerCatalog) ----
+        /// <summary>Véhicule au sol actif (Scooter/Skate/Moto) ou None.</summary>
+        public FrostPowerUpType GroundVehicleType { get { return _groundVehicle; } }
+        public bool IsGroundVehicleActive { get { return _groundVehicleRemaining > 0f; } }
+        public float GroundVehicleRemaining { get { return _groundVehicleRemaining; } }
+        /// <summary>Charges d'absorption du véhicule au sol (moto niv. 3+ : 2).</summary>
+        public int VehicleCharges { get { return _vehicleCharges; } }
+        /// <summary>Véhicule volant actif (MiniPlane/Jetpack/FlyingVehicle).</summary>
+        public FrostPowerUpType FlightVehicleType
+        {
+            get { return IsJetFlying ? _flightVehicle : FrostPowerUpType.None; }
+        }
+        public bool IsDoubleJumpActive { get { return _doubleJumpRemaining > 0f; } }
+        public float DoubleJumpRemaining { get { return _doubleJumpRemaining; } }
+        public bool IsSlowTimeActive { get { return _slowRemaining > 0f; } }
+        /// <summary>Ralenti restant en secondes RÉELLES.</summary>
+        public float SlowTimeRemaining { get { return _slowRemaining; } }
+        public float TurboRemaining { get { return _turboRemaining; } }
+        /// <summary>Charges de résurrection stockées (annulent une capture).</summary>
+        public int ResurrectionCharges { get { return _resurrectionCharges; } }
+        /// <summary>Comptabilité des continuations de la course (API UI :
+        /// Offer/TryUse, voir ContinuePolicy). Réinitialisé à chaque course.</summary>
+        public RunContinueTracker RunContinues { get { return _continueTracker; } }
+        /// <summary>Dernier instantané capturé à la capture (reprise Continuer).</summary>
+        public RunSnapshot LastRunSnapshot { get { return _lastSnapshot; } }
         public float MagnetRadius { get { return _magnetRadius; } }
         public bool IsDead { get { return _dead; } }
 
@@ -127,6 +152,8 @@ namespace PereNoelDash
         public event Action<string> OnCrash;
         /// <summary>Erreur pardonnée : Givre distancé après course propre.</summary>
         public event Action OnChaserEscaped;
+        /// <summary>Une charge de résurrection a annulé la capture.</summary>
+        public event Action OnResurrected;
 
         // ---- Réglages de game feel ----
         private const float Gravity = -34f;
@@ -172,6 +199,20 @@ namespace PereNoelDash
         private float _hoverRemaining;
         private float _jetRemaining;
         private float _jetDuration;
+        // V4 véhicules / pouvoirs
+        private FrostPowerUpType _groundVehicle = FrostPowerUpType.None;
+        private float _groundVehicleRemaining;
+        private int _vehicleCharges;
+        private FrostPowerUpType _flightVehicle = FrostPowerUpType.JetpackPlane;
+        private float _doubleJumpRemaining;
+        private float _slowRemaining;
+        private bool _slowApplied;
+        private float _turboRemaining;
+        private int _resurrectionCharges;
+        private RunSnapshot _lastSnapshot;
+        private readonly RunContinueTracker _continueTracker =
+            new RunContinueTracker();
+        private const float SlowTimeScale = 0.65f;
         private bool _slideOnLand;
         private float _bufferedJumpUntil = -1f;
         private float _bufferedSlideUntil = -1f;
@@ -185,6 +226,11 @@ namespace PereNoelDash
         private GameObject _rocketFlames;
         private GameObject _hoverboard;
         private GameObject _jetPlane;
+        private GameObject _scooterVisual;
+        private GameObject _skateVisual;
+        private GameObject _motoVisual;
+        private GameObject _flyingVehicleVisual;
+        private GameObject _jetpackVisual;
         private Transform _jetPropeller;
         private Transform _hoverTrail;
         private Transform _jetFlames;
@@ -294,6 +340,17 @@ namespace PereNoelDash
             _hoverRemaining = 0f;
             _jetRemaining = 0f;
             _jetDuration = 0f;
+            _groundVehicle = FrostPowerUpType.None;
+            _groundVehicleRemaining = 0f;
+            _vehicleCharges = 0;
+            _flightVehicle = FrostPowerUpType.JetpackPlane;
+            _doubleJumpRemaining = 0f;
+            _slowRemaining = 0f;
+            RestoreTimeScaleIfMine();
+            _turboRemaining = 0f;
+            _resurrectionCharges = 0;
+            _lastSnapshot = default(RunSnapshot);
+            _continueTracker.BeginRun();
             AbilityCharge = 0f;
             AbilityCooldownRemaining = 0f;
             _slideOnLand = false;
@@ -309,11 +366,30 @@ namespace PereNoelDash
             UpdatePowerVisuals(0f);
         }
 
-        /// <summary>Reprise après ContinueWithStars : recentré, invincible brièvement.</summary>
+        /// <summary>
+        /// Reprise après Continuer : restaure l'instantané capturé à la
+        /// capture (voie du dernier emplacement, pouvoirs/véhicules actifs,
+        /// jauge, charges) ; le score, la distance, le circuit et les
+        /// collectés vivent dans GameManager et ne sont pas réinitialisés
+        /// par la reprise. Sans instantané (ancien flux), reprise centrée.
+        /// Les obstacles proches doivent avoir été dégagés par
+        /// TrackManager (ClearObstaclesAhead / PrepareContinueResume).
+        /// </summary>
         public void Revive()
         {
+            if (_lastSnapshot.Valid)
+            {
+                RestoreRunSnapshot(_lastSnapshot, _lastSnapshot.Lane);
+                return;
+            }
+            ReviveAt(0);
+        }
+
+        /// <summary>Reprise simple sur une voie donnée, grâce de reprise.</summary>
+        public void ReviveAt(int lane)
+        {
             _dead = false;
-            CurrentLane = 0;
+            CurrentLane = Mathf.Clamp(lane, -1, 1);
             _verticalVelocity = 0f;
             _grounded = true;
             _supportHeight = 0f;
@@ -321,15 +397,170 @@ namespace PereNoelDash
             _hoverRemaining = 0f;
             _jetRemaining = 0f;
             _jetDuration = 0f;
+            _groundVehicle = FrostPowerUpType.None;
+            _groundVehicleRemaining = 0f;
+            _vehicleCharges = 0;
             _graceRemaining = GraceAfterReviveSeconds;
             _chase.Revive();
-            transform.position = new Vector3(0f, 0f, 0f);
+            transform.position = new Vector3(
+                TrackLayout.LaneX(CurrentLane), 0f, 0f);
+            RefreshSpeedBoost();
             PlayAnim("run");
+        }
+
+        /// <summary>Stocke des charges de résurrection (plafond = charges
+        /// du niveau possédé ; ramasser à nouveau ne dépasse pas le plafond).</summary>
+        public void GrantResurrection(int maxCharges)
+        {
+            int cap = Mathf.Max(1, maxCharges);
+            _resurrectionCharges = Mathf.Min(cap, _resurrectionCharges + 1);
+        }
+
+        /// <summary>
+        /// Fige l'état de course (position, circuit, distance, vitesse,
+        /// score, collectés, pouvoirs) avant les effets du crash.
+        /// Appelé automatiquement à la capture ; public pour l'UI/tests.
+        /// </summary>
+        public RunSnapshot CaptureRunSnapshot()
+        {
+            RunSnapshot snap;
+            snap.Valid = true;
+            snap.TrackId = GM != null ? (int)GM.CurrentTrack : 0;
+            snap.HeroId = (int)Hero;
+            snap.Lane = CurrentLane;
+            snap.Distance = GM != null ? GM.Distance : 0f;
+            snap.ProgressionSpeed = GM != null ? GM.ProgressionSpeed : 0f;
+            snap.Score = GM != null ? GM.Score : 0;
+            snap.RunGifts = GM != null ? GM.RunGifts : 0;
+            snap.RunStars = GM != null ? GM.RunStars : 0;
+            snap.RunNearMisses = GM != null ? GM.RunNearMisses : 0;
+            snap.ComboMultiplier = GM != null ? GM.ComboMultiplier : 1;
+            snap.AbilityCharge = AbilityCharge;
+            snap.ResurrectionCharges = _resurrectionCharges;
+            snap.GroundVehicleType = IsGroundVehicleActive
+                ? (int)_groundVehicle : 0;
+            snap.FlightVehicleType = IsJetFlying ? (int)_flightVehicle : 0;
+            snap.VehicleCharges = _vehicleCharges;
+            snap.ShieldAbilityRemaining = _shieldRemaining;
+            snap.SprintRemaining = _sprintRemaining;
+            snap.PowerUpRemaining =
+                new float[PowerUpManager.TypeSlotCount];
+            PowerUpManager powerUps = PowerUpManager.Instance;
+            if (powerUps != null)
+                powerUps.CaptureRemaining(snap.PowerUpRemaining);
+            _lastSnapshot = snap;
+            return snap;
+        }
+
+        /// <summary>
+        /// Restaure un instantané sur la voie de reprise choisie
+        /// (TrackManager.PrepareContinueResume) : pouvoirs et véhicules
+        /// actifs repartent avec leur temps restant, fenêtre Givre
+        /// refermée, grâce de reprise. Ne touche ni score ni distance
+        /// (GameManager les a conservés ; vérifier avec
+        /// ContinueResume.ValidateResume côté intégrateur si besoin).
+        /// </summary>
+        public void RestoreRunSnapshot(RunSnapshot snap, int resumeLane)
+        {
+            _dead = false;
+            CurrentLane = Mathf.Clamp(resumeLane, -1, 1);
+            _laneVelocityX = 0f;
+            _verticalVelocity = 0f;
+            _grounded = true;
+            _supportHeight = 0f;
+            _slideRemaining = 0f;
+            _slideOnLand = false;
+            AbilityCharge = Mathf.Clamp01(snap.AbilityCharge);
+            _resurrectionCharges = Mathf.Max(0, snap.ResurrectionCharges);
+            _shieldRemaining = Mathf.Max(0f, snap.ShieldAbilityRemaining);
+            _sprintRemaining = Mathf.Max(0f, snap.SprintRemaining);
+
+            float[] rem = snap.PowerUpRemaining;
+            PowerUpManager powerUps = PowerUpManager.Instance;
+            if (powerUps != null && rem != null)
+                powerUps.RestoreRemaining(rem);
+            _magnetRemaining = RemainingOf(rem, FrostPowerUpType.Magnet);
+            _bootsRemaining = RemainingOf(rem, FrostPowerUpType.SuperJump);
+            _scoreX2Remaining = RemainingOf(rem, FrostPowerUpType.ScoreX2);
+            _invincibleRemaining =
+                RemainingOf(rem, FrostPowerUpType.Invincibility);
+            _rocketRemaining =
+                RemainingOf(rem, FrostPowerUpType.ChristmasRocket);
+            _hoverRemaining = RemainingOf(rem, FrostPowerUpType.Hoverboard);
+            _doubleJumpRemaining =
+                RemainingOf(rem, FrostPowerUpType.DoubleJump);
+            _slowRemaining = RemainingOf(rem, FrostPowerUpType.SlowTime);
+            _turboRemaining = RemainingOf(rem, FrostPowerUpType.Turbo);
+
+            // Véhicule au sol restauré avec ses charges restantes.
+            _groundVehicle = (FrostPowerUpType)snap.GroundVehicleType;
+            _groundVehicleRemaining = _groundVehicle != FrostPowerUpType.None
+                ? RemainingOf(rem, _groundVehicle) : 0f;
+            if (_groundVehicleRemaining <= 0f)
+                _groundVehicle = FrostPowerUpType.None;
+            _vehicleCharges = _groundVehicle != FrostPowerUpType.None
+                ? Mathf.Max(1, snap.VehicleCharges) : 0;
+
+            // Vol restauré (mini-avion / jetpack / véhicule volant).
+            _flightVehicle = snap.FlightVehicleType != 0
+                ? (FrostPowerUpType)snap.FlightVehicleType
+                : FrostPowerUpType.JetpackPlane;
+            _jetRemaining = RemainingOf(rem, _flightVehicle);
+            _jetDuration = _jetRemaining > 0f
+                ? Mathf.Max(_jetRemaining,
+                    PowerUpManager.DefaultDuration(_flightVehicle))
+                : 0f;
+            if (_jetRemaining > 0f) _grounded = false;
+
+            _graceRemaining = Mathf.Max(_graceRemaining,
+                ContinuePolicy.ResumeGraceSeconds);
+            _chase.Revive();
+            transform.position = new Vector3(
+                TrackLayout.LaneX(CurrentLane),
+                _jetRemaining > 0f ? CruiseHeight() : 0f, 0f);
+            transform.rotation = Quaternion.identity;
+            // Instantané consommé : une prochaine capture en prendra un
+            // nouveau, jamais de restauration d'un état périmé.
+            _lastSnapshot.Valid = false;
+            RefreshSpeedBoost();
+            UpdatePowerVisuals(0f);
+            PlayAnim(_jetRemaining > 0f ? "jet"
+                : (IsGroundVehicleActive || IsHoverboarding)
+                    ? "hover" : "run", true);
+        }
+
+        private static float RemainingOf(float[] remaining,
+            FrostPowerUpType type)
+        {
+            if (remaining == null) return 0f;
+            int i = (int)type;
+            return i >= 0 && i < remaining.Length
+                ? Mathf.Max(0f, remaining[i]) : 0f;
+        }
+
+        /// <summary>Hauteur de croisière selon le véhicule volant actif.</summary>
+        private float CruiseHeight()
+        {
+            return _flightVehicle == FrostPowerUpType.FlyingVehicle
+                ? 3.10f : JetCruiseHeight;
+        }
+
+        /// <summary>Restaure le temps réel si le ralenti appliqué est le
+        /// nôtre (ne touche jamais au ralenti de capture de Givre, 0,45).</summary>
+        private void RestoreTimeScaleIfMine()
+        {
+            if (!_slowApplied) return;
+            _slowApplied = false;
+            if (Mathf.Abs(Time.timeScale - SlowTimeScale) < 0.01f)
+                Time.timeScale = 1f;
         }
 
         public void Crash()
         {
             if (_dead) { PlayAnim("crash", true); return; }
+            // Instantané avant tout effacement (si la capture fatale ne
+            // l'a pas déjà pris) : la reprise Continuer restaure l'état.
+            if (!_lastSnapshot.Valid) CaptureRunSnapshot();
             _dead = true;
             _slideRemaining = 0f;
             if (GM != null) GM.SetSprintBoost(false);
@@ -338,6 +569,13 @@ namespace PereNoelDash
             _hoverRemaining = 0f;
             _jetRemaining = 0f;
             _jetDuration = 0f;
+            _groundVehicle = FrostPowerUpType.None;
+            _groundVehicleRemaining = 0f;
+            _vehicleCharges = 0;
+            _doubleJumpRemaining = 0f;
+            _turboRemaining = 0f;
+            _slowRemaining = 0f;
+            RestoreTimeScaleIfMine();
             PlayAnim("crash", true);
             UpdatePowerVisuals(0f);
         }
@@ -415,8 +653,14 @@ namespace PereNoelDash
 
         private int ExtraJumpsAvailable()
         {
-            if (GM == null || GM.Characters == null) return 0;
-            return GM.Characters.CurrentModifiers.ExtraJumps;
+            int extra = 0;
+            if (GM != null && GM.Characters != null)
+                extra += GM.Characters.CurrentModifiers.ExtraJumps;
+            // V4 : pouvoir double saut + skate (double saut en ride).
+            if (_doubleJumpRemaining > 0f) extra += 1;
+            if (IsGroundVehicleActive &&
+                _groundVehicle == FrostPowerUpType.Skate) extra += 1;
+            return extra;
         }
 
         private void DoJump()
@@ -436,7 +680,10 @@ namespace PereNoelDash
 
         public void Slide()
         {
-            if (!CanAct || IsJetFlying || IsHoverboarding) return;
+            // Pas de glissade en véhicule (hoverboard, trottinette, skate,
+            // moto) ni en vol : l'esquive se fait par les voies / le saut.
+            if (!CanAct || IsJetFlying || IsHoverboarding ||
+                IsGroundVehicleActive) return;
             if (!_grounded)
             {
                 // Chute rapide + glissade à l'atterrissage (bufferisée).
@@ -532,7 +779,9 @@ namespace PereNoelDash
             state.Invincible = HasInvincibility;
             state.Grace = _graceRemaining > 0f;
             state.Shield = HasShield;
-            state.Hoverboard = IsHoverboarding;
+            // Protection véhicule : hoverboard ou véhicule au sol V4
+            // (trottinette/skate/moto encaissent un crash, voir catalogue).
+            state.Hoverboard = IsHoverboarding || IsGroundVehicleActive;
             state.ErrorWindow = _chase.ErrorWindowActive;
             state.SafeLaneAvailable = safeLane >= -1 && safeLane <= 1;
             CollisionDecision decision =
@@ -559,8 +808,36 @@ namespace PereNoelDash
                     Haptics.Thud();
                     return HitOutcome.Ejected;
                 case CollisionVerdict.HoverAbsorbed:
-                    PowerUps.NotifyHoverboardConsumed();
-                    _hoverRemaining = 0f;
+                    if (!IsHoverboarding && IsGroundVehicleActive)
+                    {
+                        // Véhicule au sol : consomme une charge. La moto
+                        // niveau 3+ en a deux et continue de rouler.
+                        _vehicleCharges--;
+                        if (_vehicleCharges > 0)
+                        {
+                            _graceRemaining = Mathf.Max(_graceRemaining,
+                                GraceAfterShieldSeconds);
+                            RegisterCountedError(absorbed: true);
+                            RegisterStumbleVisual();
+                            if (_animator != null) _animator.PlayShieldBreak();
+                            PlaySfx("shieldbreak", 0.9f);
+                            Haptics.Thud();
+                            if (GM != null)
+                                GM.EmitPhrase(GM.Language == "en"
+                                    ? "Vehicle armor held! Givre is close!"
+                                    : "Le véhicule a tenu ! Givre est proche !");
+                            UpdatePowerVisuals(0f);
+                            return HitOutcome.ShieldAbsorbed;
+                        }
+                        PowerUps.NotifyVehicleConsumed(_groundVehicle);
+                        _groundVehicle = FrostPowerUpType.None;
+                        _groundVehicleRemaining = 0f;
+                    }
+                    else
+                    {
+                        PowerUps.NotifyHoverboardConsumed();
+                        _hoverRemaining = 0f;
+                    }
                     _graceRemaining = Mathf.Max(_graceRemaining,
                         GraceAfterShieldSeconds);
                     RegisterCountedError(absorbed: true);
@@ -585,6 +862,30 @@ namespace PereNoelDash
                             : "Bouclier brisé ! Givre est proche !");
                     return HitOutcome.ShieldAbsorbed;
                 case CollisionVerdict.FatalCapture:
+                    // Résurrection V4 : une charge stockée annule la
+                    // capture (obstacles proches dégagés, fenêtre Givre
+                    // refermée, grâce). Ne compte pas comme continuation
+                    // payante et ne déclenche aucun achat.
+                    if (_resurrectionCharges > 0)
+                    {
+                        _resurrectionCharges--;
+                        if (GM != null && GM.Track != null)
+                            GM.Track.ClearObstaclesAhead(30f);
+                        _graceRemaining = Mathf.Max(_graceRemaining, 2.5f);
+                        _chase.Revive();
+                        RegisterStumbleVisual();
+                        PlaySfx("powerup", 1.2f);
+                        Haptics.Thud();
+                        if (GM != null)
+                            GM.EmitPhrase(GM.Language == "en"
+                                ? "Resurrection! You are back!"
+                                : "Résurrection ! Tu repars !");
+                        if (OnResurrected != null) OnResurrected.Invoke();
+                        UpdatePowerVisuals(0f);
+                        return HitOutcome.ShieldAbsorbed;
+                    }
+                    // Instantané de reprise avant les effets du crash.
+                    CaptureRunSnapshot();
                     // Tout verdict fatal = état capture, quel que soit le
                     // chemin (face, 2e erreur, rampe, sans voie sûre) :
                     // jamais de FatalCapture sans capture (revue C4).
@@ -831,7 +1132,10 @@ namespace PereNoelDash
                     }
                     PlayAnim("hover", true);
                     break;
+                case FrostPowerUpType.FlyingVehicle:
+                case FrostPowerUpType.Jetpack:
                 case FrostPowerUpType.JetpackPlane:
+                    _flightVehicle = type;
                     // Re-ramassage en vol (revue M5) : prolonger sans
                     // réinitialiser la phase, sinon le facteur de
                     // décollage repart de 0 et l'avion plonge au sol.
@@ -861,6 +1165,49 @@ namespace PereNoelDash
                     }
                     PlayAnim("jet", true);
                     break;
+                case FrostPowerUpType.Scooter:
+                case FrostPowerUpType.Skate:
+                case FrostPowerUpType.Moto:
+                    // Véhicule au sol V4 : remplace le véhicule courant
+                    // (son timer boutique/HUD est éteint proprement).
+                    if (IsGroundVehicleActive && _groundVehicle != type)
+                        PowerUps.NotifyVehicleConsumed(_groundVehicle);
+                    _groundVehicle = type;
+                    _groundVehicleRemaining =
+                        Mathf.Max(_groundVehicleRemaining, duration);
+                    _vehicleCharges = PowerUpManager.UpgradedUses(type);
+                    _slideRemaining = 0f;
+                    _slideOnLand = false;
+                    RefreshSpeedBoost();
+                    Haptics.Tick();
+                    if (_animator != null)
+                    {
+                        _animator.SetExpression(HeroExpression.Joy, 1.6f);
+                        _animator.PlayCollectBurst(
+                            transform.position + Vector3.up * 0.7f);
+                    }
+                    PlayAnim("hover", true);
+                    break;
+                case FrostPowerUpType.DoubleJump:
+                    _doubleJumpRemaining =
+                        Mathf.Max(_doubleJumpRemaining, duration);
+                    break;
+                case FrostPowerUpType.SlowTime:
+                    // Durée en secondes réelles (voir TickSlowTime).
+                    _slowRemaining = Mathf.Max(_slowRemaining, duration);
+                    break;
+                case FrostPowerUpType.Turbo:
+                    _turboRemaining = Mathf.Max(_turboRemaining, duration);
+                    _invincibleRemaining =
+                        Mathf.Max(_invincibleRemaining, 1.0f);
+                    _boostKickRemaining =
+                        Mathf.Max(_boostKickRemaining, 0.8f);
+                    RefreshSpeedBoost();
+                    Haptics.Tick();
+                    break;
+                case FrostPowerUpType.Resurrection:
+                    // Charge stockée par PowerUpManager.Activate.
+                    break;
             }
             UpdatePowerVisuals(0f);
         }
@@ -882,7 +1229,10 @@ namespace PereNoelDash
                         _supportHeight, 0f);
                 PlayAnim("run", true);
             }
-            else if (type == FrostPowerUpType.JetpackPlane && _jetRemaining > 0f)
+            else if ((type == FrostPowerUpType.JetpackPlane ||
+                      type == FrostPowerUpType.FlyingVehicle ||
+                      type == FrostPowerUpType.Jetpack) &&
+                     _jetRemaining > 0f && type == _flightVehicle)
             {
                 _jetRemaining = 0f;
                 _jetDuration = 0f;
@@ -896,6 +1246,31 @@ namespace PereNoelDash
                 if (_animator != null) _animator.PlayLandBurst(0.8f);
                 PlayAnim("run", true);
             }
+            else if ((type == FrostPowerUpType.Scooter ||
+                      type == FrostPowerUpType.Skate ||
+                      type == FrostPowerUpType.Moto) &&
+                     type == _groundVehicle &&
+                     _groundVehicleRemaining > 0f)
+            {
+                _groundVehicle = FrostPowerUpType.None;
+                _groundVehicleRemaining = 0f;
+                _vehicleCharges = 0;
+                _graceRemaining = Mathf.Max(_graceRemaining, 0.9f);
+                PlayAnim("run", true);
+            }
+            else if (type == FrostPowerUpType.DoubleJump)
+            {
+                _doubleJumpRemaining = 0f;
+            }
+            else if (type == FrostPowerUpType.SlowTime)
+            {
+                _slowRemaining = 0f;
+                RestoreTimeScaleIfMine();
+            }
+            else if (type == FrostPowerUpType.Turbo)
+            {
+                _turboRemaining = 0f;
+            }
             RefreshSpeedBoost();
             UpdatePowerVisuals(0f);
         }
@@ -907,7 +1282,9 @@ namespace PereNoelDash
         {
             if (GM != null)
                 GM.SetSprintBoost(IsSprinting || IsRocketing ||
-                                  IsHoverboarding || IsJetFlying);
+                                  IsHoverboarding || IsJetFlying ||
+                                  IsGroundVehicleActive ||
+                                  _turboRemaining > 0f);
         }
 
         /// <summary>Consomme le bouclier sur un choc. True si le choc est absorbé.</summary>
@@ -954,6 +1331,8 @@ namespace PereNoelDash
                 return;
             }
 
+            TickSlowTime();
+
             // Sous-pas d'intégration (<= 1/60 s) : à bas FPS (dt plafonné
             // à 0,33 s), un saut intégré en une frame culminait à 0,22 m
             // au lieu de 2,12 m. Le sous-découpage rend saut/glissade/
@@ -982,11 +1361,44 @@ namespace PereNoelDash
                 _animator.SetSpeedFactor(CurrentSpeedFactor());
                 _animator.SetGroundHeight(_supportHeight);
                 if (IsJetFlying) PlayAnim("jet");
-                else if (IsHoverboarding) PlayAnim("hover");
+                else if (IsHoverboarding || IsGroundVehicleActive)
+                    PlayAnim("hover");
                 else if (_grounded && !IsSliding && Time.time >= _stumbleUntil) PlayAnim("run");
             }
             UpdatePowerVisuals(dt);
             UpdateCameraFov(dt);
+        }
+
+        /// <summary>
+        /// Ralenti du temps V4 : timeScale 0,65 pendant la durée RÉELLE
+        /// du pouvoir. Ne s'applique qu'en course, jamais pendant la
+        /// capture de Givre (son ralenti 0,45 reste prioritaire) et se
+        /// restaure dès la fin / pause / crash sans toucher un timeScale
+        /// qui n'est pas le nôtre.
+        /// </summary>
+        private void TickSlowTime()
+        {
+            if (_slowRemaining > 0f && !_dead && !_chase.Captured)
+            {
+                _slowRemaining -= Time.unscaledDeltaTime;
+                if (_slowRemaining <= 0f)
+                {
+                    _slowRemaining = 0f;
+                    RestoreTimeScaleIfMine();
+                    return;
+                }
+                if (!_slowApplied &&
+                    Mathf.Abs(Time.timeScale - 1f) < 0.01f)
+                {
+                    Time.timeScale = SlowTimeScale;
+                    _slowApplied = true;
+                }
+            }
+            else if (_slowApplied &&
+                     (GM == null || GM.State != GameState.Playing || _dead))
+            {
+                RestoreTimeScaleIfMine();
+            }
         }
 
         private void TickTimers(float dt)
@@ -1000,6 +1412,28 @@ namespace PereNoelDash
             _magnetRemaining = Mathf.Max(0f, _magnetRemaining - dt);
             _invincibleRemaining = Mathf.Max(0f, _invincibleRemaining - dt);
             _boostKickRemaining = Mathf.Max(0f, _boostKickRemaining - dt);
+            _doubleJumpRemaining = Mathf.Max(0f, _doubleJumpRemaining - dt);
+            if (_turboRemaining > 0f)
+            {
+                _turboRemaining -= dt;
+                if (_turboRemaining <= 0f)
+                {
+                    _turboRemaining = 0f;
+                    RefreshSpeedBoost();
+                }
+            }
+            if (_groundVehicleRemaining > 0f)
+            {
+                _groundVehicleRemaining -= dt;
+                if (_groundVehicleRemaining <= 0f)
+                {
+                    _groundVehicleRemaining = 0f;
+                    _groundVehicle = FrostPowerUpType.None;
+                    _vehicleCharges = 0;
+                    _graceRemaining = Mathf.Max(_graceRemaining, 0.9f);
+                    RefreshSpeedBoost();
+                }
+            }
             // Avion/hoverboard (revue M5) : le timer joueur est la source
             // unique de fin d'effet. L'expiration applique ici la grâce
             // d'atterrissage ; OnPowerUpEffectExpired (PowerUpManager,
@@ -1063,6 +1497,14 @@ namespace PereNoelDash
             float targetX = TrackLayout.LaneX(CurrentLane);
             float stiffness = IceSliding ? 120f : 300f;
             float damping = IceSliding ? 14f : 34f;
+            // Véhicules agiles : skate très vif, trottinette vive.
+            if (IsGroundVehicleActive && !IceSliding)
+            {
+                if (_groundVehicle == FrostPowerUpType.Skate)
+                { stiffness *= 1.30f; damping *= 1.12f; }
+                else if (_groundVehicle == FrostPowerUpType.Scooter)
+                { stiffness *= 1.15f; damping *= 1.06f; }
+            }
             float accel = stiffness * (targetX - transform.position.x) - damping * _laneVelocityX;
             _laneVelocityX += accel * dt;
             float x = transform.position.x + _laneVelocityX * dt;
@@ -1084,7 +1526,7 @@ namespace PereNoelDash
                 float factor = Mathf.Min(takeoff, landing);
                 float bob = Mathf.Sin(_visualTime * 5.6f) * 0.10f * factor;
                 float targetY = Mathf.Lerp(_supportHeight,
-                    Mathf.Max(JetCruiseHeight, _supportHeight + 2.2f), factor) + bob;
+                    Mathf.Max(CruiseHeight(), _supportHeight + 2.2f), factor) + bob;
                 _verticalVelocity = dt > 0f ? (targetY - pos.y) / dt : 0f;
                 pos.y = targetY;
                 _grounded = factor <= 0.01f && _jetRemaining < 0.2f;
@@ -1202,7 +1644,9 @@ namespace PereNoelDash
                 ? Mathf.Clamp01((GM.EffectiveSpeed - 11f) / 16f) : 0f;
             float target = BaseCameraFov + speed01 * 5f;
             if (IsSprinting || IsRocketing || IsBoostKicking ||
-                IsHoverboarding || IsJetFlying) target = BoostCameraFov;
+                IsHoverboarding || IsJetFlying ||
+                IsGroundVehicleActive || _turboRemaining > 0f)
+                target = BoostCameraFov;
             if (IsStumbling) target -= 4f;
             _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, target, 1f - Mathf.Exp(-4.5f * dt));
         }
@@ -1275,7 +1719,16 @@ namespace PereNoelDash
             }
             else if (_hoverboard != null) _hoverboard.SetActive(false);
 
-            if (IsJetFlying && !_dead)
+            // Véhicules au sol V4 (un seul visible à la fois).
+            UpdateGroundVehicleVisual(
+                FrostPowerUpType.Scooter, ref _scooterVisual);
+            UpdateGroundVehicleVisual(
+                FrostPowerUpType.Skate, ref _skateVisual);
+            UpdateGroundVehicleVisual(
+                FrostPowerUpType.Moto, ref _motoVisual);
+
+            if (IsJetFlying && !_dead &&
+                _flightVehicle == FrostPowerUpType.JetpackPlane)
             {
                 if (_jetPlane == null) _jetPlane = BuildJetPlane();
                 _jetPlane.SetActive(true);
@@ -1294,6 +1747,78 @@ namespace PereNoelDash
                 }
             }
             else if (_jetPlane != null) _jetPlane.SetActive(false);
+
+            // Véhicule volant / jetpack V4 : même physique de vol que le
+            // mini-avion, visuel et hauteur de croisière propres.
+            if (IsJetFlying && !_dead &&
+                _flightVehicle == FrostPowerUpType.FlyingVehicle)
+            {
+                if (_flyingVehicleVisual == null)
+                    _flyingVehicleVisual =
+                        VehicleVisuals.BuildFlyingVehicleRide(transform);
+                _flyingVehicleVisual.SetActive(true);
+                float bobF = Mathf.Sin(_visualTime * 6.2f) * 0.05f;
+                _flyingVehicleVisual.transform.localPosition =
+                    new Vector3(0f, -0.30f + bobF, 0.02f);
+                _flyingVehicleVisual.transform.localRotation =
+                    Quaternion.Euler(
+                        Mathf.Clamp(-_verticalVelocity * 1.6f, -12f, 10f),
+                        Mathf.Clamp(_laneVelocityX * 1.6f, -12f, 12f),
+                        Mathf.Clamp(-_laneVelocityX * 3.2f, -26f, 26f));
+            }
+            else if (_flyingVehicleVisual != null)
+                _flyingVehicleVisual.SetActive(false);
+
+            if (IsJetFlying && !_dead &&
+                _flightVehicle == FrostPowerUpType.Jetpack)
+            {
+                if (_jetpackVisual == null)
+                    _jetpackVisual =
+                        VehicleVisuals.BuildJetpackRide(transform);
+                _jetpackVisual.SetActive(true);
+                float flickerJ = 1f + Mathf.Sin(_visualTime * 30f) * 0.06f;
+                _jetpackVisual.transform.localScale =
+                    new Vector3(1f, flickerJ, 1f);
+                _jetpackVisual.transform.localRotation =
+                    Quaternion.Euler(
+                        Mathf.Clamp(-_verticalVelocity * 1.4f, -10f, 8f),
+                        0f,
+                        Mathf.Clamp(-_laneVelocityX * 2.6f, -20f, 20f));
+            }
+            else if (_jetpackVisual != null)
+                _jetpackVisual.SetActive(false);
+        }
+
+        private void UpdateGroundVehicleVisual(FrostPowerUpType type,
+            ref GameObject visual)
+        {
+            bool active = IsGroundVehicleActive &&
+                _groundVehicle == type && !_dead;
+            if (!active)
+            {
+                if (visual != null) visual.SetActive(false);
+                return;
+            }
+            if (visual == null)
+            {
+                if (type == FrostPowerUpType.Scooter)
+                    visual = VehicleVisuals.BuildScooterRide(transform);
+                else if (type == FrostPowerUpType.Skate)
+                    visual = VehicleVisuals.BuildSkateRide(transform);
+                else
+                    visual = VehicleVisuals.BuildMotoRide(transform);
+            }
+            visual.SetActive(true);
+            float baseY = type == FrostPowerUpType.Scooter ? -0.30f
+                : type == FrostPowerUpType.Skate ? -0.24f : -0.42f;
+            float bob = _grounded
+                ? Mathf.Sin(_visualTime * 11f) * 0.015f : 0f;
+            visual.transform.localPosition =
+                new Vector3(0f, baseY + bob, 0.04f);
+            visual.transform.localRotation = Quaternion.Euler(
+                _grounded ? 0f : (_verticalVelocity > 0f ? -9f : 8f),
+                Mathf.Clamp(_laneVelocityX * 2.0f, -14f, 14f),
+                Mathf.Clamp(-_laneVelocityX * 3.0f, -22f, 22f));
         }
 
         private GameObject BuildHoverboard()

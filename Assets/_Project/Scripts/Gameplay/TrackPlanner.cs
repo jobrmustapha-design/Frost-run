@@ -63,6 +63,7 @@ namespace PereNoelDash
         public bool HasLongObstacle;
         public bool HasIncomingTrain; // train qui ARRIVE face au joueur
         public bool IsSequenceBeat;   // rangée d'une séquence sauts/glissades
+        public int TierIndex;         // palier de difficulté (DifficultyDirector)
     }
 
     /// <summary>
@@ -152,10 +153,13 @@ namespace PereNoelDash
     /// Le toit d'un train à rampe est un chemin BONUS : le validateur ne le
     /// compte jamais comme voie de secours, le sol reste toujours jouable.
     ///
-    /// Difficulté progressive avec la distance : espacement temporel
-    /// 0,95 s -&gt; 0,60 s, densité 1-2 -&gt; 2-3 voies, wagons dès 110 m,
-    /// trains dès 170 m, boules roulantes dès 320 m, triples et passages
-    /// dangereux de plus en plus fréquents.
+    /// Difficulté progressive PAR PALIERS documentés
+    /// (DifficultyDirector, V4) : espacement temporel 0,95 s -&gt; 0,60 s
+    /// (plancher), densité 1-2 -&gt; 2-3 voies, wagons dès 110 m, trains
+    /// dès 170 m, boules roulantes dès 320 m, triples, mobiles et
+    /// passages dangereux de plus en plus fréquents, paramètres constants
+    /// après 10 000 m. Validation à vitesse majorée x1,25 : le boost de
+    /// zone ne peut pas rendre une rangée impossible.
     ///
     /// Fichier pur (System uniquement) : testé par simulation sur de très
     /// grandes distances dans tools/logic-tests.
@@ -208,6 +212,15 @@ namespace PereNoelDash
         public int SequenceCount { get; private set; }
         public int NarrowPassageCount { get; private set; }
         public int BonusCount { get; private set; }
+        /// <summary>Rangées retombées sur le repli garanti (aucun nouvel
+        /// obstacle) : doit rester rarissime (tests V4).</summary>
+        public int FallbackBeatCount { get; private set; }
+        /// <summary>Obstacles retirés par le validateur pour rendre une
+        /// rangée franchissable à vitesse majorée (tests V4).</summary>
+        public int DowngradeCount { get; private set; }
+        /// <summary>Rangées re-remplies après dégradation totale
+        /// (route jamais vide) ; validées à vitesse de progression.</summary>
+        public int RefillBeatCount { get; private set; }
 
         /// <summary>Mouvements en attente de liaison à une ObstacleView.</summary>
         public List<MotionDescriptor> PendingMotions { get { return _pendingMotions; } }
@@ -266,19 +279,25 @@ namespace PereNoelDash
             SequenceCount = 0;
             NarrowPassageCount = 0;
             BonusCount = 0;
+            FallbackBeatCount = 0;
+            DowngradeCount = 0;
+            RefillBeatCount = 0;
         }
 
-        /// <summary>Difficulté 0..1 selon la distance (montée asymptotique).</summary>
+        /// <summary>Difficulté 0..1 selon la distance (HUD/debug).
+        /// La génération V4 est pilotée par les paliers documentés de
+        /// <see cref="DifficultyDirector"/> ; ceci reste l'indicateur
+        /// normalisé historique.</summary>
         public static float DifficultyAt(float distance)
         {
-            return 1f - (float)Math.Exp(-Math.Max(0f, distance) / 1300f);
+            return DifficultyDirector.Difficulty01(distance);
         }
 
-        /// <summary>Temps cible entre deux rangées à cette distance.</summary>
+        /// <summary>Temps cible entre deux rangées à cette distance
+        /// (palier courant, plancher de justice 0,60 s).</summary>
         public static float BeatIntervalSeconds(float distance)
         {
-            float d = DifficultyAt(distance);
-            return 0.95f + (0.60f - 0.95f) * d;
+            return DifficultyDirector.BeatIntervalSeconds(distance);
         }
 
         public static LaneRequirement RequirementOf(ObstacleKind kind)
@@ -339,7 +358,7 @@ namespace PereNoelDash
             output.Clear();
             float distance = _nextBeatDistance;
             float speed = Math.Max(6f, speedAtBeat);
-            float difficulty = DifficultyAt(distance);
+            DifficultyParams difficulty = DifficultyDirector.ParamsAt(distance);
 
             // Exigences de base : voies déjà occupées par un train/wagon.
             int[] requirements = new int[3];
@@ -357,8 +376,12 @@ namespace PereNoelDash
             _beatWasSequence = false;
             BuildCandidate(distance, difficulty, requirements, longBlockedLanes, output);
 
-            // Validation + mutation jusqu'à rangée juste.
-            float dt = (distance - _prevBeatDistance) / speed;
+            // Validation + mutation jusqu'à rangée juste. Le temps
+            // disponible est calculé à vitesse MAJORÉE (x1,25, boost de
+            // zone néon) : une rangée validée ici reste franchissable
+            // même si le joueur est boosté à son arrivée.
+            float dt = (distance - _prevBeatDistance) /
+                (speed * DifficultyDirector.FairnessSpeedFactor);
             int[] reachable = new int[3];
             while (!TryValidate(requirements, dt, reachable))
             {
@@ -368,13 +391,27 @@ namespace PereNoelDash
                     // sont bloquées par des trains, la 3e est libre et
                     // l'espacement (>= 0,60 s) permet 2 changements de voie.
                     output.Clear();
+                    FallbackBeatCount++;
                     for (int i = 0; i < 3; i++)
                         if (requirements[i] != (int)LaneRequirement.Blocked)
                             requirements[i] = (int)LaneRequirement.Free;
-                    TryValidate(requirements, Math.Max(dt, 0.60f), reachable);
+                    // Repli garanti à la vitesse de progression
+                    // (espacement >= 0,60 s = 2 changements de voie).
+                    TryValidate(requirements,
+                        Math.Max(dt * DifficultyDirector.FairnessSpeedFactor, 0.60f),
+                        reachable);
                     break;
                 }
             }
+
+            // Route jamais vide : si la dégradation a tout retiré et
+            // qu'aucun train n'occupe la rangée, on repose UN obstacle
+            // franchissable à vitesse majorée (saut ou glissade selon
+            // l'enchaînement possible depuis la rangée précédente).
+            if (output.Count == 0)
+                RefillEmptyBeat(distance, dt,
+                    dt * DifficultyDirector.FairnessSpeedFactor,
+                    requirements, reachable, output);
 
             // Enregistrer l'occupation des longs obstacles retenus.
             bool hasLong = false;
@@ -424,12 +461,13 @@ namespace PereNoelDash
             beat.HasLongObstacle = hasLong;
             beat.HasIncomingTrain = _beatHadIncoming;
             beat.IsSequenceBeat = _beatWasSequence;
+            beat.TierIndex = difficulty.TierIndex;
             return beat;
         }
 
         // ================= Construction des candidats =================
 
-        private void BuildCandidate(float distance, float difficulty, int[] requirements,
+        private void BuildCandidate(float distance, DifficultyParams difficulty, int[] requirements,
             int longBlockedLanes, List<PlannedObstacle> output)
         {
             // Tutoriel dense mais lisible : SAUTE, GLISSE, ESQUIVE au centre,
@@ -503,18 +541,23 @@ namespace PereNoelDash
 
             // --- Patrons selon difficulté / voies libres ---
             // Trains / wagons : cœur du gameplay façon Subway.
-            bool canTrain = distance > 170f && freeLanes >= 2 && longBlockedLanes < 2;
-            bool canWagon = distance > 110f && freeLanes >= 2 && longBlockedLanes < 2;
-            double trainChance = 0.10 + difficulty * 0.16;
-            double wagonChance = 0.10 + difficulty * 0.08;
+            bool canTrain = distance > DifficultyDirector.TrainUnlockDistance &&
+                freeLanes >= 2 && longBlockedLanes < 2;
+            bool canWagon = distance > DifficultyDirector.WagonUnlockDistance &&
+                freeLanes >= 2 && longBlockedLanes < 2;
+            double trainChance = difficulty.TrainChance;
+            double wagonChance = difficulty.WagonChance;
             // Événement train doré demandé : un train arrive très vite.
-            if (_pendingGoldenTrain && distance > 450f) trainChance = 0.60;
+            if (_pendingGoldenTrain &&
+                distance > DifficultyDirector.IncomingUnlockDistance)
+                trainChance = 0.60;
 
             // Passage étroit : deux wagons latéraux, couloir central unique
             // avec saut/glissade. Validé comme les autres patrons, cooldown
             // pour rester un moment fort, pas une routine.
-            if (freeLanes == 3 && difficulty > 0.28f &&
-                distance > _narrowCooldownUntil && roll < 0.045 + difficulty * 0.05)
+            if (freeLanes == 3 &&
+                distance > DifficultyDirector.NarrowUnlockDistance &&
+                distance > _narrowCooldownUntil && roll < difficulty.NarrowChance)
             {
                 _narrowCooldownUntil = distance + 200f + (float)_rng.NextDouble() * 160f;
                 NarrowPassageCount++;
@@ -535,7 +578,7 @@ namespace PereNoelDash
                 AddLongObstacle(output, requirements, distance, lane,
                     ObstacleKind.ChristmasTrain, length, ramp);
                 // Réaction immédiate sur une autre voie (jamais bloquée).
-                if (_rng.NextDouble() < 0.75)
+                if (_rng.NextDouble() < 0.85)
                     AddReactionObstacle(output, requirements, distance, lane, difficulty);
                 return;
             }
@@ -545,10 +588,11 @@ namespace PereNoelDash
                 float length = 7f + (float)_rng.NextDouble() * 3f; // 7..10 m
                 AddLongObstacle(output, requirements, distance, lane,
                     ObstacleKind.Wagon, length, false);
-                if (_rng.NextDouble() < 0.8)
+                if (_rng.NextDouble() < 0.88)
                     AddReactionObstacle(output, requirements, distance, lane, difficulty);
                 // Parfois un 2e wagon en regard : couloir dangereux.
-                if (difficulty > 0.25f && longBlockedLanes == 0 && _rng.NextDouble() < 0.30)
+                if (difficulty.TierIndex >= 2 && longBlockedLanes == 0 &&
+                    _rng.NextDouble() < 0.30)
                 {
                     int other = lane == 0 ? SideLane() : -lane;
                     if (requirements[other + 1] == (int)LaneRequirement.Free)
@@ -563,7 +607,7 @@ namespace PereNoelDash
                 // Deux trains/wagons occupent déjà 2 voies : la voie libre
                 // reçoit au plus un saut/glissade (passage dangereux).
                 int lane = RandomFreeLane(requirements);
-                if (lane >= -1 && _rng.NextDouble() < 0.85)
+                if (lane >= -1 && _rng.NextDouble() < 0.92)
                     AddObstacle(output, requirements, distance, lane,
                         _rng.NextDouble() < 0.5 ? JumpKind() : ObstacleKind.SlideArch);
                 return;
@@ -571,8 +615,9 @@ namespace PereNoelDash
 
             // Patrons courts. Densité croissante : presque toujours 2-3 voies.
             double pattern = _rng.NextDouble();
-            double tripleChance = 0.10 + difficulty * 0.24;
-            double doubleChance = 0.66;
+            double tripleChance = difficulty.TripleChance;
+            double doubleChance = difficulty.DoubleChance;
+            // Palier Découverte : pas de triple avant 260 m, doubles rares.
             if (distance < 260f) { tripleChance = 0f; doubleChance = 0.45; }
 
             if (pattern < tripleChance && freeLanes == 3)
@@ -595,7 +640,8 @@ namespace PereNoelDash
                     AddObstacle(output, requirements, distance, second, MixedKind(distance, difficulty));
                 // 3e voie parfois occupée par un saut/glissade (jamais bloquée
                 // si les deux autres le sont : le validateur tranche).
-                if (freeLanes == 3 && difficulty > 0.35f && _rng.NextDouble() < 0.35)
+                if (freeLanes == 3 && difficulty.TierIndex >= 2 &&
+                    _rng.NextDouble() < (difficulty.TierIndex >= 3 ? 0.45 : 0.35))
                 {
                     int third = -first - second; // lanes -1/0/1 : somme nulle
                     if (requirements[third + 1] == (int)LaneRequirement.Free)
@@ -608,7 +654,8 @@ namespace PereNoelDash
             // Simple mais jamais seul longtemps : obstacle + parfois boule.
             int single = RandomFreeLane(requirements);
             AddObstacle(output, requirements, distance, single, MixedKind(distance, difficulty));
-            if (distance > 320f && _rng.NextDouble() < 0.30)
+            if (distance > DifficultyDirector.SnowballUnlockDistance &&
+                _rng.NextDouble() < 0.30)
             {
                 int other = OtherFreeLane(requirements, single);
                 if (other >= -1 && other != single)
@@ -617,7 +664,7 @@ namespace PereNoelDash
         }
 
         private void AddReactionObstacle(List<PlannedObstacle> output, int[] requirements,
-            float distance, int excludedLane, float difficulty)
+            float distance, int excludedLane, DifficultyParams difficulty)
         {
             // Sur une voie libre autre que le train : saut ou glissade
             // (jamais un blocage plein qui fermerait le couloir).
@@ -637,13 +684,14 @@ namespace PereNoelDash
             return ObstacleKind.IceBlocks;
         }
 
-        private ObstacleKind MixedKind(float distance, float difficulty)
+        private ObstacleKind MixedKind(float distance, DifficultyParams difficulty)
         {
             double r = _rng.NextDouble();
-            double blockedChance = 0.16 + difficulty * 0.16;
+            double blockedChance = difficulty.BlockedChance;
             if (r < blockedChance)
             {
-                if (distance > 320f && _rng.NextDouble() < 0.38) return ObstacleKind.GiantSnowball;
+                if (distance > DifficultyDirector.SnowballUnlockDistance &&
+                    _rng.NextDouble() < 0.38) return ObstacleKind.GiantSnowball;
                 return _rng.NextDouble() < 0.68 ? ObstacleKind.Snowman : ObstacleKind.IceWall;
             }
             if (r < blockedChance + 0.30) return ObstacleKind.SlideArch;
@@ -655,6 +703,11 @@ namespace PereNoelDash
         {
             if (lane < -1 || lane > 1) return;
             if (requirements[lane + 1] != (int)LaneRequirement.Free) return;
+            // Queue de train/wagon encore proche : ne pas poser un
+            // obstacle qui la chevaucherait (sapin/boule longs).
+            if (_blockedUntil[lane + 1] >
+                distance - DefaultLength(kind) * 0.5f - 0.1f)
+                return;
             // Éviter la répétition monotone du même obstacle.
             if (kind == _lastKind && _sameKindStreak >= 3 && RequirementOf(kind) == LaneRequirement.Jump)
                 kind = JumpKind();
@@ -770,6 +823,58 @@ namespace PereNoelDash
         }
 
         /// <summary>
+        /// Repose un obstacle unique franchissable sur une rangée vidée
+        /// par la dégradation. Cherche (voie, action) faisable depuis
+        /// _prevReachable au dt majoré ; met à jour requirements/reachable.
+        /// </summary>
+        private void RefillEmptyBeat(float distance, float boostedDt,
+            float progressionDt, int[] requirements, int[] reachable,
+            List<PlannedObstacle> output)
+        {
+            // D'abord à vitesse majorée ; sinon à vitesse de progression
+            // (un obstacle unique saut/glissade reste lisible et la
+            // route n'est jamais vide — invariant historique prioritaire).
+            for (int pass = 0; pass < 2; pass++)
+            {
+                float dt = pass == 0 ? boostedDt : progressionDt;
+                int[] actions = { (int)LaneRequirement.Jump,
+                                  (int)LaneRequirement.Slide };
+                for (int a = 0; a < actions.Length; a++)
+                {
+                    for (int laneIdx = 0; laneIdx < 3; laneIdx++)
+                    {
+                        if (requirements[laneIdx] !=
+                            (int)LaneRequirement.Free)
+                            continue;
+                        // Pas de chevauchement avec la queue d'un train
+                        // qui vient de passer sur cette voie.
+                        if (_blockedUntil[laneIdx] > distance - 1.2f)
+                            continue;
+                        bool feasible = false;
+                        for (int prevIdx = 0; prevIdx < 3 && !feasible;
+                             prevIdx++)
+                        {
+                            if (_prevReachable[prevIdx] < 0) continue;
+                            feasible = TransitionFeasible(
+                                _prevReachable[prevIdx], actions[a],
+                                Math.Abs(laneIdx - prevIdx), dt);
+                        }
+                        if (!feasible) continue;
+                        ObstacleKind kind = actions[a] ==
+                            (int)LaneRequirement.Jump
+                            ? JumpKind() : ObstacleKind.SlideArch;
+                        output.Add(MakeObstacle(distance, laneIdx - 1, kind,
+                            DefaultLength(kind), false));
+                        requirements[laneIdx] = actions[a];
+                        TryValidate(requirements, dt, reachable);
+                        RefillBeatCount++;
+                        return;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
         /// Dégrade le candidat : retire l'obstacle court le plus contraignant
         /// (bloqué d'abord, puis glissade, puis saut). Les trains déjà émis
         /// dans ce candidat peuvent aussi être retirés en dernier recours
@@ -798,6 +903,7 @@ namespace PereNoelDash
                     }
                     if (hasShortSamePriority) continue;
                     output.RemoveAt(i);
+                    DowngradeCount++;
                     requirements[o.Lane + 1] = (int)LaneRequirement.Free;
                     if (o.IsLong)
                     {
@@ -833,11 +939,12 @@ namespace PereNoelDash
 
         // ================= Mouvements / séquences / bonus (premium) =================
 
-        private void MaybeStartSequence(float distance, float difficulty)
+        private void MaybeStartSequence(float distance, DifficultyParams difficulty)
         {
-            if (_sequenceRemaining > 0 || distance < 380f ||
+            if (_sequenceRemaining > 0 ||
+                distance < DifficultyDirector.SequenceUnlockDistance ||
                 distance < _sequenceCooldownUntil) return;
-            if (_rng.NextDouble() >= 0.045 + difficulty * 0.02) return;
+            if (_rng.NextDouble() >= difficulty.SequenceChance) return;
             _sequenceRemaining = 3;
             _sequenceIsJump = _rng.NextDouble() < 0.55;
             _sequenceCooldownUntil = distance + 430f + (float)_rng.NextDouble() * 320f;
@@ -848,7 +955,7 @@ namespace PereNoelDash
         /// Assigne les mouvements aux obstacles RETENUS après validation.
         /// Aucun mouvement ne modifie l'exigence validée (voir ObstacleMotion).
         /// </summary>
-        private void AssignMotions(float distance, float speed, float difficulty,
+        private void AssignMotions(float distance, float speed, DifficultyParams difficulty,
             int[] requirements, int longBlockedLanes, List<PlannedObstacle> output)
         {
             int rampIndexToRemove = -1;
@@ -861,10 +968,11 @@ namespace PereNoelDash
                 {
                     // Train qui ARRIVE : seulement sur scène dégagée (aucun
                     // autre long obstacle), après 450 m, avec cooldown.
-                    bool eligible = distance > 450f && longBlockedLanes == 0 &&
+                    bool eligible = distance > DifficultyDirector.IncomingUnlockDistance &&
+                        longBlockedLanes == 0 &&
                         distance >= _nextIncomingAllowedAt;
                     if (eligible && (_pendingGoldenTrain ||
-                        _rng.NextDouble() < 0.34 + difficulty * 0.18))
+                        _rng.NextDouble() < difficulty.IncomingChance))
                     {
                         bool golden = _pendingGoldenTrain || _rng.NextDouble() < 0.13;
                         _pendingGoldenTrain = false;
@@ -880,7 +988,8 @@ namespace PereNoelDash
                                     output[j].Lane == o.Lane)
                                     rampIndexToRemove = j;
                         }
-                        float trainSpeed = 5f + difficulty * 4f + (golden ? 1f : 0f);
+                        float trainSpeed = 5f + difficulty.TierIndex * 0.65f +
+                            (golden ? 1f : 0f);
                         MotionDescriptor d = MakeDescriptor(o, distance,
                             ObstacleMotion.IncomingTrain);
                         d.Speed = trainSpeed;
@@ -897,8 +1006,9 @@ namespace PereNoelDash
                     continue;
                 }
 
-                if (o.Kind == ObstacleKind.Snowman && distance > 300f &&
-                    _rng.NextDouble() < 0.30 + difficulty * 0.25)
+                if (o.Kind == ObstacleKind.Snowman &&
+                    distance > DifficultyDirector.LateralSlideUnlockDistance &&
+                    _rng.NextDouble() < MobileChance(0.42, difficulty))
                 {
                     // Glisse latérale depuis une voie voisine LIBRE à cette
                     // rangée (sinon le bonhomme traverserait un obstacle).
@@ -927,7 +1037,7 @@ namespace PereNoelDash
                 }
 
                 if (o.Kind == ObstacleKind.GiantSnowball &&
-                    _rng.NextDouble() < 0.55)
+                    _rng.NextDouble() < MobileChance(0.55, difficulty))
                 {
                     MotionDescriptor d = MakeDescriptor(o, distance,
                         ObstacleMotion.RollingWeave);
@@ -938,7 +1048,7 @@ namespace PereNoelDash
                 }
 
                 if (o.Kind == ObstacleKind.SlideArch &&
-                    _rng.NextDouble() < 0.30 + difficulty * 0.12)
+                    _rng.NextDouble() < MobileChance(0.36, difficulty))
                 {
                     MotionDescriptor d = MakeDescriptor(o, distance,
                         ObstacleMotion.BobbingArch);
@@ -949,7 +1059,7 @@ namespace PereNoelDash
                 }
 
                 if (RequirementOf(o.Kind) == LaneRequirement.Jump &&
-                    _rng.NextDouble() < 0.20 + difficulty * 0.16)
+                    _rng.NextDouble() < MobileChance(0.28, difficulty))
                 {
                     MotionDescriptor d = MakeDescriptor(o, distance,
                         ObstacleMotion.Oscillate);
@@ -959,7 +1069,8 @@ namespace PereNoelDash
                     continue;
                 }
 
-                if (o.Kind == ObstacleKind.IceWall && _rng.NextDouble() < 0.25)
+                if (o.Kind == ObstacleKind.IceWall &&
+                    _rng.NextDouble() < MobileChance(0.25, difficulty))
                 {
                     MotionDescriptor d = MakeDescriptor(o, distance,
                         ObstacleMotion.Oscillate);
@@ -969,6 +1080,15 @@ namespace PereNoelDash
                 }
             }
             if (rampIndexToRemove >= 0) output.RemoveAt(rampIndexToRemove);
+        }
+
+        /// <summary>Probabilité d'obstacle mobile au palier courant :
+        /// base x MobileScale, plafonnée (jamais systématique à 100 % :
+        /// le joueur doit pouvoir lire un obstacle fixe de temps en temps).</summary>
+        private static double MobileChance(double baseChance, DifficultyParams difficulty)
+        {
+            double chance = baseChance * difficulty.MobileScale;
+            return chance > 0.85 ? 0.85 : chance;
         }
 
         private MotionDescriptor MakeDescriptor(PlannedObstacle o, float beatDistance,
@@ -1058,12 +1178,16 @@ namespace PereNoelDash
             }
         }
 
-        private float ComputeSpacing(float distance, float speed, float difficulty,
+        private float ComputeSpacing(float distance, float speed, DifficultyParams difficulty,
             List<PlannedObstacle> output)
         {
-            float interval = BeatIntervalSeconds(distance);
-            // Légère variation pour éviter le métronome.
-            interval *= 0.97f + (float)_rng.NextDouble() * 0.13f; // dt >= 0,60 s : 2 voies toujours possibles
+            float interval = difficulty.BeatIntervalSeconds;
+            if (interval < DifficultyDirector.MinBeatIntervalSeconds)
+                interval = DifficultyDirector.MinBeatIntervalSeconds;
+            // Légère variation pour éviter le métronome, JAMAIS sous
+            // l'intervalle du palier : dt >= 0,60 s garantit les
+            // 2 changements de voie à la vitesse de progression.
+            interval *= 1.00f + (float)_rng.NextDouble() * 0.10f;
             // Boule roulante : elle avance vers le joueur, on laisse de l'air.
             bool hasSnowball = false;
             bool hasTrainStart = false;
@@ -1080,9 +1204,14 @@ namespace PereNoelDash
             bool sequenceSpacing = _sequenceRemaining > 0 || _beatWasSequence;
             if (sequenceSpacing && interval < 0.70f) interval = 0.70f;
             float spacing = speed * interval;
-            // Bornes : jamais un trou, jamais un mur.
+            // Bornes : jamais un trou, jamais un mur. Le plafond en
+            // mètres suit la vitesse : un plafond fixe (15,5 m) écrasait
+            // l'intervalle temporel à 0,49 s sur le circuit le plus
+            // rapide (31,9 m/s), sous le plancher de justice 0,60 s.
             if (spacing < 8.0f) spacing = 8.0f;
-            float maxSpacing = sequenceSpacing ? 16.5f : 15.5f;
+            float maxSpacing = sequenceSpacing
+                ? Math.Max(16.5f, speed * 0.66f)
+                : Math.Max(15.5f, speed * 0.62f);
             if (spacing > maxSpacing) spacing = maxSpacing;
             return spacing;
         }

@@ -355,13 +355,69 @@ namespace PereNoelDash
             if (State == GameState.GameOver && Audio != null) Audio.PlaySfx("game_over");
         }
 
+        /// <summary>Offre Continuer V4 (tracker consulté AVANT tout débit :
+        /// limite 3/course, 4 Premium, pub 1/course, Premium 1 offerte).</summary>
+        public ContinueOffer CurrentContinueOffer()
+        {
+            int stars = Economy != null ? Economy.Stars : 0;
+            if (Player != null)
+                return Player.RunContinues.Offer(PremiumAccess.IsPremium,
+                    stars, RewardedAdService.CanWatch);
+            return ContinuePolicy.Evaluate(ContinueCount, 0, 0,
+                PremiumAccess.IsPremium, stars, RewardedAdService.CanWatch);
+        }
+
         /// <summary>Reprise contre des étoiles (25, puis 50, 75…). False si impossible.</summary>
         public bool ContinueWithStars()
         {
-            if (State != GameState.GameOver) return false;
-            if (Economy == null || !Economy.SpendStars(ContinueCost)) return false;
+            return ContinueWithMethod(ContinueMethod.Stars);
+        }
 
-            ContinueCount++;
+        /// <summary>
+        /// Continuer V4 : le tracker est consulté et le moyen validé
+        /// AVANT tout débit (limite 3/course, 4 Premium ; pub volontaire
+        /// 1/course déjà terminée par l'UI ; Premium 1 offerte/course).
+        /// Étoiles : débit uniquement si l'offre le permet, remboursement
+        /// si l'enregistrement échoue. Aucun achat automatique.
+        /// </summary>
+        public bool ContinueWithMethod(ContinueMethod method,
+            bool adCompleted = false)
+        {
+            if (State != GameState.GameOver) return false;
+            bool premium = PremiumAccess.IsPremium;
+            int stars = Economy != null ? Economy.Stars : 0;
+            RunContinueTracker tracker =
+                Player != null ? Player.RunContinues : null;
+            // Pub déjà terminée : CanWatch a pu passer à false à cause
+            // de CE visionnage (plafond journalier) — ne pas refuser
+            // après coup un joueur qui a regardé la pub en entier.
+            bool adAvailable = RewardedAdService.CanWatch || adCompleted;
+            ContinueOffer offer = tracker != null
+                ? tracker.Offer(premium, stars, adAvailable)
+                : ContinuePolicy.Evaluate(ContinueCount, 0, 0, premium,
+                    stars, adAvailable);
+            if (offer.RemainingContinues <= 0) return false;
+            if (method == ContinueMethod.Stars && !offer.StarsAffordable)
+                return false;
+            if (method == ContinueMethod.RewardedAd
+                && !offer.AdOptionAvailable) return false;
+            if (method == ContinueMethod.PremiumFree
+                && !offer.PremiumFreeAvailable) return false;
+            if (method == ContinueMethod.None) return false;
+            int cost = offer.StarCost;
+            if (method == ContinueMethod.Stars
+                && (Economy == null || !Economy.SpendStars(cost)))
+                return false;
+            if (tracker != null && !tracker.TryUse(method, premium,
+                    adAvailable))
+            {
+                // Jamais payé et mort : remboursement intégral.
+                if (method == ContinueMethod.Stars && Economy != null)
+                    Economy.AddStars(cost);
+                return false;
+            }
+            ContinueCount = tracker != null
+                ? tracker.ContinuesUsed : ContinueCount + 1;
             if (Track != null)
             {
                 Track.ClearObstaclesAhead(38f);

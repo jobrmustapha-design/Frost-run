@@ -296,7 +296,9 @@ namespace PereNoelDash
             // vivent sur le layer 31 avec leur propre trio : exclure
             // ce layer des lumières de scène, sinon soleil/rim/fill
             // s'y ajoutent et la limite de 3 en éjecte une au hasard.
-            const int portraitLayerMask = 1 << 31;
+            // V4 : le layer aperçu 30 (HeroPreviewRig/CircuitPreviewRig)
+            // a aussi son trio dédié — même exclusion que le portrait 31.
+            const int portraitLayerMask = (1 << 31) | (1 << HeroPreviewRig.PreviewLayer);
             _sun.cullingMask &= ~portraitLayerMask;
 
             // Rim cyan depuis l'horizon (derrière le héros) : détache la
@@ -308,7 +310,7 @@ namespace PereNoelDash
             rim.color = RimColor;
             rim.intensity = 0.90f;
             rim.shadows = LightShadows.None;
-            rim.cullingMask &= ~(1 << 31);
+            rim.cullingMask &= ~((1 << 31) | (1 << HeroPreviewRig.PreviewLayer));
             rimGo.transform.rotation = Quaternion.Euler(13f, 162f, 0f);
 
             // Fill chaud près de la caméra (lanterne) : visage en menu,
@@ -323,7 +325,7 @@ namespace PereNoelDash
             _fill.intensity = 2.4f;
             _fill.range = 8f;
             _fill.shadows = LightShadows.None;
-            _fill.cullingMask &= ~(1 << 31);
+            _fill.cullingMask &= ~((1 << 31) | (1 << HeroPreviewRig.PreviewLayer));
             fillGo.transform.position = new Vector3(0f, 3.1f, -3.4f);
 
             // Ambiance nuit bleue trilight (retintée par circuit ensuite).
@@ -994,7 +996,8 @@ namespace PereNoelDash
 
         /// <summary>
         /// Neige ambiante globale pilotée par le profil météo du circuit
-        /// (EnvironmentZones.GetTrackWeather) et le budget particules
+        /// À LA DISTANCE COURANTE (GetTrackWeatherAt : neige occasionnelle
+        /// du village par périodes, V4) et le budget particules
         /// adaptatif. EffectsManager réactive sa neige dans son Update :
         /// on ré-applique donc chaque frame en LateUpdate (3 débits,
         /// coût négligeable ; contournement documenté, à retirer quand
@@ -1004,8 +1007,12 @@ namespace PereNoelDash
         {
             var effects = EffectsManager.Instance;
             if (effects == null || _game == null) return;
-            WeatherProfile weather =
-                EnvironmentZones.GetTrackWeather(_game.CurrentTrack);
+            WeatherProfile weather = EnvironmentZones.GetTrackWeatherAt(
+                _game.CurrentTrack, _game.Distance);
+            // Garde stricte V4 (défense en profondeur) : même si un profil
+            // Snow arrivait ici hors glace/village, aucune neige globale.
+            if (!CircuitCatalog.SnowAllowed(_game.CurrentTrack))
+                weather.Precipitation = PrecipitationType.None;
             bool racing = _game.State == GameState.Playing ||
                           _game.State == GameState.Countdown;
             float intensity = weather.HasSnow

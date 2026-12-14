@@ -85,6 +85,27 @@ namespace PereNoelDash
                 Type.GetType("PereNoelDash.NativeTts, Assembly-CSharp") == null &&
                 Type.GetType("PereNoelDash.VoicePhraseBank, Assembly-CSharp") == null);
 
+            // --- V4 (agent 6) : environnement + anti-duplication +
+            // intégrité sauvegarde, logique pure sans toucher à l'état
+            // du jeu. Le player QA est DEV : les TEST y sont autorisés,
+            // et c'est précisément ce qu'on vérifie (un build store
+            // PRODUCTION doit afficher l'inverse, testé hors QA).
+            Check("v4-environnement-qa-dev",
+                EnvironmentConfig.IsDev && DevTools.Enabled,
+                "env=" + EnvironmentConfig.Label);
+            var txGuard = new TransactionGuard(new[] { "qa-tx-1" });
+            Check("v4-transaction-anti-duplication",
+                !txGuard.TryClaim("qa-tx-1") &&      // déjà vue : refus
+                txGuard.TryClaim("qa-tx-2") &&        // première fois : OK
+                !txGuard.TryClaim("qa-tx-2") &&       // rejouée : refus
+                !txGuard.TryClaim("") &&              // sans ID : jamais
+                !txGuard.TryClaim(null));
+            string payload = "{\"stars\":125}";
+            string checksum = SaveIntegrity.ComputeChecksum(payload);
+            Check("v4-sauvegarde-checksum",
+                SaveIntegrity.Verify(payload, checksum) &&
+                !SaveIntegrity.Verify("{\"stars\":99999}", checksum));
+
             bool rampOnly = false;
             bool crossOnly = false;
             foreach (string a in args)
@@ -341,7 +362,7 @@ namespace PereNoelDash
                 Localization.IsFrench ? "CONFIRMER" : "CONFIRM");
             yield return WaitGame(0.8f);
             // Capture boutique Club (libellés boutons plans).
-            game.UI.ShowShopTab(4);
+            game.UI.ShowShopTab(6); // onglet Club (7 catégories V4)
             yield return WaitGame(0.8f);
             yield return CaptureNamed("qa-shop-club");
             game.UI.ShowShopTab(1);

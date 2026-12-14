@@ -24,7 +24,17 @@ namespace PereNoelDash
         MysteryGift = 6,     // récompense aléatoire instantanée
         Invincibility = 7,   // traverse tout quelques secondes
         Hoverboard = 8,      // trottinette volante : vitesse + protection 1 crash
-        JetpackPlane = 9     // mini-avion : vol + pièces en hauteur
+        JetpackPlane = 9,    // mini-avion : vol + pièces en hauteur
+        // ---- V4 véhicules / super-pouvoirs (PowerCatalog) ----
+        Scooter = 10,        // trottinette turbo : vitesse + protection 1 crash
+        Skate = 11,          // skate de glace : vitesse + protection + double saut
+        Moto = 12,           // moto des neiges : vitesse + protection (2 charges niv. 3+)
+        FlyingVehicle = 13,  // véhicule volant : vol bas et long
+        Jetpack = 14,        // jetpack dorsal : vol haut
+        DoubleJump = 15,     // double saut temporaire
+        SlowTime = 16,       // ralenti du temps (réaction)
+        Resurrection = 17,   // charge qui annule une capture
+        Turbo = 18           // rafale de vitesse + invincibilité brève
     }
 
     /// <summary>Récompense tirée par un cadeau mystère (pour le toast HUD).</summary>
@@ -105,13 +115,15 @@ namespace PereNoelDash
             }
         }
 
-        private const int TypeCount = 10;
+        private const int TypeCount = 19; // (int)FrostPowerUpType max + 1
         private static readonly FrostPowerUpType[] MysteryPool =
         {
             FrostPowerUpType.Magnet, FrostPowerUpType.IceShield,
             FrostPowerUpType.SuperJump, FrostPowerUpType.ScoreX2,
             FrostPowerUpType.Invincibility, FrostPowerUpType.ChristmasRocket,
             FrostPowerUpType.Hoverboard, FrostPowerUpType.JetpackPlane,
+            FrostPowerUpType.Scooter, FrostPowerUpType.DoubleJump,
+            FrostPowerUpType.Turbo,
         };
         private readonly float[] _remaining = new float[TypeCount];
         private readonly float[] _duration = new float[TypeCount];
@@ -145,73 +157,104 @@ namespace PereNoelDash
 
         // ================= Catalogue =================
 
-        public static float DefaultDuration(FrostPowerUpType type)
+        /// <summary>Id catalogue/boutique d'un type (null si hors catalogue :
+        /// MysteryGift, None). Switch vérifié par le compilateur : c'est le
+        /// point de synchronisation avec PowerCatalog.FrostType.</summary>
+        public static string CatalogIdOf(FrostPowerUpType type)
         {
             switch (type)
             {
-                case FrostPowerUpType.Magnet: return 9f;
-                case FrostPowerUpType.IceShield: return 14f;   // ou jusqu'au choc
-                case FrostPowerUpType.SuperJump: return 9f;
-                case FrostPowerUpType.ChristmasRocket: return 3.2f;
-                case FrostPowerUpType.ScoreX2: return 12f;
-                case FrostPowerUpType.Invincibility: return 6f;
-                case FrostPowerUpType.Hoverboard: return 10f;
-                case FrostPowerUpType.JetpackPlane: return 8f;
-                default: return 0f; // MysteryGift : instantané
+                case FrostPowerUpType.Magnet: return "magnet";
+                case FrostPowerUpType.IceShield: return "shield";
+                case FrostPowerUpType.SuperJump: return "boots";
+                case FrostPowerUpType.ChristmasRocket: return "rocket";
+                case FrostPowerUpType.ScoreX2: return "score_x2";
+                case FrostPowerUpType.Invincibility: return "protection";
+                case FrostPowerUpType.Hoverboard: return "hoverboard";
+                case FrostPowerUpType.JetpackPlane: return "mini_plane";
+                case FrostPowerUpType.Scooter: return "scooter";
+                case FrostPowerUpType.Skate: return "skate";
+                case FrostPowerUpType.Moto: return "moto";
+                case FrostPowerUpType.FlyingVehicle: return "flying_vehicle";
+                case FrostPowerUpType.Jetpack: return "jetpack";
+                case FrostPowerUpType.DoubleJump: return "double_jump";
+                case FrostPowerUpType.SlowTime: return "slow_time";
+                case FrostPowerUpType.Resurrection: return "resurrection";
+                case FrostPowerUpType.Turbo: return "turbo";
+                default: return null; // None, MysteryGift
             }
         }
 
+        /// <summary>Niveau d'amélioration possédé (PlayerPrefs
+        /// pnd_upgrade_&lt;id&gt;, écrit par la boutique après confirmation).</summary>
+        public static int UpgradeLevelOf(string catalogId)
+        {
+            if (string.IsNullOrEmpty(catalogId)) return 0;
+            return PowerCatalog.ClampLevel(
+                PlayerPrefs.GetInt("pnd_upgrade_" + catalogId, 0));
+        }
+
+        public static int UpgradeLevelOf(FrostPowerUpType type)
+        {
+            return UpgradeLevelOf(CatalogIdOf(type));
+        }
+
+        /// <summary>Durée de base (niveau 0), source unique PowerCatalog.
+        /// MysteryGift/Resurrection : 0 (instantané / charge).</summary>
+        public static float DefaultDuration(FrostPowerUpType type)
+        {
+            PowerCatalogEntry entry;
+            if (PowerCatalog.TryGetByFrostType((int)type, out entry))
+                return entry.BaseDuration;
+            return 0f;
+        }
+
         /// <summary>
-        /// Durée avec améliorations boutique (+15 %/niveau, ids UiIntegration :
-        /// magnet / shield / boots / score_x2, clés PlayerPrefs pnd_upgrade_*).
+        /// Durée avec améliorations boutique : +15 %/niveau pour TOUT le
+        /// catalogue V4 (ids historiques magnet/shield/boots/score_x2
+        /// conservés, niveaux déjà achetés toujours valides).
         /// </summary>
         public static float UpgradedDuration(FrostPowerUpType type)
         {
-            string id;
-            switch (type)
-            {
-                case FrostPowerUpType.Magnet: id = "magnet"; break;
-                case FrostPowerUpType.IceShield: id = "shield"; break;
-                case FrostPowerUpType.SuperJump: id = "boots"; break;
-                case FrostPowerUpType.ScoreX2: id = "score_x2"; break;
-                default: return DefaultDuration(type);
-            }
-            int level = Mathf.Clamp(PlayerPrefs.GetInt("pnd_upgrade_" + id, 0), 0, 5);
-            return DefaultDuration(type) * (1f + 0.15f * level);
+            PowerCatalogEntry entry;
+            if (!PowerCatalog.TryGetByFrostType((int)type, out entry))
+                return DefaultDuration(type);
+            return PowerCatalog.DurationAt(entry, UpgradeLevelOf(entry.Id));
+        }
+
+        /// <summary>Charges au niveau possédé (moto, résurrection).</summary>
+        public static int UpgradedUses(FrostPowerUpType type)
+        {
+            PowerCatalogEntry entry;
+            if (!PowerCatalog.TryGetByFrostType((int)type, out entry))
+                return 1;
+            return PowerCatalog.UsesAt(entry, UpgradeLevelOf(entry.Id));
         }
 
         public static string DisplayNameFr(FrostPowerUpType type)
         {
-            switch (type)
-            {
-                case FrostPowerUpType.Magnet: return "Aimant magnétique";
-                case FrostPowerUpType.IceShield: return "Bouclier de glace";
-                case FrostPowerUpType.SuperJump: return "Super saut";
-                case FrostPowerUpType.ChristmasRocket: return "Fusée de Noël";
-                case FrostPowerUpType.ScoreX2: return "Score x2";
-                case FrostPowerUpType.MysteryGift: return "Cadeau mystère";
-                case FrostPowerUpType.Invincibility: return "Invincibilité";
-                case FrostPowerUpType.Hoverboard: return "Hoverboard turbo";
-                case FrostPowerUpType.JetpackPlane: return "Mini-avion jetpack";
-                default: return "";
-            }
+            if (type == FrostPowerUpType.MysteryGift) return "Cadeau mystère";
+            if (type == FrostPowerUpType.ChristmasRocket)
+                return "Fusée de Noël";
+            if (type == FrostPowerUpType.Invincibility)
+                return "Invincibilité";
+            if (type == FrostPowerUpType.JetpackPlane)
+                return "Mini-avion jetpack";
+            PowerCatalogEntry entry;
+            return PowerCatalog.TryGetByFrostType((int)type, out entry)
+                ? entry.NameFr : "";
         }
 
         public static string DisplayNameEn(FrostPowerUpType type)
         {
-            switch (type)
-            {
-                case FrostPowerUpType.Magnet: return "Magnet";
-                case FrostPowerUpType.IceShield: return "Ice Shield";
-                case FrostPowerUpType.SuperJump: return "Super Jump";
-                case FrostPowerUpType.ChristmasRocket: return "Christmas Rocket";
-                case FrostPowerUpType.ScoreX2: return "Score x2";
-                case FrostPowerUpType.MysteryGift: return "Mystery Gift";
-                case FrostPowerUpType.Invincibility: return "Invincibility";
-                case FrostPowerUpType.Hoverboard: return "Turbo Hoverboard";
-                case FrostPowerUpType.JetpackPlane: return "Jetpack Plane";
-                default: return "";
-            }
+            if (type == FrostPowerUpType.MysteryGift) return "Mystery Gift";
+            if (type == FrostPowerUpType.Invincibility)
+                return "Invincibility";
+            if (type == FrostPowerUpType.JetpackPlane)
+                return "Jetpack Plane";
+            PowerCatalogEntry entry;
+            return PowerCatalog.TryGetByFrostType((int)type, out entry)
+                ? entry.NameEn : "";
         }
 
         public static Color IconColor(FrostPowerUpType type)
@@ -227,6 +270,15 @@ namespace PereNoelDash
                 case FrostPowerUpType.Invincibility: return DesignSystem.Hex(0xFFE3A3);
                 case FrostPowerUpType.Hoverboard: return DesignSystem.Hex(0x22D3EE);
                 case FrostPowerUpType.JetpackPlane: return DesignSystem.Hex(0xFF4FD8);
+                case FrostPowerUpType.Scooter: return DesignSystem.Hex(0x0EA5E9);
+                case FrostPowerUpType.Skate: return DesignSystem.Hex(0x7C3AED);
+                case FrostPowerUpType.Moto: return DesignSystem.Hex(0xE11D48);
+                case FrostPowerUpType.FlyingVehicle: return DesignSystem.Hex(0x2563EB);
+                case FrostPowerUpType.Jetpack: return DesignSystem.Hex(0xF97316);
+                case FrostPowerUpType.DoubleJump: return DesignSystem.SuccessGreen;
+                case FrostPowerUpType.SlowTime: return DesignSystem.PremiumGold;
+                case FrostPowerUpType.Resurrection: return DesignSystem.Hex(0xFF4FD8);
+                case FrostPowerUpType.Turbo: return DesignSystem.Hex(0xFB923C);
                 default: return DesignSystem.MutedBlue;
             }
         }
@@ -324,6 +376,19 @@ namespace PereNoelDash
 
         // ================= Activation =================
 
+        /// <summary>
+        /// Active une entrée du catalogue par son id boutique (test,
+        /// récompense de mission, futur équipement). False si id inconnu.
+        /// N'achète rien : l'effet est celui du niveau possédé.
+        /// </summary>
+        public bool ActivateCatalog(string catalogId)
+        {
+            PowerCatalogEntry entry;
+            if (!PowerCatalog.TryGet(catalogId, out entry)) return false;
+            Activate((FrostPowerUpType)entry.FrostType);
+            return true;
+        }
+
         /// <summary>Active un power-up ramassé (ou via l'ancien ApplyPowerUp).</summary>
         public void Activate(FrostPowerUpType type)
         {
@@ -331,6 +396,23 @@ namespace PereNoelDash
             if (type == FrostPowerUpType.MysteryGift)
             {
                 ActivateMystery();
+                return;
+            }
+            if (type == FrostPowerUpType.Resurrection)
+            {
+                // Charge passive : pas de timer, le joueur stocke la
+                // charge (plafond = charges du niveau possédé).
+                PlayerController resPlayer = GM != null ? GM.Player : null;
+                if (resPlayer != null)
+                    resPlayer.GrantResurrection(UpgradedUses(type));
+                PlaySfx(type);
+                if (GM != null)
+                    GM.EmitPhrase(GM.Language == "en"
+                        ? DisplayNameEn(type) + "!"
+                        : DisplayNameFr(type) + " !");
+                if (OnPowerUpActivated != null)
+                    OnPowerUpActivated.Invoke(type, 0f);
+                if (GM != null) GM.NotifyFrostPowerUpActivated(type);
                 return;
             }
 
@@ -435,6 +517,45 @@ namespace PereNoelDash
             if (OnPowerUpExpired != null) OnPowerUpExpired.Invoke(FrostPowerUpType.IceShield);
         }
 
+        /// <summary>Un véhicule au sol a encaissé son dernier crash et se
+        /// brise : son timer s'arrête (PlayerController gère les charges).</summary>
+        public void NotifyVehicleConsumed(FrostPowerUpType type)
+        {
+            if (type == FrostPowerUpType.None) return;
+            if (_remaining[(int)type] <= 0f) return;
+            _remaining[(int)type] = 0f;
+            if (OnPowerUpExpired != null) OnPowerUpExpired.Invoke(type);
+        }
+
+        /// <summary>Copie les timers actifs dans un tableau indexé par
+        /// (int)FrostPowerUpType (instantané de reprise Continuer).</summary>
+        public void CaptureRemaining(float[] into)
+        {
+            if (into == null) return;
+            int count = Math.Min(into.Length, TypeCount);
+            for (int i = 0; i < count; i++) into[i] = _remaining[i];
+        }
+
+        /// <summary>Restaure les timers d'un instantané (reprise Continuer).
+        /// Les effets physiques sont ré-appliqués par
+        /// PlayerController.RestoreRunSnapshot ; aucun événement émis ici
+        /// pour ne pas rejouer phrases/sons de ramassage.</summary>
+        public void RestoreRemaining(float[] from)
+        {
+            if (from == null) return;
+            int count = Math.Min(from.Length, TypeCount);
+            _primary = FrostPowerUpType.None;
+            for (int i = 0; i < count; i++)
+            {
+                _remaining[i] = Math.Max(0f, from[i]);
+                _duration[i] = Math.Max(_duration[i], _remaining[i]);
+                if (_remaining[i] > 0f) _primary = (FrostPowerUpType)i;
+            }
+        }
+
+        /// <summary>Taille des tableaux d'instantané (types Frost).</summary>
+        public static int TypeSlotCount { get { return TypeCount; } }
+
         public void ResetForRun()
         {
             for (int i = 0; i < TypeCount; i++)
@@ -457,7 +578,11 @@ namespace PereNoelDash
             for (int i = 1; i < TypeCount; i++)
             {
                 if (_remaining[i] <= 0f) continue;
-                _remaining[i] -= dt;
+                // Ralenti du temps : sa durée est en secondes RÉELLES
+                // (sinon il se prolongerait lui-même) ; les autres
+                // effets vivent en temps de jeu ralenti, cohérent.
+                _remaining[i] -= (FrostPowerUpType)i == FrostPowerUpType.SlowTime
+                    ? Time.unscaledDeltaTime : dt;
                 if (_remaining[i] <= 0f)
                 {
                     _remaining[i] = 0f;
@@ -490,7 +615,23 @@ namespace PereNoelDash
                     GM.Audio.PlaySfx("hoverboard", 1f);
                     break;
                 case FrostPowerUpType.JetpackPlane:
+                case FrostPowerUpType.Jetpack:
+                case FrostPowerUpType.FlyingVehicle:
                     GM.Audio.PlaySfx("jetpack", 1f);
+                    break;
+                case FrostPowerUpType.Scooter:
+                case FrostPowerUpType.Skate:
+                case FrostPowerUpType.Moto:
+                    GM.Audio.PlaySfx("hoverboard", 1f);
+                    break;
+                case FrostPowerUpType.Resurrection:
+                    GM.Audio.PlaySfx("combo", 1.15f);
+                    break;
+                case FrostPowerUpType.SlowTime:
+                    GM.Audio.PlaySfx("powerup", 0.7f);
+                    break;
+                case FrostPowerUpType.Turbo:
+                    GM.Audio.PlaySfx("combo", 1.35f);
                     break;
                 default:
                     GM.Audio.PlaySfx("powerup", 1.1f);
