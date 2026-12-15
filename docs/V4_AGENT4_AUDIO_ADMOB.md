@@ -72,7 +72,7 @@ Séparation formalisée dans `AdMobRewardedAdProvider.Environment` :
 | Environnement | Déclencheur | Bloc récompensé |
 |---|---|---|
 | **DEV** | éditeur / build debug / QA (`DevTools.Enabled`) | TEST officiel Google `ca-app-pub-3940256099942544/5224354917` |
-| **STAGING** | build release + define `FROST_ENV_STAGING` (test fermé Play) | TEST officiel Google (idem) |
+| **STAGING** | build release + define `FROST_STAGING` (alias `FROST_ENV_STAGING` accepté, audit 5.0.1) (test fermé Play) | TEST officiel Google (idem) |
 | **PROD** | build store release, sans define staging | Réel Mustapha `ca-app-pub-9995479950894538/8475326049` (app `…~7656747598`) |
 
 - IDs de test officiels Google complets dans le code (Android app
@@ -150,7 +150,7 @@ AVSpeech, zéro champ voix de sauvegarde. **Effets + musique seulement.**
 4. iOS : création app AdMob + ATT + IDs réels = Mustapha, procédure
    documentée dans le provider. Console AdMob (classification G,
    catégories bloquées, examen app, profil paiement) = Mustapha.
-5. Build STAGING : définir `FROST_ENV_STAGING` dans les Scripting Define
+5. Build STAGING : définir `FROST_STAGING` dans les Scripting Define
    Symbols du build de test fermé (jamais dans le build store).
 6. Favoris/historique en PlayerPrefs (pas dans la sauvegarde cloud
    future) : à migrer si SaveData devient la source unique.

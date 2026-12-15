@@ -45,8 +45,9 @@ namespace PereNoelDash
     // ENVIRONNEMENTS (V4, séparation stricte TEST vs PRODUCTION) :
     //  - DEV     : éditeur / build de développement / QA (DevTools) ->
     //              IDs de TEST officiels Google, pubs fictives.
-    //  - STAGING : build release compilé avec le define
-    //              FROST_ENV_STAGING (test fermé Play, pré-prod) ->
+    //  - STAGING : build release compilé avec le define FROST_STAGING
+    //              (EnvironmentConfig ; FROST_ENV_STAGING accepté en
+    //              alias historique) (test fermé Play, pré-prod) ->
     //              IDs de TEST officiels Google aussi : JAMAIS de clic
     //              de test sur le bloc de production (trafic invalide,
     //              risque de suspension du compte AdMob de Mustapha).
@@ -88,9 +89,14 @@ namespace PereNoelDash
         public const string IosTestRewardedUnitId =
             "ca-app-pub-3940256099942544/1712485313";
 
-        /// <summary>Environnement courant. DEV si DevTools (éditeur/
-        /// debug/QA), STAGING si define FROST_ENV_STAGING, sinon PROD.
-        /// La garde DEV prime sur tout define.</summary>
+        /// <summary>Environnement courant, aligné sur EnvironmentConfig
+        /// (source unique DEV/STAGING/PRODUCTION) : DEV si DevTools
+        /// (éditeur/debug/QA), STAGING si FROST_STAGING (alias historique
+        /// FROST_ENV_STAGING accepté), sinon PROD. Audit 5.0.1 : avant,
+        /// seul FROST_ENV_STAGING était lu ici — un build de test fermé
+        /// compilé avec FROST_STAGING (le define documenté partout
+        /// ailleurs) aurait demandé le bloc RÉEL, risque de trafic
+        /// invalide sur le compte AdMob de Mustapha.</summary>
         public static AdEnvironment Environment
         {
             get
@@ -99,7 +105,8 @@ namespace PereNoelDash
 #if FROST_ENV_STAGING
                 return AdEnvironment.Staging;
 #else
-                return AdEnvironment.Prod;
+                return EnvironmentConfig.IsProduction
+                    ? AdEnvironment.Prod : AdEnvironment.Staging;
 #endif
             }
         }

@@ -1,5 +1,12 @@
 # Note de cohérence design / abonnement / circuits — V3
 
+> ⚠️ **HISTORIQUE FROST RUN V3 (13/12/2026) — NE PAS UTILISER pour
+> ELARUSH.** Nom, circuits (9), héros (5), prix $ et décisions ci-dessous
+> sont périmés. Références actuelles : `STORE_LISTING_FR.md` /
+> `STORE_LISTING_EN.md` (11 circuits, 7 héros, prix € conditionnés au
+> billing réel), `AUDIT_STORE_LICENCES_5_0_1.md`, `../LICENSES.md`.
+> Conservé pour l'historique des décisions.
+
 Vérification croisée entre les fiches stores, l'identité, la
 monétisation et les fonctionnalités réelles. Règle : **ne rien
 promettre qui n'existe pas**.

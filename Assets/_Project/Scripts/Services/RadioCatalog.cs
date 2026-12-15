@@ -33,7 +33,7 @@ namespace PereNoelDash
     }
 
     /// <summary>
-    /// Station de la radio FROST RUN. MÉTADONNÉES / DROITS : toutes les
+    /// Station de la radio ELARUSH. MÉTADONNÉES / DROITS : toutes les
     /// musiques sont ORIGINALES et synthétisées par AudioManager
     /// (CreateStationClip : accords, basse, batterie et mélodie générés
     /// par code depuis Bpm/RootFrequency/Wave/Seed/Minor). Aucun fichier
@@ -77,9 +77,9 @@ namespace PereNoelDash
     public static class RadioCatalog
     {
         private const string RightsFrText =
-            "Composition originale FROST RUN, synthétisée par code — aucun échantillon tiers";
+            "Composition originale ELARUSH, synthétisée par code — aucun échantillon tiers";
         private const string RightsEnText =
-            "Original FROST RUN composition, code-synthesized — no third-party samples";
+            "Original ELARUSH composition, code-synthesized — no third-party samples";
 
         public static readonly RadioStation[] Stations =
         {

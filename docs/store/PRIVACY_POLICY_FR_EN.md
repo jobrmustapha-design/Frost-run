@@ -1,13 +1,17 @@
 # Politique de confidentialité / Privacy Policy — ELARUSH: Endless Runner
 
-> Brouillon honnête sur l'état actuel (5.0.0, audit 5.0.1 du 15 décembre 2026) : aucun
-> backend, aucun compte, analytics locale uniquement, achats encore en
-> simulation TEST, **publicité récompensée volontaire AdMob branchée**
-> (SDK Google Mobile Ads + consentement UMP). **À faire relire avant
-> publication** et à mettre à jour avant toute activation d'achats
-> réels ou d'analytics distante.
-> Champs à compléter par Mustapha : `[ÉDITEUR]`, `[E-MAIL SUPPORT]`,
-> `[DATE D'EFFET]`, URL d'hébergement.
+> Texte finalisé (audit 5.0.1, 15 décembre 2026), aligné sur l'état réel :
+> aucun backend, aucun compte, analytics locale uniquement, achats en
+> simulation TEST tant que le billing store n'est pas branché, publicité
+> récompensée volontaire AdMob branchée (SDK Google Mobile Ads +
+> consentement UMP, classification G).
+> **Seuls champs restants, à fournir par Mustapha avant publication :**
+> `[ÉDITEUR]` (identité légale de l'éditeur), `[E-MAIL SUPPORT]`
+> (adresse de support publique), `[DATE D'EFFET]` (date de mise en
+> ligne) et l'URL d'hébergement public de cette page (exigée par
+> Google Play). Aucun autre champ provisoire dans le texte ci-dessous.
+> À mettre à jour avant toute activation d'achats réels ou d'analytics
+> distante.
 
 ---
 
@@ -40,7 +44,7 @@ d'équilibrage. Tu peux désactiver ce journal dans les réglages du
 jeu ; la désactivation est immédiate. Rien n'est envoyé à qui que
 ce soit dans la version actuelle.
 
-### Achats intégrés (si activés)
+### Achats intégrés
 Si des achats sont proposés, ils sont traités **par Google Play ou
 l'App Store** : nous ne voyons ni ne stockons tes informations de
 paiement. Les conditions de ces stores s'appliquent. Les abonnements
@@ -59,12 +63,14 @@ traiter des données techniques et publicitaires (par ex. identifiant
 publicitaire, adresse IP, informations d'appareil) pour diffuser et
 mesurer les pubs, selon sa propre politique :
 https://policies.google.com/technologies/ads — tu peux gérer tes
-choix via le formulaire de consentement et les réglages publicitaires
-de ton appareil.
+choix via le formulaire de consentement, le bouton « Options de
+confidentialité » des réglages du jeu (lorsqu'il est requis) et les
+réglages publicitaires de ton appareil. Nous ne vendons aucune donnée.
 
 ### Enfants
-Le jeu est familial et ne collecte aucune donnée personnelle, y
-compris pour les mineurs.
+Le jeu est familial, n'est pas conçu spécifiquement pour les enfants
+et ne collecte aucune donnée personnelle, y compris pour les mineurs.
+La classification des publicités est limitée à G (tous publics).
 
 ### Tes droits
 Aucune donnée personnelle n'étant collectée ni transmise, il n'y a
@@ -106,7 +112,7 @@ balancing improvements. You can turn this log off in the game
 settings; disabling takes effect immediately. Nothing is sent to
 anyone in the current version.
 
-### In-app purchases (if enabled)
+### In-app purchases
 If purchases are offered, they are processed **by Google Play or the
 App Store**: we never see or store your payment information. Those
 stores' terms apply. Subscriptions are managed and cancelled in your
@@ -124,11 +130,14 @@ ad is requested. Google may process technical and advertising data
 (e.g. advertising ID, IP address, device information) to serve and
 measure ads, under its own policy:
 https://policies.google.com/technologies/ads — you can manage your
-choices through the consent form and your device ad settings.
+choices through the consent form, the "Privacy options" button in
+the game settings (when required) and your device ad settings. We do
+not sell any data.
 
 ### Children
-The game is family-friendly and collects no personal data, including
-from minors.
+The game is family-friendly, is not specifically directed at children
+and collects no personal data, including from minors. Ad content is
+limited to a G (general audiences) rating.
 
 ### Your rights
 Since no personal data is collected or transmitted, there is nothing

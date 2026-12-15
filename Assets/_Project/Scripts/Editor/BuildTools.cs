@@ -156,8 +156,45 @@ namespace PereNoelDash.Editor
                       " iosBuildNumber=" + PlayerSettings.iOS.buildNumber);
         }
 
+        // Garde store (5.0.1) : un build Android/iOS non-Development
+        // est une cible store (PRODUCTION). Un symbole DEV/STAGING
+        // oublié dans les Scripting Define Symbols rouvrirait les
+        // outils OWNER / grants TEST / IDs AdMob de test dans le
+        // binaire livré : on refuse le build au lieu de le produire.
+        // Le build Linux playtest (Development) n'est pas concerné.
+        private static void GuardStoreDefines(BuildTarget target, BuildOptions options)
+        {
+            bool storeTarget = target == BuildTarget.Android
+                || target == BuildTarget.iOS;
+            if (!storeTarget
+                || (options & BuildOptions.Development) != 0) return;
+            BuildTargetGroup group = target == BuildTarget.iOS
+                ? BuildTargetGroup.iOS : BuildTargetGroup.Android;
+            string defines = PlayerSettings.GetScriptingDefineSymbolsForGroup(group);
+            if (string.IsNullOrEmpty(defines)) return;
+            string[] forbidden =
+            {
+                "FROST_DEV", "FROST_STAGING", "FROST_ENV_STAGING",
+            };
+            foreach (string symbol in defines.Split(';'))
+            {
+                string trimmed = symbol.Trim();
+                foreach (string bad in forbidden)
+                {
+                    if (trimmed == bad)
+                        throw new InvalidOperationException(
+                            "Build store annulé : symbole '" + bad +
+                            "' présent dans les Scripting Define Symbols " +
+                            group + " ('" + defines + "'). Retirer les " +
+                            "symboles DEV/STAGING avant un build store " +
+                            "(ils rouvrent OWNER/TEST/AdMob test).");
+                }
+            }
+        }
+
         private static void Build(BuildTarget target, string outputPath, BuildOptions options)
         {
+            GuardStoreDefines(target, options);
             if (!ProjectSetup.EnsureProject(overwriteScenes: false, out string report))
                 throw new InvalidOperationException(
                     "Build annulé : PereNoelDash.GameBootstrap introuvable.\n" + report);

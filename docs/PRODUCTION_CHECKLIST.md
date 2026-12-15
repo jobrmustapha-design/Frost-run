@@ -1,5 +1,13 @@
 # FROST RUN V3 — Checklist de production / lancement
 
+> ⚠️ **HISTORIQUE FROST RUN V3 (13/12/2026) — NE PAS SUIVRE tel quel
+> pour ELARUSH 5.0.1.** Décision nom tranchée (ELARUSH), catalogue
+> 11 circuits/7 héros, fiches et bloqueurs actuels dans
+> `store/AUDIT_STORE_LICENCES_5_0_1.md` §6 et
+> `RAPPORT_AUDIT_5_0_1.md` §4. Restent valables : comptes stores,
+> keystore/Play App Signing, test fermé 12 testeurs × 14 jours si
+> compte personnel, privacy hébergée, aucun TEST/OWNER en production.
+
 > Préparé le 13 décembre 2026. **Aucune dépense engagée.** Objectif :
 > prêt production la semaine du 14 au 20 décembre 2026.
 > ⚠️ Réalité calendaire : si le compte Google Play est un compte

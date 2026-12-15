@@ -7,6 +7,11 @@
 > ships without real IAP, remove the pricing section and declare
 > "no in-app purchases" in the consoles. Optional rewarded ads
 > (AdMob, voluntary only) must be declared as ads either way.
+> AI declaration (Play Console, per asset): tick the AI-generated/
+> edited content declaration for the icon and feature graphic derived
+> from the ELARUSH logo (AI-generated image validated 15 Dec 2026);
+> real gameplay screenshots are not AI assets. See
+> `AUDIT_STORE_LICENCES_5_0_1.md`.
 > Limits: Play title 30 chars / short description 80 / full 4,000.
 > App Store name 30 / subtitle 30 / keywords 100 / description 4,000.
 > Catalogue truth at 5.0.0: 11 tracks (9 progression + Paris and

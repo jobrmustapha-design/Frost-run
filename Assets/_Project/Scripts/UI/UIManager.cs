@@ -485,6 +485,14 @@ namespace PereNoelDash
         private RectTransform _hudPortraitHost;
         private string _hudPortraitHeroId;
         private int _lastScore = -1, _lastCombo = -1, _lastZone;
+        // Caches HUD 5.0.1 : RefreshHud tourne chaque frame ; ne
+        // reformater/réaffecter les textes que si la valeur affichée
+        // change (même garde que le score). -1 = jamais affiché.
+        private int _lastHudDistanceM = -1, _lastHudGifts = -1,
+            _lastHudStars = -1, _lastHudCoins = -1,
+            _lastHudChargePct = -1, _lastHudPowerUpSec = -1;
+        private string _lastHudAbilityText, _lastHudPowerUpText,
+            _lastHudChaserText;
         private bool _lastAbilityReady;
         private float _lastDistance;
 
@@ -1258,6 +1266,11 @@ namespace PereNoelDash
             _bannerUrgent = false;
             _lastScore = -1;
             _lastCombo = -1;
+            _lastHudDistanceM = -1; _lastHudGifts = -1;
+            _lastHudStars = -1; _lastHudCoins = -1;
+            _lastHudChargePct = -1; _lastHudPowerUpSec = -1;
+            _lastHudAbilityText = null; _lastHudPowerUpText = null;
+            _lastHudChaserText = null;
             BuildScreens();
             ShowScreen(restore);
         }
@@ -6023,10 +6036,27 @@ namespace PereNoelDash
                 _lastScore = score;
                 _hudScore.text = FormatNumber(score);
             }
-            _hudDistance.text = Localization.T("distance_m", FormatNumber(Mathf.FloorToInt(distance)));
-            _hudGifts.text = FormatNumber(gifts);
-            _hudStars.text = FormatNumber(stars);
-            if (_hudCoins != null) _hudCoins.text = FormatNumber(UiIntegration.Coins);
+            int distanceM = Mathf.FloorToInt(distance);
+            if (distanceM != _lastHudDistanceM)
+            {
+                _lastHudDistanceM = distanceM;
+                _hudDistance.text = Localization.T("distance_m", FormatNumber(distanceM));
+            }
+            if (gifts != _lastHudGifts)
+            {
+                _lastHudGifts = gifts;
+                _hudGifts.text = FormatNumber(gifts);
+            }
+            if (stars != _lastHudStars)
+            {
+                _lastHudStars = stars;
+                _hudStars.text = FormatNumber(stars);
+            }
+            if (_hudCoins != null && UiIntegration.Coins != _lastHudCoins)
+            {
+                _lastHudCoins = UiIntegration.Coins;
+                _hudCoins.text = FormatNumber(_lastHudCoins);
+            }
             RefreshHudPowerUp();
             RefreshHudChaser();
 
@@ -6070,9 +6100,19 @@ namespace PereNoelDash
                 // Prêt : libellé court (« Bouclier », « Shield »…) tenant en
                 // une ligne dans le cercle ; le nom complet reste en
                 // sélection héros. Auto-fit en garde-fou (plafond selon état).
-                _abilityChargeLabel.text = ready && hero != null
+                int chargePct = Mathf.RoundToInt(charge * 100f);
+                string abilityText = ready && hero != null
                     ? AbilityShortName(hero)
-                    : Localization.T("ability_charge", Mathf.RoundToInt(charge * 100f));
+                    : (chargePct != _lastHudChargePct
+                        ? Localization.T("ability_charge", chargePct)
+                        : _lastHudAbilityText);
+                // Prêt : invalider le % pour forcer le reformatage au retour charge.
+                _lastHudChargePct = ready ? -1 : chargePct;
+                if (abilityText != _lastHudAbilityText)
+                {
+                    _lastHudAbilityText = abilityText;
+                    _abilityChargeLabel.text = abilityText;
+                }
                 _abilityChargeLabel.fontSize = 38;
                 _abilityChargeLabel.resizeTextMaxSize = ready ? 32 : 38;
                 _abilityChargeLabel.color = ready ? DesignSystem.SuccessGreen
@@ -6227,14 +6267,22 @@ namespace PereNoelDash
             if (_hudPowerUpGlyph != null) _hudPowerUpGlyph.text = state.Glyph;
             if (_hudPowerUpIconBg != null)
                 _hudPowerUpIconBg.color = DesignSystem.WithAlpha(state.Color, 0.40f);
-            if (_hudPowerUpLabel != null) _hudPowerUpLabel.text = state.Name;
+            if (_hudPowerUpLabel != null && state.Name != _lastHudPowerUpText)
+            {
+                _lastHudPowerUpText = state.Name;
+                _hudPowerUpLabel.text = state.Name;
+            }
             if (_hudPowerUpGauge != null)
             {
                 _hudPowerUpGauge.SetColor(state.Color);
                 _hudPowerUpGauge.Set01(state.Ratio01, instant: true);
             }
-            if (_hudPowerUpTime != null)
-                _hudPowerUpTime.text = Mathf.CeilToInt(state.RemainingSeconds) + "s";
+            int powerUpSec = Mathf.CeilToInt(state.RemainingSeconds);
+            if (_hudPowerUpTime != null && powerUpSec != _lastHudPowerUpSec)
+            {
+                _lastHudPowerUpSec = powerUpSec;
+                _hudPowerUpTime.text = powerUpSec + "s";
+            }
         }
 
         /// <summary>Poursuite : provider, sinon poussé, sinon flash trébuchement.</summary>
@@ -6364,10 +6412,15 @@ namespace PereNoelDash
                 : state.Alert == UiChaserAlert.Near ? "chaser_near" : "chaser_far";
             if (_hudChaserLabel != null)
             {
-                _hudChaserLabel.text = "⚠ " + Localization.T(key)
+                string chaserText = "⚠ " + Localization.T(key)
                     + (state.DistanceMeters > 0f
                         ? "  ·  " + FormatNumber(Mathf.RoundToInt(state.DistanceMeters)) + " m"
                         : string.Empty);
+                if (chaserText != _lastHudChaserText)
+                {
+                    _lastHudChaserText = chaserText;
+                    _hudChaserLabel.text = chaserText;
+                }
                 _hudChaserLabel.color = state.Alert == UiChaserAlert.Danger
                     ? DesignSystem.CoralRed : DesignSystem.PremiumGold;
             }

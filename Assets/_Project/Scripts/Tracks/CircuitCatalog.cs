@@ -309,13 +309,16 @@ namespace PereNoelDash
         {
             if (!IsEnabled(track)) return false;
             if (TestModeActive) return true; // OWNER TEST : tout débloqué
-            if (OwnerForceUnlocked != null && OwnerForceUnlocked(track)) return true;
             // VIP Paris/NY : Club/Lifetime actif uniquement, relu en
-            // direct. Placé AVANT AllTracksUnlocked (le Pass ouvre les
-            // 9 circuits progression, pas les VIP) et avant la
-            // sauvegarde figée (un 9/10 présent dans UnlockedCircuits,
-            // ex. outil QA, ne doit jamais ouvrir un VIP durablement).
+            // direct. Défense en profondeur (5.0.1) : placé AVANT le
+            // force-unlock OWNER par circuit, AllTracksUnlocked (le
+            // Pass ouvre les 9 circuits progression, pas les VIP) et
+            // la sauvegarde figée (un 9/10 présent dans
+            // UnlockedCircuits, ex. outil QA, ne doit jamais ouvrir
+            // un VIP durablement). Seul le mode TEST OWNER global
+            // (fermé en production) passe devant, pour les captures QA.
             if (IsVip(track)) return HasVipAccess;
+            if (OwnerForceUnlocked != null && OwnerForceUnlocked(track)) return true;
             // Club Frost / Pass actif : circuits ouverts temporairement
             // (RefreshUnlocks ne les fige pas : expiration = retour progression).
             if (PremiumAccess.Entitlements.AllTracksUnlocked) return true;

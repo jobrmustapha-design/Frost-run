@@ -11,7 +11,13 @@
      volontaire (+25 étoiles, confirmation explicite) existe. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <application>
+    <!-- Audit 5.0.1 : le manifeste fusionné 5.0.0 déclarait
+         usesCleartextTraffic=true (défaut Unity). Le jeu est hors-ligne
+         et AdMob/UMP ne parlent qu'en HTTPS : cleartext coupé.
+         tools:replace car Unity pose l'attribut dans son manifeste. -->
+    <application
+        android:usesCleartextTraffic="false"
+        tools:replace="android:usesCleartextTraffic">
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="ca-app-pub-9995479950894538~7656747598" />

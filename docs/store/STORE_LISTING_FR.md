@@ -8,6 +8,11 @@
 > prix et déclarer « aucun achat » dans les consoles. La pub
 > récompensée volontaire (AdMob) se déclare comme publicité dans
 > tous les cas.
+> Déclaration IA (Play Console, par asset) : cocher « contenu généré/
+> édité par IA » pour l'icône et le feature graphic dérivés du logo
+> ELARUSH (image générée par IA validée le 15/12/2026) ; les captures
+> de gameplay réel ne sont pas des assets IA. Voir
+> `AUDIT_STORE_LICENCES_5_0_1.md`.
 > Limites : Play titre 30 car. / description courte 80 / longue 4 000.
 > App Store nom 30 / sous-titre 30 / mots-clés 100 / description 4 000.
 > Vérité catalogue 5.0.0 : 11 circuits (9 de progression + Paris et
