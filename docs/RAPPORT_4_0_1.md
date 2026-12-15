@@ -40,14 +40,14 @@ Season Pass 5,99 €, Lifetime 19,99 € achat unique).
   MON ABONNEMENT, comparateur.
 - **Icônes héros** : provider portrait branché + repli, 5 héros.
 - **Tests** : logique pure **482 OK / 0 échec** (dotnet, 15/12) ;
-  QA Python `tools/qa-4.0.1/test_qa401.py` : **19 OK, 1 skip**
-  (captures, en cours de génération) ; compilation scripts 0 erreur.
+  QA Python `tools/qa-4.0.1/test_qa401.py` : **19 OK, 0 skip**
+  (captures présentes) ; compilation scripts 0 erreur.
 
 ## CORRIGÉ MAIS NON TESTÉ SUR REDMI
 
 - Layout écran de fin (CONTINUER dans le bouton, ACCUEIL visible),
   accueil (profil/Club ne chevauchent plus le titre), HUD course :
-  corrigés dans le code, captures multi-tailles player Linux : 64 PNG, 5 formats ; accueil/HUD/fin de course inspectés en 720×1280 (CONTINUER dans le bouton, ACCUEIL visible, badge tutoriel au départ) ; 7 captures manquantes par timeout harness sous charge (hud/game-over 540×960, 1080×1920, 1080×2400 et game-over 720×1600). Rendu logiciel ≠ Redmi.
+  corrigés dans le code, captures multi-tailles player Linux : **75 PNG, 5 formats × 15 écrans, `verify_captures.py` 15/15 écrans clés OK** ; accueil/HUD/fin de course inspectés visuellement en 540×960, 720×1280, 1080×1920 et 1080×2400 (CONTINUER 2 lignes dans le bouton, ACCUEIL/REJOUER visibles, badge tutoriel SAUTE/GLISSE au départ, boutique MES ABONNEMENTS 3 offres inspectée en 1080×1920) ; console Development FMOD visible = artefact player Linux sans audio, absent de l'APK. Rendu logiciel ≠ Redmi.
 - Fluidité, mémoire, chauffe, batterie, veille/reprise sur Redmi réel.
 - Pub AdMob réelle + consentement UMP sur appareil.
 - Collisions enseignes néon ressenties en jeu réel.
