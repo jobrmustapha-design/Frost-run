@@ -440,7 +440,7 @@ namespace PereNoelDash
                 DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.45f), 52, 5f);
 
             Text title = UiFactory.LabelAt(_modalCard, "Title",
-                fr ? "♪  RADIO FROST RUN" : "♪  FROST RUN RADIO",
+                fr ? "♪  RADIO ELARUSH" : "♪  ELARUSH RADIO",
                 58, DesignSystem.Hex(0xFFE9A8), 0.5f, 1f, 0f, -36f, 880f, 76f);
             title.font = UiFactory.FontDisplay;
             UiFactory.FitText(title, 38);

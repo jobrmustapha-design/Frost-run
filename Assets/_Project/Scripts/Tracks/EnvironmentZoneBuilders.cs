@@ -331,7 +331,7 @@ namespace PereNoelDash
                 case EnvironmentZone.NeonDistrict: return "VILLE FUTURISTE";
                 case EnvironmentZone.JungleRuins: return "JUNGLE TROPICALE";
                 case EnvironmentZone.CandyDesert: return "DÉSERT DORÉ";
-                default: return "FROST RUN";
+                default: return "ELARUSH";
             }
         }
 
@@ -1369,7 +1369,7 @@ namespace PereNoelDash
                     MaterialLibrary.GetPulsing(DesignSystem.ElectricCyan, 0.7f, 2.1f),
                     Vector3.zero, false);
                 PrimitiveBuilder.Label(bridge, "BridgeText", new Vector3(0f, 4.78f, -0.86f),
-                    "FROST RUN", DesignSystem.ElectricCyan, 0.38f);
+                    "ELARUSH", DesignSystem.ElectricCyan, 0.38f);
                 StringLights(bridge, new Vector3(-4.55f, 4.35f, -0.85f),
                     new Vector3(4.55f, 4.35f, -0.85f), 13, 0.30f, 0.15f);
             }

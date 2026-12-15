@@ -1451,7 +1451,7 @@ namespace PereNoelDash
                 0.5f, 0.5f, 0f, 280f, 980f);
             UiFactory.Snowfall(screen, "BootSnow", 36);
             UiFactory.Sparkles(screen, "BootSparkles", 22);
-            RectTransform logo = UiFactory.LogoImage(screen, "BootLogo", 0.5f, 0.5f, 0f, 280f, 700f);
+            RectTransform logo = UiFactory.LogoImage(screen, "BootLogo", 0.5f, 0.5f, 0f, 260f, 620f);
             if (logo != null)
             {
                 logo.gameObject.AddComponent<UiFloaty>().Amplitude = 8f;
@@ -1500,9 +1500,9 @@ namespace PereNoelDash
             UiFactory.BottomGradient(screen, 700f, 0.82f);
             AddBalances(screen, withSettingsAndHelp: true);
 
-            // Logo officiel FROST RUN (lettres de glace, contour or, ruban
-            // rouge ENDLESS ADVENTURE) — repli titre texte si asset absent.
-            // Panneau verre gelé derrière le titre : sépare FROST RUN
+            // Logo officiel ELARUSH (carte carrée duo Ela+garçon) — repli
+            // titre texte si asset absent. Panneau verre gelé derrière
+            // le titre : sépare ELARUSH
             // du décor 3D (barre Neon City) quel que soit le circuit.
             // Dimensionné/positionné par ApplyResponsiveLayouts, sous
             // la rangée profil/réglages et à gauche du badge Club.
@@ -1763,8 +1763,10 @@ namespace PereNoelDash
             // x 818..1046 y -144..-216, slogan haut -630, record -758.
             // Court 1920 : logo 410x345 centré -356 (haut -184, bas
             // -528, x 335..745), Club x 844..1052, slogan haut -542.
-            float logoWidth = Mathf.Lerp(520f, 410f, t);
-            float logoHeight = logoWidth * 1876f / 2232f;
+            // ELARUSH 4.0.2 : logo carré, largeur réduite pour garder la
+            // même hauteur de bloc que l'ancien logo 520x437/410x345.
+            float logoWidth = Mathf.Lerp(460f, 360f, t);
+            float logoHeight = logoWidth;
             Vector2 logoPos = new Vector2(0f, Mathf.Lerp(-396f, -356f, t));
             if (_homeLogo != null)
             {
@@ -5467,7 +5469,7 @@ namespace PereNoelDash
             _privacyOptionsButton.gameObject.SetActive(false);
 
             UiFactory.LabelAt(screen, "Version",
-                "Frost Run — Endless Adventure · v" + Application.version,
+                "ELARUSH — Endless Runner · v" + Application.version,
                 36, DesignSystem.MutedBlue,
                 0.5f, 0f, 0f, 260f, 800f, 56f);
             AddBottomNav(screen, "settings");

@@ -54,9 +54,9 @@ namespace PereNoelDash
         private static readonly Dictionary<string, string> Fr = new Dictionary<string, string>
         {
             // Marque / accueil
-            { "game_title_top", "FROST" },
-            { "game_title_bottom", "RUN" },
-            { "game_tagline", "Cours, saute, distribue les cadeaux !" },
+            { "game_title_top", "ELA" },
+            { "game_title_bottom", "RUSH" },
+            { "game_tagline", "Cours, saute, fonce avec Ela !" },
             { "play", "JOUER" },
             { "loading", "Préparation de la tournée…" },
             { "daily_missions", "Missions du jour" },
@@ -174,7 +174,7 @@ namespace PereNoelDash
             { "language", "Langue" },
             { "test_sounds", "Tester les sons" },
             { "replay_tutorial", "Rejouer le tutoriel" },
-            { "version", "Frost Run — Endless Adventure · v4.0.1" },
+            { "version", "ELARUSH — Endless Runner · v4.0.2" },
             { "on", "OUI" },
             { "off", "NON" },
 
@@ -439,9 +439,9 @@ namespace PereNoelDash
         // ---------------------------------------------------------------------
         private static readonly Dictionary<string, string> En = new Dictionary<string, string>
         {
-            { "game_title_top", "FROST" },
-            { "game_title_bottom", "RUN" },
-            { "game_tagline", "Run, jump, deliver the gifts!" },
+            { "game_title_top", "ELA" },
+            { "game_title_bottom", "RUSH" },
+            { "game_tagline", "Run, jump, rush with Ela!" },
             { "play", "PLAY" },
             { "loading", "Preparing the gift run…" },
             { "daily_missions", "Daily missions" },
@@ -552,7 +552,7 @@ namespace PereNoelDash
             { "language", "Language" },
             { "test_sounds", "Test sounds" },
             { "replay_tutorial", "Replay tutorial" },
-            { "version", "Frost Run — Endless Adventure · v4.0.1" },
+            { "version", "ELARUSH — Endless Runner · v4.0.2" },
             { "on", "ON" },
             { "off", "OFF" },
 

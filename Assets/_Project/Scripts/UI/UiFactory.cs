@@ -2138,16 +2138,16 @@ namespace PereNoelDash
         }
 
         // ------------------------------------------------------------------
-        // Identité FROST RUN : logo glace/or, verre gelé, ruban rouge
+        // Identité ELARUSH : logo duo Ela+garçon validé (4.0.2)
         // ------------------------------------------------------------------
         private static Sprite _logoSprite;
         private static bool _logoSearched;
 
         /// <summary>
-        /// Logo officiel (lettres de glace, contour or, ruban ENDLESS
-        /// ADVENTURE) depuis Resources/Identity/logo_frost_run.png.
-        /// Retourne null si l'asset est absent : l'appelant affiche alors
-        /// le titre texte de repli. Ratio source 2232x1876.
+        /// Logo officiel ELARUSH (carte carrée coins arrondis, duo
+        /// Ela+garçon, ELA/RUSH, ENDLESS RUNNER) depuis
+        /// Resources/Identity/logo_elarush.png. Retourne null si
+        /// l'asset est absent : titre texte de repli. Ratio 1:1.
         /// </summary>
         public static RectTransform LogoImage(Transform parent, string name,
             float anchorX, float anchorY, float posX, float posY, float width)
@@ -2155,10 +2155,10 @@ namespace PereNoelDash
             if (!_logoSearched)
             {
                 _logoSearched = true;
-                Sprite sprite = Resources.Load<Sprite>("Identity/logo_frost_run");
+                Sprite sprite = Resources.Load<Sprite>("Identity/logo_elarush");
                 if (sprite == null)
                 {
-                    Texture2D texture = Resources.Load<Texture2D>("Identity/logo_frost_run");
+                    Texture2D texture = Resources.Load<Texture2D>("Identity/logo_elarush");
                     if (texture != null)
                         sprite = Sprite.Create(texture,
                             new Rect(0f, 0f, texture.width, texture.height),
@@ -2167,7 +2167,7 @@ namespace PereNoelDash
                 _logoSprite = sprite;
             }
             if (_logoSprite == null) return null;
-            float height = width * 1876f / 2232f;
+            float height = width; // logo ELARUSH carré 1:1
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
             var image = rt.gameObject.AddComponent<Image>();
             image.sprite = _logoSprite;

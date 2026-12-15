@@ -34,11 +34,11 @@ namespace PereNoelDash.Editor
             "Assets/_Project/Scenes", "Assets/_Project/Scripts", "Assets/_Project/Settings",
         };
 
-        [MenuItem("Frost Run/Setup Project")]
+        [MenuItem("ELARUSH/Setup Project")]
         public static void SetupProjectMenu()
         {
             bool ok = EnsureProject(overwriteScenes: false, out string report);
-            EditorUtility.DisplayDialog("Frost Run — Setup",
+            EditorUtility.DisplayDialog("ELARUSH — Setup",
                 report + (ok ? "\n\nPrêt : ouvrez Bootstrap.unity puis Play." :
                                "\n\n⚠ GameBootstrap introuvable : vérifiez le code du coordinateur."),
                 "OK");
@@ -56,14 +56,14 @@ namespace PereNoelDash.Editor
                     "Setup batch échoué : GameBootstrap introuvable.\n" + report);
         }
 
-        [MenuItem("Frost Run/Recreate Scenes (overwrite)")]
+        [MenuItem("ELARUSH/Recreate Scenes (overwrite)")]
         public static void RecreateScenesMenu()
         {
             if (!EditorUtility.DisplayDialog("Recréer les scènes ?",
                     "Les 3 scènes Bootstrap/MainMenu/Gameplay seront écrasées (le contenu est généré par code au runtime).",
                     "Recréer", "Annuler")) return;
             bool ok = EnsureProject(overwriteScenes: true, out string report);
-            EditorUtility.DisplayDialog("Frost Run — Setup", report, "OK");
+            EditorUtility.DisplayDialog("ELARUSH — Setup", report, "OK");
             if (!ok) Debug.LogWarning("[Setup] GameBootstrap introuvable après recréation.");
         }
 
@@ -192,7 +192,7 @@ namespace PereNoelDash.Editor
         private static void ApplyPlayerSettings()
         {
             PlayerSettings.companyName = "AI Made Practical";
-            PlayerSettings.productName = "Frost Run";
+            PlayerSettings.productName = "ELARUSH"; // 4.0.2, nom validé par Mustapha
             // VERSION : ne JAMAIS la forcer ici (V4, agent 6). EnsureProject
             // est appelé avant chaque build ; l'ancien code réécrivait
             // 3.1.0/code 6 et aurait silencieusement rétrogradé la
@@ -232,12 +232,48 @@ namespace PereNoelDash.Editor
             var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(IconPath);
             if (icon != null)
             {
-                PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.Android, new[] { icon }, IconKind.Any);
+                // ELARUSH 4.0.2 : icônes Android par type — legacy pleine
+                // page, round 92 % (têtes dans le cercle), adaptative
+                // foreground logo 62 % (zone sûre) + fond glacé. Générées
+                // par tools/identity/generate_elarush.py.
+                var round = AssetDatabase.LoadAssetAtPath<Texture2D>(
+                    "Assets/_Project/Art/Identity/round_icon_1024.png");
+                var fg = AssetDatabase.LoadAssetAtPath<Texture2D>(
+                    "Assets/_Project/Art/Identity/adaptive_foreground_432.png");
+                var bg = AssetDatabase.LoadAssetAtPath<Texture2D>(
+                    "Assets/_Project/Art/Identity/adaptive_background_432.png");
+                PlatformIcon[] platformIcons =
+                    PlayerSettings.GetPlatformIcons(BuildTargetGroup.Android);
+                foreach (PlatformIcon platformIcon in platformIcons)
+                {
+                    if (platformIcon.kind == UnityEditor.Android.AndroidPlatformIconKind.Adaptive
+                        && fg != null && bg != null)
+                        platformIcon.SetTextures(fg, bg);
+                    else if (platformIcon.kind == UnityEditor.Android.AndroidPlatformIconKind.Round
+                             && round != null)
+                        platformIcon.SetTextures(round);
+                    else
+                        platformIcon.SetTextures(icon);
+                }
+                PlayerSettings.SetPlatformIcons(BuildTargetGroup.Android, platformIcons);
                 PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.iOS, new[] { icon }, IconKind.Any);
             }
             else
             {
                 Debug.LogWarning("[Setup] Icône absente : " + IconPath);
+            }
+
+            // Splash Android ELARUSH (1080x1920 navy + carte logo).
+            var splash = AssetDatabase.LoadAssetAtPath<Texture2D>(
+                "Assets/_Project/Art/Identity/splash_elarush.png");
+            if (splash != null)
+            {
+                var splashProp = playerSettings.FindProperty("androidSplashScreen");
+                if (splashProp != null)
+                {
+                    splashProp.objectReferenceValue = splash;
+                    playerSettings.ApplyModifiedPropertiesWithoutUndo();
+                }
             }
         }
     }

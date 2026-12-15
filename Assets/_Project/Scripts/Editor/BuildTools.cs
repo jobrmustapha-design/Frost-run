@@ -20,13 +20,13 @@ namespace PereNoelDash.Editor
             ProjectSetup.BootstrapScene, ProjectSetup.MainMenuScene, ProjectSetup.GameplayScene,
         };
 
-        [MenuItem("Frost Run/Build Android APK")]
+        [MenuItem("ELARUSH/Build Android APK")]
         public static void BuildAndroidApkMenu() { BuildAndroidApk(); }
 
-        [MenuItem("Frost Run/Build Android AAB (Play Store)")]
+        [MenuItem("ELARUSH/Build Android AAB (Play Store)")]
         public static void BuildAndroidAabMenu() { BuildAndroidAab(); }
 
-        [MenuItem("Frost Run/Build iOS (projet Xcode)")]
+        [MenuItem("ELARUSH/Build iOS (projet Xcode)")]
         public static void BuildIosMenu() { BuildIos(); }
 
         // Le module Android installé par Unity CLI peut imbriquer le NDK
@@ -57,7 +57,7 @@ namespace PereNoelDash.Editor
         public static void BuildAndroidApk()
         {
             FixAndroidToolPaths();
-            string output = OutputPath("build/Android/FrostRun.apk");
+            string output = OutputPath("build/Android/Elarush.apk");
             EditorUserBuildSettings.buildAppBundle = false;
             EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
             Build(BuildTarget.Android, output, BuildOptions.None);
@@ -77,7 +77,7 @@ namespace PereNoelDash.Editor
         public static void BuildAndroidAab()
         {
             FixAndroidToolPaths();
-            string output = OutputPath("build/Android/FrostRun.aab");
+            string output = OutputPath("build/Android/Elarush.aab");
             EditorUserBuildSettings.buildAppBundle = true;
             EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
             Build(BuildTarget.Android, output, BuildOptions.None);
@@ -100,7 +100,7 @@ namespace PereNoelDash.Editor
         /// (captures/vidéo sous Xvfb, argument -playtest). Pas une cible store.</summary>
         public static void BuildLinuxPlaytest()
         {
-            string output = OutputPath("build/LinuxPlaytest/FrostRun");
+            string output = OutputPath("build/LinuxPlaytest/Elarush");
             // Development : environnement DEV (grants TEST + QA -qa31).
             // Les builds Android/iOS restent release => PRODUCTION.
             Build(BuildTarget.StandaloneLinux64, output,
