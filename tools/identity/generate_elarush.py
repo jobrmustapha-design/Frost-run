@@ -8,7 +8,7 @@ Sorties :
 - Resources/Identity/logo_elarush.png : carte coins arrondis (accueil/boot)
 - Art/AppIcon.png + Identity/icon_1024.png : icône pleine page 1024
   (coins blancs du source remplis en glacé par flood-fill depuis les bords)
-- Identity/adaptive_foreground_432.png : logo à 62 % (zone sûre adaptative)
+- Identity/adaptive_foreground_432.png : logo à 55 % (variante B agent2, zone sûre adaptative)
 - Identity/adaptive_background_432.png : fond glacé
 - Identity/round_icon_1024.png : logo à 92 % sur fond glacé (masque rond)
 - Identity/android/mipmap-*/ic_launcher.png : 48..192
@@ -95,12 +95,19 @@ icon1024 = full.resize((1024, 1024), Image.LANCZOS).convert("RGBA")
 icon1024.save(ART / "AppIcon.png")
 icon1024.save(IDENT / "icon_1024.png")
 
-# Adaptative : foreground logo 72 % centré (zone sûre 66/108), fond glacé
+# Adaptative variante B (QA agent2) : foreground logo complet à 55 %
+# (238x238 centré en 97,97), fondu alpha ~24 px sur les bords du carré
+# d'artwork pour cacher la couture, fond glacé uni #EAF6FB.
 fg = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
-inner = rounded_card(src, int(432 * 0.62))
-fg.alpha_composite(inner, ((432 - inner.width) // 2, (432 - inner.height) // 2))
+inner = full.resize((238, 238), Image.LANCZOS).convert("RGBA")
+feather = Image.new("L", (238, 238), 255)
+fd = ImageDraw.Draw(feather)
+for i in range(24):
+    fd.rectangle([i, i, 237 - i, 237 - i], outline=int(255 * (i + 1) / 24))
+inner.putalpha(feather)
+fg.alpha_composite(inner, (97, 97))
 fg.save(IDENT / "adaptive_foreground_432.png")
-bg = icy_bg(432)
+bg = Image.new("RGBA", (432, 432), (234, 246, 251, 255))  # #EAF6FB
 bg.save(IDENT / "adaptive_background_432.png")
 for name in ("adaptive_foreground_432.png", "adaptive_background_432.png"):
     shutil.copy2(IDENT / name, IDENT / "android" / name)
@@ -137,6 +144,8 @@ card = rounded_card(src, 860)
 splash.paste(card, ((1080 - 860) // 2, 420), card)
 splash.save(IDENT / "splash_elarush.png")
 
+# Icône Play Store 512 : PNG RGBA opaque, image inchangée
+full.resize((512, 512), Image.LANCZOS).convert("RGBA").save(IDENT / "icon_512.png")
 print("OK elarush assets")
 for p in [RES / "logo_elarush.png", ART / "AppIcon.png",
           IDENT / "adaptive_foreground_432.png",
