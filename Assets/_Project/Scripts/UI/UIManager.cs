@@ -1960,6 +1960,7 @@ namespace PereNoelDash
             {
                 OnCircuitFocused = PreviewCircuit,
                 OnPlayPressed = StartRun,
+                OnSubscriptionRequested = _ => ShowSubscription(),
                 PlaySfx = PlaySfx,
                 ShowToast = ShowToast,
             };

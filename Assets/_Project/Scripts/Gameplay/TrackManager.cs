@@ -1703,6 +1703,8 @@ namespace PereNoelDash
                 case TrackId.TropicalIsland:
                 case TrackId.VolcanoKingdom:
                 case TrackId.Jungle:
+                case TrackId.Paris:
+                case TrackId.NewYork:
                     kind = ZoneKind.Boost; break;
                 // Vent : rafales du désert et des sommets.
                 case TrackId.GoldenDesert:

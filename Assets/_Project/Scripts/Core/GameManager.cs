@@ -184,8 +184,9 @@ namespace PereNoelDash
             ProgressionSpeed = Mathf.Lerp(def.BaseSpeed, def.MaxSpeed, t)
                 * CircuitCatalog.EffectiveDifficultyMultiplier(CurrentTrack);
 
-            float factor = 1f;
-            if (SprintBoostActive) factor *= SprintSpeedFactor;
+            float factor = Player != null ? Player.CharacterBaseSpeedFactor : 1f;
+            if (SprintBoostActive) factor *= SprintSpeedFactor
+                * (Player != null ? Player.HeroSprintRatio : 1f);
             if (_neonBoostRemaining > 0f)
             {
                 _neonBoostRemaining -= dt;
@@ -198,7 +199,8 @@ namespace PereNoelDash
 
             // 1 point par mètre (x2 si power-up actif ; le combo ne s'applique
             // qu'aux bonus, pour ne pas faire exploser le score).
-            float scoreFactor = (Player != null && Player.ScoreX2Remaining > 0f) ? 2f : 1f;
+            float scoreFactor = ((Player != null && Player.ScoreX2Remaining > 0f) ? 2f : 1f)
+                * (Player != null ? Player.CharacterScoreFactor : 1f);
             _scoreFloat += deltaDistance * scoreFactor;
             PublishScoreIfChanged();
 
