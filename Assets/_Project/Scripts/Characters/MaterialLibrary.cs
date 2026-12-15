@@ -38,6 +38,20 @@ namespace PereNoelDash
     /// + CLEAR COAT (shader URP « Complex Lit ») sur les surfaces
     /// laquées du héros (yeux humides, iris, cuir, or, jouets) : un
     /// second reflet net par-dessus la base, signature « premium ».
+    /// REFONTE 5.0.0 anti-« robot fait main » : peau satinée à vernis
+    /// humide discret (clear coat 0,2), cheveux/fourrure à reflet de
+    /// bord renforcé, vrai tissage procédural pour le tissu (avant :
+    /// bruit générique), grain plus fin (5e octave fbm bornée),
+    /// normales moins « crunchy », bannière/particules en double
+    /// résolution. Aucun keyword nouveau : seules des combinaisons
+    /// déjà forcées par UrpSetup sont utilisées (vérifié : peau =
+    /// _CLEARCOAT+_NORMALMAP+_EMISSION, cheveux/velours =
+    /// +_DETAIL_MULX2, céramique/perle/sucre = _CLEARCOAT seul).
+    /// PAS de clear coat sur les transparents : la combinaison
+    /// _CLEARCOAT+_SURFACE_TYPE_TRANSPARENT n'est pas forcée dans le
+    /// build (à ajouter dans UrpSetup si un jour voulu).
+    /// Ajouts API : GetVelvet, GetSatin, GetCeramic, GetRubber,
+    /// GetPearl, GetNeon, GetGlassIce.
     /// Les variantes shader correspondantes sont forcées dans le build
     /// par les matériaux de référence de UrpSetup (Resources) : sans
     /// eux, le stripping shader_feature les supprimerait et ces couches
@@ -99,7 +113,7 @@ namespace PereNoelDash
         /// emission &gt; 0 = halo contrôlé (renforcé pour le Bloom).</summary>
         public static Material Get(Color color, float emission = 0f)
         {
-            return GetInternal(color, emission, 0f, 0.38f, false, 0.90f, TexMicroGrain);
+            return GetInternal(color, emission, 0f, 0.40f, false, 0.75f, TexMicroGrain);
         }
 
         /// <summary>Fourrure / peluche : quasi aucune spéculaire, reflets
@@ -108,14 +122,14 @@ namespace PereNoelDash
         {
             // 3.1 : vraie texture de mèches + bump (avant : aplat mat,
             // les bordures fourrure lisaient comme des boules de plastique).
-            return GetInternal(color, emission, 0f, 0.10f, false, 0.35f, TexFur);
+            return GetInternal(color, emission, 0f, 0.12f, false, 0.50f, TexFur);
         }
 
         /// <summary>Tissu (manteau, écharpe, hotte) : mat, micro-texture
         /// tissée, léger reflet de bord.</summary>
         public static Material GetFabric(Color color, float emission = 0f)
         {
-            return GetInternal(color, emission, 0f, 0.20f, false, 0.55f, TexFabric);
+            return GetInternal(color, emission, 0f, 0.24f, false, 0.55f, TexFabric);
         }
 
         /// <summary>
@@ -141,7 +155,11 @@ namespace PereNoelDash
                 : Color.Lerp(color, new Color(0.72f, 0.90f, 1f), 0.06f);
             tinted.a = color.a;
             float glow = Mathf.Max(emission, 0.032f);
-            return GetInternal(tinted, glow, 0f, 0.42f, false, 0.55f, TexSkin);
+            // 5.0.0 : smoothness 0,36 (satin, pas plastique) + vernis
+            // humide très discret (0,2) : le reflet doux d'une joue
+            // vivante par-dessus la marbrure subsurface approchée.
+            return GetInternal(tinted, glow, 0f, 0.36f, false, 0.45f,
+                TexSkin, 0.2f, 0.65f);
         }
 
         /// <summary>Cuir (ceinture, bottes, bretelles) : semi-brillant
@@ -163,7 +181,7 @@ namespace PereNoelDash
         /// qui suit la masse (jamais plastique).</summary>
         public static Material GetHair(Color color, float emission = 0f)
         {
-            return GetInternal(color, emission, 0f, 0.55f, false, 0.80f, TexHair);
+            return GetInternal(color, emission, 0f, 0.52f, false, 0.80f, TexHair, 0.25f, 0.70f);
         }
 
         /// <summary>Tissu matelassé (parka) : losanges gonflés, coutures en creux.</summary>
@@ -208,7 +226,7 @@ namespace PereNoelDash
         /// (les reflets de la cubemap nuit donnent le volume).</summary>
         public static Material GetMetallic(Color color, float emission = 0f)
         {
-            return GetInternal(color, emission, 1f, 0.78f, false, 1f, TexNone);
+            return GetInternal(color, emission, 1f, 0.80f, false, 1f, TexNone, 0.3f, 0.85f);
         }
 
         /// <summary>Or brillant V3 : métal franc très poli (reflets nets
@@ -216,7 +234,7 @@ namespace PereNoelDash
         /// sans aplatir le métal. Couleur à passer jaune-or saturée.</summary>
         public static Material GetGold(Color color, float emission = 0.18f)
         {
-            return GetInternal(color, emission, 0.95f, 0.88f, false, 1f,
+            return GetInternal(color, emission, 0.95f, 0.90f, false, 1f,
                 TexNone, 0.55f, 0.95f);
         }
 
@@ -320,6 +338,63 @@ namespace PereNoelDash
             return GetInternal(color, emission, 0f, 0.95f, true, 1f, TexIce);
         }
 
+        // ---------- finis premium 5.0.0 (ajouts, aucun keyword nouveau) ----------
+        /// <summary>Velours : tissage fin, quasi mat, reflet de bord
+        /// d'environnement renforcé (sheen approché sans shader custom).
+        /// Capes, coussins, rideaux, tenues VIP.</summary>
+        public static Material GetVelvet(Color color, float emission = 0f)
+        {
+            return GetInternal(color, emission, 0f, 0.14f, false, 0.70f, TexFabric);
+        }
+
+        /// <summary>Satin : tissu lisse à reflet large et doux.
+        /// Robes, rubans, doublures.</summary>
+        public static Material GetSatin(Color color, float emission = 0f)
+        {
+            return GetInternal(color, emission, 0f, 0.48f, false, 0.85f,
+                TexFabric, 0.3f, 0.80f);
+        }
+
+        /// <summary>Céramique émaillée : base satinée + vernis franc,
+        /// aucun grain. Tasses, vases, tuiles vernissées.</summary>
+        public static Material GetCeramic(Color color, float emission = 0f)
+        {
+            return GetInternal(color, emission, 0f, 0.55f, false, 0.95f,
+                TexNone, 0.9f, 0.95f);
+        }
+
+        /// <summary>Caoutchouc mat micro-grainé : pneus, semelles,
+        /// poignées. Aucun reflet d'environnement parasite.</summary>
+        public static Material GetRubber(Color color, float emission = 0f)
+        {
+            return GetInternal(color, emission, 0f, 0.16f, false, 0.25f, TexMicroGrain);
+        }
+
+        /// <summary>Perle / nacre approchée : diélectrique laqué,
+        /// émission plancher minuscule teintée pour le halo nacré.</summary>
+        public static Material GetPearl(Color color, float emission = 0f)
+        {
+            return GetInternal(color, Mathf.Max(emission, 0.04f), 0f, 0.72f,
+                false, 1f, TexNone, 1f, 0.92f);
+        }
+
+        /// <summary>Néon dosé : émission bornée (défaut 1,6, plafond
+        /// MaxEmission via le boost interne) pour accrocher le Bloom
+        /// sans brûler. Enseignes, liserés, circuits VIP nuit.</summary>
+        public static Material GetNeon(Color color, float emission = 1.6f)
+        {
+            return GetInternal(color, Mathf.Clamp(emission, 0.2f, 2.2f),
+                0f, 0.60f, false, 0.6f, TexNone);
+        }
+
+        /// <summary>Glace translucide « verre » : transparent quasi
+        /// miroir, micro-facettes, lueur froide contenue. (Pas de
+        /// clear coat : variante transparente non forcée au build.)</summary>
+        public static Material GetGlassIce(Color color, float emission = 0.12f)
+        {
+            return GetInternal(color, emission, 0f, 0.96f, true, 1f, TexIce);
+        }
+
         // ================================================================
         // Matériaux d'environnement animés / thématiques (zones FROST RUN)
         // ================================================================
@@ -412,7 +487,7 @@ namespace PereNoelDash
         /// <summary>Sucre d'orge : rayures diagonales rouge/blanc procédurales.</summary>
         public static Material GetCandyStripe(float emission = 0f)
         {
-            return GetInternal(Color.white, emission, 0f, 0.62f, false, 0.9f, TexCandy);
+            return GetInternal(Color.white, emission, 0f, 0.68f, false, 0.9f, TexCandy, 0.45f, 0.90f);
         }
 
         private static Material _bannerMaterial;
@@ -450,7 +525,7 @@ namespace PereNoelDash
         private static Texture2D BannerTexture()
         {
             if (_bannerTexture != null) return _bannerTexture;
-            const int w = 128, h = 192;
+            const int w = 256, h = 384; // 5.0.0 : net en gros plan
             var pixels = new Color32[w * h];
             Color top = new Color(0.72f, 0.08f, 0.14f);
             Color bottom = new Color(0.45f, 0.04f, 0.09f);
@@ -466,7 +541,7 @@ namespace PereNoelDash
                     float fold = 0.92f + 0.08f * Mathf.Sin(x / (float)w * Mathf.PI * 5f);
                     c.r *= fold; c.g *= fold; c.b *= fold;
                     // Liseré doré.
-                    if (x < 5 || x >= w - 5 || y < 5 || y >= h - 5) c = gold;
+                    if (x < 10 || x >= w - 10 || y < 10 || y >= h - 10) c = gold;
                     pixels[y * w + x] = c;
                 }
             }
@@ -477,13 +552,13 @@ namespace PereNoelDash
             {
                 float dx = x - cx, dy = y - cy;
                 float dist = Mathf.Sqrt(dx * dx + dy * dy);
-                if (dist > radius + 3f) continue;
+                if (dist > radius + 6f) continue;
                 float angle = Mathf.Atan2(dy, dx);
                 // Distance au bras le plus proche (6 directions).
                 float sector = Mathf.PI / 3f;
                 float local = Mathf.Repeat(angle, sector);
                 float armDist = Mathf.Abs(Mathf.Sin(local)) * dist;
-                bool onArm = armDist < 2.6f && dist < radius;
+                bool onArm = armDist < 5.2f && dist < radius;
                 // Branches en V à deux hauteurs de bras.
                 float along = Mathf.Cos(local) * dist;
                 bool onBranch = false;
@@ -495,11 +570,11 @@ namespace PereNoelDash
                     if (t > 0f && t < 1f)
                     {
                         float expected = t * radius * 0.30f * 0.72f;
-                        if (Mathf.Abs(Mathf.Abs(Mathf.Sin(local)) * dist - expected) < 2.2f)
+                        if (Mathf.Abs(Mathf.Abs(Mathf.Sin(local)) * dist - expected) < 4.4f)
                             onBranch = true;
                     }
                 }
-                bool center = dist < 5f;
+                bool center = dist < 10f;
                 if (onArm || onBranch || center)
                     pixels[y * w + x] = new Color32(255, 250, 240, 255);
             }
@@ -614,7 +689,7 @@ namespace PereNoelDash
         private static Texture2D SoftCircleTexture()
         {
             if (_softCircle != null) return _softCircle;
-            const int size = 64;
+            const int size = 128; // 5.0.0 : étincelles nettes
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
             {
                 wrapMode = TextureWrapMode.Clamp,
@@ -919,7 +994,7 @@ namespace PereNoelDash
         private static readonly float[] DetailScales =
             { 0f, 9f, 7f, 6f, 8f, 10f, 0f, 9f, 7f, 8f, 0f, 8f, 6f, 7f, 11f, 9f };
         private static readonly float[] DetailStrengths =
-            { 0f, 0.55f, 0.45f, 0.60f, 0.40f, 0.55f, 0f, 0.50f, 0.35f,
+            { 0f, 0.50f, 0.45f, 0.60f, 0.40f, 0.42f, 0f, 0.50f, 0.35f,
               0.50f, 0f, 0.60f, 0.65f, 0.70f, 0.55f, 0.60f };
         // Parallaxe (hauteur = champ procédural de la variante) :
         // surfaces plates/minérales uniquement, échelle URP 0,005-0,08.
@@ -1084,8 +1159,8 @@ namespace PereNoelDash
                     albedoMin = 0.82f; albedoMax = 1.0f;
                     break;
                 case TexFabric:
-                    height = Fbm(size, 24, 24, 777);
-                    albedoMin = 0.89f; albedoMax = 1.0f;
+                    height = FabricField(size);
+                    albedoMin = 0.86f; albedoMax = 1.0f;
                     break;
                 case TexFur:
                     height = FurField(size);
@@ -1107,8 +1182,12 @@ namespace PereNoelDash
                     height = GrassField(size);
                     albedoMin = 0.66f; albedoMax = 1.0f;
                     break;
-                default: // MicroGrain
-                    height = Fbm(size, 16, 16, 4242);
+                default: // MicroGrain : deux échelles (5.0.0, plus fin)
+                    float[] coarseGrain = Fbm(size, 14, 14, 4242);
+                    float[] fineGrain = Fbm(size, 52, 52, 4243);
+                    height = new float[size * size];
+                    for (int i = 0; i < height.Length; i++)
+                        height[i] = coarseGrain[i] * 0.55f + fineGrain[i] * 0.45f;
                     albedoMin = 0.92f; albedoMax = 1.0f;
                     break;
             }
@@ -1150,7 +1229,7 @@ namespace PereNoelDash
         {
             var pixels = new Color32[size * size];
             var rng = new System.Random(987654);
-            const float strength = 1.6f;
+            const float strength = 1.45f; // 5.0.0 : matière fine, pas crunchy
             for (int y = 0; y < size; y++)
             {
                 int yUp = ((y + 1) % size) * size;
@@ -1182,21 +1261,24 @@ namespace PereNoelDash
                 hideFlags = HideFlags.DontSave,
                 wrapMode = TextureWrapMode.Repeat,
                 filterMode = FilterMode.Trilinear,
-                anisoLevel = 4
+                anisoLevel = 8
             };
             tex.SetPixels32(pixels);
             tex.Apply(true, true);
             return tex;
         }
 
-        /// <summary>Bruit de valeur tuilable (réseau périodique), fbm 4 octaves.</summary>
+        /// <summary>Bruit de valeur tuilable (réseau périodique), fbm
+        /// 5 octaves (5.0.0 : grain plus fin ; octave sautée si sa
+        /// période dépasse la moitié de la texture, anti-aliasing).</summary>
         private static float[] Fbm(int size, int periodX, int periodY, int seed)
         {
             var field = new float[size * size];
             float amplitude = 0.5f, total = 0f;
             int px = periodX, py = periodY;
-            for (int octave = 0; octave < 4; octave++)
+            for (int octave = 0; octave < 5; octave++)
             {
+                if (px > size / 2 || py > size / 2) break;
                 var rng = new System.Random(seed + octave * 131);
                 var lattice = new float[px * py];
                 for (int i = 0; i < lattice.Length; i++)
@@ -1226,6 +1308,29 @@ namespace PereNoelDash
             }
             float inv = 1f / total;
             for (int i = 0; i < field.Length; i++) field[i] *= inv;
+            return field;
+        }
+
+        /// <summary>Tissage toile (5.0.0) : fils chaîne/trame alternés
+        /// en damier tuilable + micro-bruit — le tissu se lit comme du
+        /// tissu en gros plan, plus comme du bruit générique.</summary>
+        private static float[] FabricField(int size)
+        {
+            float[] noise = Fbm(size, 20, 20, 777);
+            var field = new float[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                int i = y * size + x;
+                float u = x / (float)size * 32f;
+                float v = y / (float)size * 32f;
+                float warp = 0.5f + 0.5f * Mathf.Sin(u * Mathf.PI * 2f);
+                float weft = 0.5f + 0.5f * Mathf.Sin(v * Mathf.PI * 2f);
+                // Damier : le fil dominant alterne à chaque croisement.
+                float checker = ((Mathf.FloorToInt(u) + Mathf.FloorToInt(v)) % 2 == 0)
+                    ? warp : weft;
+                field[i] = Mathf.Clamp01(checker * 0.62f + noise[i] * 0.38f);
+            }
             return field;
         }
 

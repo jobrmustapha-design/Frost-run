@@ -54,6 +54,21 @@ namespace PereNoelDash
                     Vector3.zero, false);
                 RegisterAnim(lantern, EnvironmentAnimMode.SwayX, side * 1.3f, 0.9f, 0.8f);
             }
+            for (int side = -1; side <= 1; side += 2)
+            {
+                FernCluster(t, new Vector3(side * 4.80f, 0f, -2.2f), 1.05f, side * 0.6f);
+                BushCluster(t, new Vector3(side * 5.7f, 0f, 6.4f), 1.1f,
+                    0x14402A, 0x2F9E6B, side * 1.1f);
+                for (int i = 0; i < 3; i++)
+                    PrimitiveBuilder.Disc(t, "GlowPathStone",
+                        new Vector3(side * 4.55f, 0.025f, -6f + i * 6f),
+                        0.42f, 0.05f,
+                        MaterialLibrary.GetPulsing(DesignSystem.Hex(0x7CF2C8),
+                            i * 0.3f + side, 1.15f, 1.6f, 0.35f));
+                FogBank(t, new Vector3(side * 8.5f, 0.8f, variant % 2 == 0 ? 3f : -3f),
+                    new Vector3(6f, 1.4f, 3.6f),
+                    new Color(0.55f, 0.95f, 0.80f), 0.15f);
+            }
             // Arrière-plan : canopée lointaine + lune.
             Transform far = PrimitiveBuilder.Group(t, "Far_Background", Vector3.zero);
             GiantTree(far, new Vector3(-14.5f, 0f, -2f), 2.6f, rng);
@@ -188,6 +203,12 @@ namespace PereNoelDash
                     new Vector3(Mathf.Cos(angle) * 0.48f, 1.22f, Mathf.Sin(angle) * 0.48f), 0.20f,
                     MaterialLibrary.Get(DesignSystem.SoftWhite, 1.1f), Vector3.zero, false);
             }
+            PrimitiveBuilder.Torus(mushroom, "CapGills", new Vector3(0f, 0.82f, 0f),
+                0.62f, 0.10f, PrimitiveBuilder.MatHex(0xFFF3D6),
+                new Vector3(90f, 0f, 0f), false);
+            PrimitiveBuilder.Torus(mushroom, "StemRing", new Vector3(0f, 0.52f, 0f),
+                0.29f, 0.06f, PrimitiveBuilder.MatHex(0xD9C8A8),
+                new Vector3(90f, 0f, 0f), false);
             PrimitiveBuilder.Disc(mushroom, "GlowPool", new Vector3(0f, 0.03f, 0f), 1.05f, 0.03f,
                 MaterialLibrary.GetTransparent(
                     new Color(0.45f, 1f, 0.80f, 0.20f), 0.7f));
@@ -206,6 +227,13 @@ namespace PereNoelDash
                 Vector3.zero, false);
             PrimitiveBuilder.Sphere(house, "HouseWindow", new Vector3(0.55f, 1.55f, -0.92f), 0.42f,
                 MaterialLibrary.Get(DesignSystem.Hex(0xFFE9A8), 1.8f), Vector3.zero, false);
+            PrimitiveBuilder.Torus(house, "DoorFrame", new Vector3(0f, 0.82f, -1.04f),
+                0.38f, 0.06f, MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x4A3524)),
+                Vector3.zero, false);
+            PrimitiveBuilder.Sphere(house, "WindowGlow", new Vector3(0.55f, 1.55f, -1.02f),
+                0.62f, MaterialLibrary.GetTransparent(
+                    new Color(1f, 0.85f, 0.45f, 0.16f), 0.9f), Vector3.zero, false);
+            FernCluster(house, new Vector3(-1.15f, 0f, -0.85f), 0.85f, 0.4f);
             PrimitiveBuilder.Star(house, "HouseStar", new Vector3(0f, 3.95f, 0f), 0.5f,
                 MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1f));
         }
@@ -245,6 +273,28 @@ namespace PereNoelDash
                 PrimitiveBuilder.Sphere(t, "Shell", new Vector3(side * 4.6f, 0.09f, 6.5f),
                     new Vector3(0.34f, 0.18f, 0.30f), PrimitiveBuilder.MatHex(0xFFD9E8),
                     Vector3.zero, false);
+            }
+            for (int side = -1; side <= 1; side += 2)
+            {
+                // Crêtes de vagues + festons d'écume sur l'océan.
+                for (int i = 0; i < 4; i++)
+                {
+                    float wz = -7.5f + i * 5f + (variant % 2) * 1.2f;
+                    SmallSphere(t, "WaveCrest",
+                        new Vector3(side * (8.6f + (i % 2) * 2.4f), 0.02f, wz),
+                        new Vector3(2.6f, 0.34f, 0.62f),
+                        MaterialLibrary.GetTransparent(
+                            new Color(0.75f, 0.96f, 1f, 0.55f), 0.5f),
+                        new Vector3(0f, side * 8f, 0f), false);
+                    SmallSphere(t, "FoamScallop",
+                        new Vector3(side * 6.35f, 0.03f, wz + 1.6f),
+                        new Vector3(0.85f, 0.16f, 1.35f), foam,
+                        Vector3.zero, false);
+                }
+                GrassTuft(t, new Vector3(side * 4.85f, 0f, -0.8f), 0.9f,
+                    PrimitiveBuilder.Hex(0x7FB069), side * 0.7f);
+                GrassTuft(t, new Vector3(side * 5.05f, 0f, 7.6f), 0.8f,
+                    PrimitiveBuilder.Hex(0x4E9E5A), side * 1.8f);
             }
             // Soleil + nuages d'arrière-plan.
             Transform far = PrimitiveBuilder.Group(t, "Far_Background", Vector3.zero);
@@ -295,6 +345,24 @@ namespace PereNoelDash
                 PrimitiveBuilder.Mat(DesignSystem.SoftWhite));
             PrimitiveBuilder.Cylinder(light, "LampRoom", new Vector3(0f, 5.55f, 0f), 0.62f, 0.85f,
                 MaterialLibrary.Get(DesignSystem.Hex(0xFFE9A8), 2f), Vector3.zero, false);
+            PrimitiveBuilder.Torus(light, "GalleryRail", new Vector3(0f, 5.18f, 0f),
+                0.78f, 0.045f, PrimitiveBuilder.MatHex(0x232B4D),
+                new Vector3(90f, 0f, 0f), false);
+            PrimitiveBuilder.Cylinder(light, "GalleryDeck", new Vector3(0f, 5.02f, 0f),
+                0.82f, 0.12f, PrimitiveBuilder.MatHex(0x232B4D), Vector3.zero, false);
+            PrimitiveBuilder.Box(light, "LighthouseDoor", new Vector3(0f, 0.75f, -1.02f),
+                new Vector3(0.55f, 1.45f, 0.08f), PrimitiveBuilder.MatHex(0x7C2D3E),
+                Vector3.zero, false);
+            for (int i = 0; i < 2; i++)
+                PrimitiveBuilder.Box(light, "LighthouseWindow",
+                    new Vector3(0f, 2.15f + i * 1.85f, -0.92f + i * 0.10f),
+                    new Vector3(0.36f, 0.52f, 0.07f),
+                    MaterialLibrary.Get(DesignSystem.Hex(0xFFE9A8), 1.6f),
+                    Vector3.zero, false);
+            Rock3D(light, new Vector3(1.25f, -0.1f, -0.5f),
+                new Vector3(1.5f, 0.95f, 1.3f),
+                MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0x8A8FA3)),
+                MaterialLibrary.GetSand(PrimitiveBuilder.Hex(0xF0D9A0)), 1.1f);
             PrimitiveBuilder.Cone(light, "LampRoof", new Vector3(0f, 6.45f, 0f), 0.95f, 0.95f,
                 PrimitiveBuilder.MatHex(0xE63946));
             Transform beam = PrimitiveBuilder.Group(light, "Anim_LightBeam",
@@ -321,6 +389,13 @@ namespace PereNoelDash
             PrimitiveBuilder.Box(boat, "SailStripe", new Vector3(0.50f, 2.0f, -0.55f),
                 new Vector3(0.05f, 0.5f, 2.0f), PrimitiveBuilder.MatHex(0x14B8A6),
                 Vector3.zero, false);
+            PrimitiveBuilder.Box(boat, "HullStripe", new Vector3(-0.77f, 0.52f, 0f),
+                new Vector3(0.05f, 0.18f, 4.0f),
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.5f),
+                Vector3.zero, false);
+            Flag3D(boat, new Vector3(0f, 4.72f, 0.2f), side, 0.85f, 0.42f,
+                PrimitiveBuilder.MatHex(0xFF7A59),
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.5f));
             RegisterAnim(boat, EnvironmentAnimMode.BobY, pos.z, 1.5f, 0.55f);
         }
 
@@ -371,6 +446,13 @@ namespace PereNoelDash
             PrimitiveBuilder.Box(hut, "HutWindow", new Vector3(0f, 1.75f, -1.22f),
                 new Vector3(1.9f, 1.0f, 0.07f),
                 MaterialLibrary.Get(DesignSystem.Hex(0xFFE9A8), 1.2f), Vector3.zero, false);
+            PrimitiveBuilder.Box(hut, "HutSign", new Vector3(0f, 2.62f, -1.28f),
+                new Vector3(1.9f, 0.42f, 0.08f), PrimitiveBuilder.MatHex(0x14B8A6),
+                Vector3.zero, false);
+            PrimitiveBuilder.Label(hut, "HutSignText", new Vector3(0f, 2.62f, -1.35f),
+                "BEACH", DesignSystem.SoftWhite, 0.30f);
+            StringLights(hut, new Vector3(-1.35f, 2.32f, -1.30f),
+                new Vector3(1.35f, 2.32f, -1.30f), 7, 0.20f, 0.3f);
             // Planches de surf appuyées.
             for (int i = 0; i < 2; i++)
                 PrimitiveBuilder.Capsule(hut, "Surfboard",
@@ -430,6 +512,31 @@ namespace PereNoelDash
                 PrimitiveBuilder.Cone(torch, "TorchFlame", new Vector3(0f, 2.2f, 0f),
                     0.30f, 0.85f, MaterialLibrary.GetPulsing(
                         DesignSystem.Hex(0xFF7A2A), side, 2.1f, 2.2f, 0.4f), Vector3.zero, false);
+            }
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    float cz = -7.5f + i * 5f + (variant % 2) * 1.3f;
+                    PrimitiveBuilder.RoundedBox(t, "LavaCrustPlate",
+                        new Vector3(side * (7.6f + (i % 2) * 2.1f), 0.06f, cz),
+                        new Vector3(1.7f, 0.16f, 2.3f), 0.07f,
+                        i % 2 == 0 ? basalt : basaltDark,
+                        new Vector3(0f, i * 23f, 0f), false);
+                    GameObject pool = PrimitiveBuilder.Disc(t, "LavaGlowPool",
+                        new Vector3(side * 5.15f, 0.02f, cz + 2.2f), 1.05f, 0.015f,
+                        MaterialLibrary.GetTransparent(
+                            new Color(1f, 0.42f, 0.14f, 0.20f), 0.8f));
+                    MeshRenderer poolRenderer = pool.GetComponent<MeshRenderer>();
+                    if (poolRenderer != null) poolRenderer.sortingOrder = 1;
+                }
+                // Orgues basaltiques : colonnes prismatiques groupées.
+                for (int i = 0; i < 3; i++)
+                    PrimitiveBuilder.Cylinder(t, "BasaltColumn",
+                        new Vector3(side * (6.15f + i * 0.42f),
+                            0.75f + i * 0.34f, variant % 2 == 0 ? 7.8f : -7.8f),
+                        0.24f, 1.5f + i * 0.68f, basaltDark,
+                        new Vector3(0f, i * 30f, side * 3f), false);
             }
             // Volcan d'arrière-plan + coulée.
             Transform far = PrimitiveBuilder.Group(t, "Far_Background", Vector3.zero);
@@ -536,6 +643,10 @@ namespace PereNoelDash
                 PrimitiveBuilder.Cone(guardian, "GuardianHorn",
                     new Vector3(s * 0.55f, 3.95f, 0f), 0.16f, 0.75f, basalt,
                     new Vector3(0f, 0f, s * -22f), false);
+                PrimitiveBuilder.Box(guardian, "GuardianCrack",
+                    new Vector3(s * 0.38f, 2.15f, -0.52f),
+                    new Vector3(0.08f, 1.15f, 0.05f), lava,
+                    new Vector3(0f, 0f, s * 18f), false);
                 PrimitiveBuilder.Box(guardian, "GuardianArm",
                     new Vector3(s * 0.85f, 1.85f, 0f), new Vector3(0.42f, 1.7f, 0.5f), basalt,
                     new Vector3(0f, 0f, s * 8f));
@@ -584,6 +695,15 @@ namespace PereNoelDash
                         0.72f, 0.34f, PrimitiveBuilder.MatHex(flagColors[i]),
                         MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.45f));
                 RegisterAnim(flags, EnvironmentAnimMode.SwayZ, side * 1.1f, 1.15f, 1.15f);
+            }
+            for (int side = -1; side <= 1; side += 2)
+            {
+                FogBank(t, new Vector3(side * 8.8f, 1.0f, variant % 2 == 0 ? -3f : 3.5f),
+                    new Vector3(6.8f, 1.6f, 4f),
+                    new Color(0.78f, 0.88f, 1f), 0.17f);
+                GrassTuft(t, new Vector3(side * 4.80f, 0f, -0.6f), 0.9f,
+                    PrimitiveBuilder.Hex(0x7FB069), side * 0.8f);
+                FernCluster(t, new Vector3(side * 5.15f, 0f, 5.4f), 0.85f, side * 1.6f);
             }
             // Sommets lointains + rochers flottants fantastiques.
             Transform far = PrimitiveBuilder.Group(t, "Far_Background", Vector3.zero);
@@ -736,6 +856,14 @@ namespace PereNoelDash
                 new Vector3(1.8f, 5.4f, 0.18f),
                 MaterialLibrary.GetTransparent(new Color(0.55f, 0.88f, 1f, 0.65f), 0.55f),
                 Vector3.zero, false);
+            PrimitiveBuilder.Box(fall, "FallSheetInner", new Vector3(0.30f, 2.55f, -0.40f),
+                new Vector3(0.80f, 5.1f, 0.10f),
+                MaterialLibrary.GetTransparent(new Color(0.85f, 0.97f, 1f, 0.55f), 0.7f),
+                Vector3.zero, false);
+            Rock3D(fall, new Vector3(-2.15f, 0f, -0.4f),
+                new Vector3(1.8f, 2.4f, 1.7f),
+                MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0x4E5A6E)),
+                PrimitiveBuilder.MatHex(0x4E9E5A), 1.7f);
             PrimitiveBuilder.Disc(fall, "FallPool", new Vector3(0f, 0.05f, -1.6f), 1.9f, 0.07f,
                 MaterialLibrary.GetTransparent(new Color(0.30f, 0.75f, 0.95f, 0.85f), 0.45f));
             for (int i = 0; i < 5; i++)
@@ -761,6 +889,21 @@ namespace PereNoelDash
             PrimitiveBuilder.Box(refuge, "RefugeDoor", new Vector3(-0.8f, 0.95f, -1.32f),
                 new Vector3(0.8f, 1.9f, 0.07f), PrimitiveBuilder.MatHex(0x4A3524),
                 Vector3.zero, false);
+            PrimitiveBuilder.Box(refuge, "RefugeBalcony", new Vector3(0f, 1.02f, -1.62f),
+                new Vector3(2.7f, 0.14f, 0.62f),
+                MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x6B4423)),
+                Vector3.zero, false);
+            for (int i = 0; i < 5; i++)
+                PrimitiveBuilder.Box(refuge, "BalconyPost",
+                    new Vector3(-1.2f + i * 0.6f, 1.38f, -1.88f),
+                    new Vector3(0.09f, 0.62f, 0.09f),
+                    MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x4A3524)),
+                    Vector3.zero, false);
+            PrimitiveBuilder.Box(refuge, "RefugeSign", new Vector3(0f, 2.42f, -1.36f),
+                new Vector3(1.7f, 0.40f, 0.08f), PrimitiveBuilder.MatHex(0x7C2D3E),
+                Vector3.zero, false);
+            PrimitiveBuilder.Label(refuge, "RefugeSignText", new Vector3(0f, 2.42f, -1.43f),
+                "REFUGE", DesignSystem.SoftWhite, 0.27f);
             PrimitiveBuilder.Cylinder(refuge, "RefugeChimney", new Vector3(1.1f, 3.9f, 0.5f),
                 0.22f, 1.1f, PrimitiveBuilder.MatHex(0x6E7A8A), Vector3.zero, false);
         }
@@ -813,6 +956,18 @@ namespace PereNoelDash
                     MaterialLibrary.GetTransparent(
                         new Color(body.r, body.g, body.b, 0.35f), 1f),
                     Vector3.zero, false);
+                for (int sx = -1; sx <= 1; sx += 2)
+                {
+                    PrimitiveBuilder.Wedge(vehicle, "VehicleFin",
+                        new Vector3(sx * 0.62f, 0.12f, -0.85f),
+                        new Vector3(0.85f, 0.09f, 0.75f),
+                        MaterialLibrary.GetGlossy(body, 0.35f),
+                        new Vector3(0f, sx * 18f, sx * 10f), false);
+                    SmallSphere(vehicle, "VehicleLight",
+                        new Vector3(sx * 0.98f, 0.16f, -1.05f), 0.13f,
+                        MaterialLibrary.GetPulsing(body, i * 0.4f + sx, 2.1f),
+                        Vector3.zero, false);
+                }
                 RegisterAnim(vehicle, EnvironmentAnimMode.BobY, i * 2.1f, 1.15f, 0.85f);
             }
         }
@@ -850,6 +1005,18 @@ namespace PereNoelDash
                 PrimitiveBuilder.Cylinder(bridge, "BridgeHanger",
                     new Vector3(x, sag + 0.42f, 0.75f), 0.03f, 0.85f, rope,
                     Vector3.zero, false);
+                if (i % 2 == 0)
+                {
+                    SmallSphere(bridge, "BridgeLeaf",
+                        new Vector3(x, sag + 0.78f, -0.78f),
+                        new Vector3(0.55f, 0.34f, 0.42f),
+                        MaterialLibrary.GetFoliage(PrimitiveBuilder.Hex(0x37D995)),
+                        Vector3.zero, false);
+                    SmallSphere(bridge, "BridgeFlower",
+                        new Vector3(x + 0.28f, sag + 0.62f, -0.86f), 0.15f,
+                        MaterialLibrary.GetPulsing(DesignSystem.Hex(0xFF4FD8),
+                            i * 0.2f, 1.7f), Vector3.zero, false);
+                }
             }
         }
 
@@ -858,8 +1025,8 @@ namespace PereNoelDash
         {
             Transform temple = PrimitiveBuilder.Group(t, "DesertTemple", pos,
                 new Vector3(0f, side * 90f, 0f));
-            Material stone = PrimitiveBuilder.MatHex(0xC9A86A);
-            Material stoneDark = PrimitiveBuilder.MatHex(0xA8843F);
+            Material stone = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xC9A86A));
+            Material stoneDark = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xA8843F));
             PrimitiveBuilder.Box(temple, "TempleBase", new Vector3(0f, 0.4f, 0f),
                 new Vector3(5.2f, 0.8f, 4.2f), stoneDark);
             for (int i = 0; i < 4; i++)
@@ -872,6 +1039,16 @@ namespace PereNoelDash
                     MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.55f),
                     Vector3.zero, false);
             }
+            for (int i = 0; i < 3; i++)
+                PrimitiveBuilder.Box(temple, "TempleStep",
+                    new Vector3(0f, 0.14f + i * 0.24f, -2.55f + i * 0.38f),
+                    new Vector3(3.4f - i * 0.5f, 0.26f, 0.72f),
+                    i % 2 == 0 ? stoneDark : stone, Vector3.zero, false);
+            for (int i = 0; i < 4; i++)
+                PrimitiveBuilder.Torus(temple, "ColumnRing",
+                    new Vector3(-1.95f + i * 1.3f, 3.55f, -1.55f), 0.36f, 0.06f,
+                    MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.55f),
+                    new Vector3(90f, 0f, 0f), false);
             PrimitiveBuilder.Box(temple, "TempleRoof", new Vector3(0f, 4.55f, 0f),
                 new Vector3(5.6f, 0.65f, 4.5f), stone);
             PrimitiveBuilder.Pyramid(temple, "TemplePyramidTop", new Vector3(0f, 5.45f, 0f),

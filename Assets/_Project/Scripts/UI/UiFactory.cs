@@ -16,6 +16,14 @@
 //   PremiumGold #FFC247 · CoralRed #FF4655 · SuccessGreen #37D995
 //   SoftWhite #FFF8EC · MutedBlue #8297BE
 // Référence de mise en page : portrait 1080x1920 (Canvas Scaler côté UIManager).
+// 5.0.0 (agent UI) : verre premium plus lisible sur décor clair (Paris jour /
+// crépuscule) — pastilles HUD bleu nuit profond (le voile blanc plein cadre
+// qui les délavait en gris est remplacé par un vrai liseré), ombres douces
+// double couche, reflets en dégradé (plus de bande plate), contour de texte
+// selon luminance du libellé, auto-fit qui suit les changements de police,
+// ambiance (étincelles/neige/halos) allégée pour désencombrer l'accueil.
+// API existante inchangée ; ajouts : GlassPanel + HudBanner (voir bas de
+// fichier) pour les bandeaux tutoriel/danger/pouvoir côté UIManager.
 // =============================================================================
 using System;
 using System.Collections;
@@ -170,6 +178,13 @@ namespace PereNoelDash
             RectTransform rt = Fill.rectTransform;
             rt.anchorMax = new Vector2(Mathf.Max(_displayed, 0.0001f), 1f);
             Fill.enabled = _displayed > 0.001f;
+            // Le reflet enfant suit l'état du remplissage : à 0 %,
+            // aucune bande claire orpheline ne flotte sur la piste.
+            foreach (Transform child in Fill.transform)
+            {
+                var childImage = child.GetComponent<Image>();
+                if (childImage != null) childImage.enabled = Fill.enabled;
+            }
         }
     }
 
@@ -264,9 +279,14 @@ namespace PereNoelDash
         {
             if (_built) return;
             _built = true;
+            float startWidth = _rect != null && _rect.rect.width > 10f ? _rect.rect.width : 1080f;
+            float startHeight = _rect != null && _rect.rect.height > 10f ? _rect.rect.height : 1920f;
             for (int i = 0; i < FlakeCount; i++)
             {
-                float size = UnityEngine.Random.Range(7f, 20f);
+                // 5.0.0 : flocons plus fins/discrets — l'accueil chargé
+                // (logo + slogan + record + héros + missions + nav) ne
+                // doit pas rivaliser avec la météo décorative.
+                float size = UnityEngine.Random.Range(6f, 15f);
                 var go = new GameObject("Snowflake", typeof(RectTransform));
                 go.transform.SetParent(transform, false);
                 var rt = go.GetComponent<RectTransform>();
@@ -274,11 +294,11 @@ namespace PereNoelDash
                 rt.pivot = new Vector2(0.5f, 0.5f);
                 rt.sizeDelta = new Vector2(size, size);
                 rt.anchoredPosition = new Vector2(
-                    UnityEngine.Random.Range(0f, 1080f),
-                    UnityEngine.Random.Range(-1920f, 0f));
+                    UnityEngine.Random.Range(0f, startWidth),
+                    UnityEngine.Random.Range(-startHeight, 0f));
                 var image = go.AddComponent<Image>();
                 image.sprite = UiFactory.CircleSprite();
-                image.color = new Color(1f, 1f, 1f, UnityEngine.Random.Range(0.35f, 0.9f));
+                image.color = new Color(1f, 1f, 1f, UnityEngine.Random.Range(0.22f, 0.6f));
                 image.raycastTarget = false;
                 _flakes.Add(rt);
                 _speeds.Add(UnityEngine.Random.Range(55f, 150f));
@@ -731,9 +751,13 @@ namespace PereNoelDash
                 new Color(1f, 0.82f, 0.35f), new Color(1f, 1f, 1f),
                 new Color(0.45f, 0.88f, 1f), new Color(1f, 0.62f, 0.85f),
             };
+            float startWidth = _rect != null && _rect.rect.width > 10f ? _rect.rect.width : 1080f;
+            float startHeight = _rect != null && _rect.rect.height > 10f ? _rect.rect.height : 1920f;
             for (int i = 0; i < Count; i++)
             {
-                float size = UnityEngine.Random.Range(16f, 44f);
+                // 5.0.0 : étincelles plus petites — à 44 px elles
+                // lisaient comme des confettis pastel sur l'accueil.
+                float size = UnityEngine.Random.Range(11f, 28f);
                 var go = new GameObject("Sparkle", typeof(RectTransform));
                 go.transform.SetParent(transform, false);
                 var rt = go.GetComponent<RectTransform>();
@@ -741,8 +765,8 @@ namespace PereNoelDash
                 rt.pivot = new Vector2(0.5f, 0.5f);
                 rt.sizeDelta = new Vector2(size, size);
                 rt.anchoredPosition = new Vector2(
-                    UnityEngine.Random.Range(20f, 1060f),
-                    UnityEngine.Random.Range(0f, 2100f));
+                    UnityEngine.Random.Range(20f, Mathf.Max(40f, startWidth - 20f)),
+                    UnityEngine.Random.Range(0f, startHeight + 180f));
                 var image = go.AddComponent<Image>();
                 image.sprite = UiFactory.SparkleSprite();
                 Color c = palette[i % palette.Length];
@@ -775,7 +799,7 @@ namespace PereNoelDash
                 _items[i].anchoredPosition = pos;
                 float twinkle = 0.35f + 0.65f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 2.1f + _phases[i]));
                 Color c = _images[i].color;
-                c.a = 0.85f * twinkle;
+                c.a = 0.55f * twinkle; // 5.0.0 : scintillement discret
                 _images[i].color = c;
                 float scale = 0.75f + 0.45f * twinkle;
                 _items[i].localScale = new Vector3(scale, scale, 1f);
@@ -803,6 +827,8 @@ namespace PereNoelDash
         private float _lastWidth = -1f;
         private float _lastHeight = -1f;
         private int _lastMaxSize = -1;
+        private Font _lastFont;
+        private FontStyle _lastStyle;
 
         private void Awake() { _label = GetComponent<Text>(); }
 
@@ -816,12 +842,19 @@ namespace PereNoelDash
             float width = _label.rectTransform.rect.width;
             float height = _label.rectTransform.rect.height;
             if (width < 10f) return;
+            // 5.0.0 : la police fait partie de la clé de cache —
+            // ApplyButtonFont/ApplyDisplay après FitText changeaient
+            // les advances sans déclencher de refit (libellé mesuré
+            // en Baloo, rendu en Lilita/Titan, débordement possible).
             if (_label.text == _lastText && Mathf.Abs(width - _lastWidth) < 1f
-                && Mathf.Abs(height - _lastHeight) < 1f && MaxSize == _lastMaxSize) return;
+                && Mathf.Abs(height - _lastHeight) < 1f && MaxSize == _lastMaxSize
+                && _label.font == _lastFont && _label.fontStyle == _lastStyle) return;
             _lastText = _label.text;
             _lastWidth = width;
             _lastHeight = height;
             _lastMaxSize = MaxSize;
+            _lastFont = _label.font;
+            _lastStyle = _label.fontStyle;
             // Marge de sécurité 4 % : les advances mesurées ne comptent
             // ni l'ombre portée ni l'arrondi d'hinting — sans elle le
             // libellé CONTINUER touchait/débordait les bords du bouton
@@ -864,6 +897,10 @@ namespace PereNoelDash
         private float Measure(string text, int size, FontStyle style)
         {
             if (string.IsNullOrEmpty(text)) return 0f;
+            // Rich text : les balises <color=…>/<b> ne sont pas des
+            // glyphes — les mesurer rétrécissait le libellé pour rien.
+            if (_label.supportRichText && text.IndexOf('<') >= 0)
+                text = StripRichTextTags(text);
             Font font = _label.font;
             font.RequestCharactersInTexture(text, size, style);
             float widest = 0f;
@@ -883,6 +920,19 @@ namespace PereNoelDash
                     total += size * 0.5f;
             }
             return Mathf.Max(widest, total);
+        }
+
+        private static string StripRichTextTags(string text)
+        {
+            var builder = new System.Text.StringBuilder(text.Length);
+            bool inTag = false;
+            foreach (char c in text)
+            {
+                if (c == '<') { inTag = true; continue; }
+                if (c == '>' && inTag) { inTag = false; continue; }
+                if (!inTag) builder.Append(c);
+            }
+            return builder.ToString();
         }
     }
 
@@ -950,6 +1000,15 @@ namespace PereNoelDash
         // ------------------------------------------------------------------
         private static readonly Dictionary<string, Sprite> SpriteCache = new Dictionary<string, Sprite>();
 
+        /// <summary>Alpha d'anti-alias adouci (smoothstep) pour les
+        /// bords de sprites générés : moins de crénelage qu'un clamp
+        /// linéaire à même résolution.</summary>
+        private static float SmoothAlpha(float t)
+        {
+            t = Mathf.Clamp01(t);
+            return t * t * (3f - 2f * t);
+        }
+
         /// <summary>Rectangle arrondi blanc 9-slice : teinter via Image.color.</summary>
         public static Sprite RoundedSprite(int radius)
         {
@@ -958,7 +1017,13 @@ namespace PereNoelDash
             Sprite cached;
             if (SpriteCache.TryGetValue(key, out cached)) return cached;
 
-            int size = radius * 2 + 8;
+            // 5.0.0 : génération 2x + alpha en smoothstep. À 1x, les
+            // coins des grands panneaux HUD (score, bandeaux) étaient
+            // crénelés une fois le canvas 1080 mis à l'échelle écran.
+            // Bordure 9-slice doublée en conséquence (unités texture).
+            const int ss = 2;
+            int r = radius * ss;
+            int size = r * 2 + 8 * ss;
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
             {
                 wrapMode = TextureWrapMode.Clamp,
@@ -969,17 +1034,19 @@ namespace PereNoelDash
             for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++)
             {
-                // Distance signée à un rectangle arrondi plein cadre (anti-alias 1 px).
-                float dx = Mathf.Max(Mathf.Abs(x + 0.5f - size * 0.5f) - (size * 0.5f - radius), 0f);
-                float dy = Mathf.Max(Mathf.Abs(y + 0.5f - size * 0.5f) - (size * 0.5f - radius), 0f);
-                float dist = Mathf.Sqrt(dx * dx + dy * dy) - radius;
-                float alpha = Mathf.Clamp01(0.5f - dist);
+                // Distance signée à un rectangle arrondi plein cadre.
+                float dx = Mathf.Max(Mathf.Abs(x + 0.5f - size * 0.5f) - (size * 0.5f - r), 0f);
+                float dy = Mathf.Max(Mathf.Abs(y + 0.5f - size * 0.5f) - (size * 0.5f - r), 0f);
+                float dist = Mathf.Sqrt(dx * dx + dy * dy) - r;
+                float alpha = SmoothAlpha(0.5f - dist / ss);
                 pixels[y * size + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
             }
             tex.SetPixels32(pixels);
             tex.Apply();
-            var border = new Vector4(radius, radius, radius, radius);
-            Sprite sprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, border);
+            var border = new Vector4(r, r, r, r);
+            // ppu doublé : le rayon AFFICHÉ reste `radius` unités canvas
+            // malgré la texture 2x (sinon coins deux fois plus grands).
+            Sprite sprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f * ss, 0, SpriteMeshType.FullRect, border);
             sprite.hideFlags = HideFlags.HideAndDontSave;
             SpriteCache[key] = sprite;
             return sprite;
@@ -1004,7 +1071,7 @@ namespace PereNoelDash
             for (int x = 0; x < size; x++)
             {
                 float dist = Mathf.Sqrt((x + 0.5f - center) * (x + 0.5f - center) + (y + 0.5f - center) * (y + 0.5f - center));
-                float alpha = Mathf.Clamp01(center - dist + 0.5f);
+                float alpha = SmoothAlpha(center - dist + 0.5f);
                 pixels[y * size + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
             }
             tex.SetPixels32(pixels);
@@ -1036,7 +1103,7 @@ namespace PereNoelDash
             for (int x = 0; x < size; x++)
             {
                 float dist = Mathf.Sqrt((x + 0.5f - center) * (x + 0.5f - center) + (y + 0.5f - center) * (y + 0.5f - center));
-                float alpha = Mathf.Clamp01(outer - dist + 0.5f) * Mathf.Clamp01(dist - inner + 0.5f);
+                float alpha = SmoothAlpha(outer - dist + 0.5f) * SmoothAlpha(dist - inner + 0.5f);
                 pixels[y * size + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
             }
             tex.SetPixels32(pixels);
@@ -1274,13 +1341,133 @@ namespace PereNoelDash
             return image;
         }
 
-        /// <summary>Contour arrondi : panel légèrement plus grand derrière le contenu.</summary>
+        // ------------------------------------------------------------------
+        // Matériau verre 5.0.0 (helpers privés, aucun impact API)
+        // ------------------------------------------------------------------
+        /// <summary>Luminance perçue 0..1 (choix ombre/contour de texte).</summary>
+        private static float Luminance(Color c)
+            => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+
+        /// <summary>Couleur assombrie (liseré bas / bordure d'un badge clair).</summary>
+        private static Color Shade(Color c, float factor)
+            => new Color(c.r * factor, c.g * factor, c.b * factor, c.a);
+
+        /// <summary>
+        /// Ombre portée douce double couche sous un élément arrondi :
+        /// halo large très transparent + contact plus dense, en
+        /// bandes sous le bord bas uniquement. (Une ombre plein cadre
+        /// en enfant se dessine PAR-DESSUS le fond du parent en uGUI
+        /// et le salissait — ancien comportement des boutons.)
+        /// Bandes rentrées latéralement : l'ombre ne mord jamais le
+        /// voisin dans les rangées HUD/cartes empilées.
+        /// </summary>
+        private static void AddSoftShadow(RectTransform rt, int radius, float strength = 1f)
+        {
+            float inset = Mathf.Clamp(radius * 0.45f, 8f, 42f);
+            RectTransform haloRt = Stretch(rt, "ShadowHalo");
+            haloRt.anchorMin = new Vector2(0f, 0f);
+            haloRt.anchorMax = new Vector2(1f, 0f);
+            haloRt.offsetMin = new Vector2(inset * 0.5f, -19f);
+            haloRt.offsetMax = new Vector2(-inset * 0.5f, -3f);
+            PanelOn(haloRt, new Color(0.01f, 0.02f, 0.08f, 0.15f * strength), 8);
+            RectTransform contactRt = Stretch(rt, "Shadow");
+            contactRt.anchorMin = new Vector2(0f, 0f);
+            contactRt.anchorMax = new Vector2(1f, 0f);
+            contactRt.offsetMin = new Vector2(inset, -12f);
+            contactRt.offsetMax = new Vector2(-inset, -2f);
+            PanelOn(contactRt, new Color(0.01f, 0.02f, 0.08f, 0.28f * strength), 5);
+        }
+
+        /// <summary>
+        /// Reflet verre en dégradé (opaque en haut, fondu vers le bas)
+        /// sur la moitié haute. Remplace les bandes plates qui
+        /// laissaient une arête horizontale visible en travers des
+        /// panneaux/boutons. Enfant non interactif, à créer après le
+        /// fond et avant le contenu.
+        /// </summary>
+        private static void AddGlossGradient(RectTransform rt, float alpha, int radius = 36, float topFraction = 0.55f)
+        {
+            RectTransform glossRt = Stretch(rt, "Gloss");
+            glossRt.anchorMin = new Vector2(0f, 1f - topFraction);
+            glossRt.anchorMax = Vector2.one;
+            // Rentré latéral selon le rayon : sans masque, les coins
+            // carrés du dégradé dépasseraient l'arrondi du panneau.
+            float inset = Mathf.Clamp(radius * 0.55f, 6f, 44f);
+            glossRt.offsetMin = new Vector2(inset, 0f);
+            glossRt.offsetMax = new Vector2(-inset, -6f);
+            // Le sprite dégradé est opaque en bas : rotation 180°
+            // dans ses propres bornes pour l'opaque en haut.
+            glossRt.localRotation = Quaternion.Euler(0f, 0f, 180f);
+            var gloss = glossRt.gameObject.AddComponent<Image>();
+            gloss.sprite = VerticalGradientSprite();
+            gloss.color = new Color(1f, 1f, 1f, alpha);
+            gloss.raycastTarget = false;
+        }
+
+        /// <summary>Assombrissement en dégradé du bas (assise du verre,
+        /// lisibilité d'un libellé posé en bas de carte).</summary>
+        private static void AddBottomShadeGradient(RectTransform rt, float alpha, int radius = 36)
+        {
+            RectTransform shadeRt = Stretch(rt, "BottomShade");
+            shadeRt.anchorMin = new Vector2(0f, 0f);
+            shadeRt.anchorMax = new Vector2(1f, 0.45f);
+            float inset = Mathf.Clamp(radius * 0.55f, 14f, 44f);
+            shadeRt.offsetMin = new Vector2(inset, 6f);
+            shadeRt.offsetMax = new Vector2(-inset, 0f);
+            var shade = shadeRt.gameObject.AddComponent<Image>();
+            shade.sprite = VerticalGradientSprite(); // opaque en bas
+            shade.color = new Color(0.01f, 0.02f, 0.08f, alpha);
+            shade.raycastTarget = false;
+        }
+
+        /// <summary>Fine ligne de lumière sur l'arête haute (bord verre).</summary>
+        private static void AddTopEdge(RectTransform rt, int radius, float alpha = 0.4f)
+        {
+            RectTransform edgeRt = Stretch(rt, "TopEdge");
+            edgeRt.anchorMin = new Vector2(0f, 1f);
+            edgeRt.anchorMax = Vector2.one;
+            float inset = Mathf.Clamp(radius * 0.7f, 10f, 64f);
+            edgeRt.offsetMin = new Vector2(inset, -9f);
+            edgeRt.offsetMax = new Vector2(-inset, -3f);
+            PanelOn(edgeRt, new Color(1f, 1f, 1f, alpha), 3);
+        }
+
+        /// <summary>
+        /// Ombre/contour de libellé selon sa luminance : texte clair =
+        /// contour nuit fin + ombre (lisible sur ciel clair de Paris),
+        /// texte sombre = liseré clair en dessous (effet gravé, le
+        /// noir salissait JOUER doré). Évite les doublons si l'appelant
+        /// ajoute ensuite sa propre ombre via AddShadow (dédupliqué).
+        /// </summary>
+        private static void AddLabelContrast(Text label, Color labelColor)
+        {
+            if (label == null) return;
+            if (Luminance(labelColor) > 0.55f)
+            {
+                AddOutline(label, new Color(0.02f, 0.04f, 0.12f, 0.32f), 1.8f);
+                AddShadow(label, 0f, -3f, 0.4f);
+            }
+            else
+            {
+                var emboss = label.gameObject.AddComponent<Shadow>();
+                emboss.effectColor = new Color(1f, 1f, 1f, 0.35f);
+                emboss.effectDistance = new Vector2(0f, -2f);
+                emboss.useGraphicAlpha = true;
+            }
+        }
+
+        /// <summary>Contour arrondi : panel légèrement plus grand derrière le contenu.
+        /// 5.0.0 : ombre douce + reflet dégradé intégrés (cartes score,
+        /// poursuite, slogan accueil se détachent du décor sans que
+        /// l'appelant ait à les empiler lui-même).</summary>
         public static Image OutlinePanel(Transform parent, string name, Color fill, Color outline, int radius = 36, float thickness = 5f)
         {
             RectTransform rt = Stretch(parent, name);
+            AddSoftShadow(rt, radius, 0.8f);
             Image outer = PanelOn(rt, outline, radius);
             RectTransform inner = Stretch(rt, "Fill", thickness);
             PanelOn(inner, fill, Mathf.Max(8, radius - (int)thickness));
+            AddGlossGradient(rt, 0.07f, radius);
             return outer;
         }
 
@@ -1429,6 +1616,17 @@ namespace PereNoelDash
 
         public static void AddShadow(Component target, float offsetX = 0f, float offsetY = -4f, float alpha = 0.45f)
         {
+            if (target == null) return;
+            // 5.0.0 : pas d'empilement si la fabrique a déjà posé la
+            // même ombre (boutons/badges) et que l'appelant la redemande
+            // — double ombre = texte baveux sur les captures Redmi.
+            foreach (Shadow existing in target.gameObject.GetComponents<Shadow>())
+            {
+                if (Mathf.Abs(existing.effectDistance.x - offsetX) < 0.01f
+                    && Mathf.Abs(existing.effectDistance.y - offsetY) < 0.01f
+                    && existing.effectColor.r < 0.05f && existing.effectColor.g < 0.05f)
+                    return;
+            }
             var shadow = target.gameObject.AddComponent<Shadow>();
             shadow.effectColor = new Color(0f, 0f, 0f, alpha);
             shadow.effectDistance = new Vector2(offsetX, offsetY);
@@ -1437,6 +1635,13 @@ namespace PereNoelDash
 
         public static void AddOutline(Component target, Color color, float distance = 2.5f)
         {
+            if (target == null) return;
+            foreach (Outline existing in target.gameObject.GetComponents<Outline>())
+            {
+                if (Mathf.Abs(existing.effectDistance.x - distance) < 0.01f
+                    && Mathf.Abs(existing.effectDistance.y + distance) < 0.01f)
+                    return;
+            }
             var outline = target.gameObject.AddComponent<Outline>();
             outline.effectColor = color;
             outline.effectDistance = new Vector2(distance, -distance);
@@ -1507,57 +1712,36 @@ namespace PereNoelDash
         public static Button ButtonOn(RectTransform rt, string label, Color background, Color labelColor,
             int fontSize, Action onClick, int radius = 40)
         {
-            // Ombre portée (décalée, derrière).
-            RectTransform shadowRt = Stretch(rt, "Shadow");
-            shadowRt.offsetMin = new Vector2(0f, -10f);
-            shadowRt.offsetMax = new Vector2(0f, -2f);
-            Image shadow = PanelOn(shadowRt, new Color(0f, 0f, 0f, 0.35f), radius);
-            shadow.raycastTarget = false;
+            // 5.0.0 : ombre douce en bandes sous le bouton (avant :
+            // panneau noir plein cadre en enfant, dessiné PAR-DESSUS
+            // le fond, qui salissait la couleur choisie par l'appelant).
+            AddSoftShadow(rt, radius);
 
             Image bg = PanelOn(rt, background, radius);
             bg.raycastTarget = true;
 
-            // Profondeur bonbon : ombre interne en bas (panel arrondi
-            // inset, sans Mask — le graphique de masque blanchissait
-            // les boutons sur le player Linux).
-            RectTransform shadeRt = Stretch(rt, "BottomShade");
-            shadeRt.anchorMin = new Vector2(0f, 0f);
-            shadeRt.anchorMax = new Vector2(1f, 0.42f);
-            shadeRt.offsetMin = new Vector2(8f, 6f);
-            shadeRt.offsetMax = new Vector2(-8f, 0f);
-            Image shade = PanelOn(shadeRt, new Color(0f, 0f, 0f, 0.16f),
-                Mathf.Max(12, radius - 8));
-            shade.raycastTarget = false;
-
-            // Liseré supérieur clair (bord « verre ») : fine bande en haut,
-            // pas d'OutlinePanel à remplissage transparent (le panneau
-            // extérieur blanc transparaissait sur toute la surface et
-            // délavait les boutons en crème/rose/mint).
-            RectTransform borderRt = Stretch(rt, "TopEdge");
-            borderRt.anchorMin = new Vector2(0f, 0.92f);
-            borderRt.anchorMax = Vector2.one;
-            borderRt.offsetMin = new Vector2(radius * 0.7f, 0f);
-            borderRt.offsetMax = new Vector2(-radius * 0.7f, -5f);
-            Image topEdge = PanelOn(borderRt, new Color(1f, 1f, 1f, 0.45f), 4);
-            topEdge.raycastTarget = false;
-
-            // Reflet supérieur.
-            RectTransform glossRt = Stretch(rt, "Gloss");
-            glossRt.anchorMin = new Vector2(0f, 0.58f);
-            glossRt.anchorMax = Vector2.one;
-            glossRt.offsetMin = new Vector2(14f, 0f);
-            glossRt.offsetMax = new Vector2(-14f, -9f);
-            Image gloss = PanelOn(glossRt, new Color(1f, 1f, 1f, 0.20f), Mathf.Max(12, radius - 12));
-            gloss.raycastTarget = false;
+            // Profondeur bonbon : assise sombre en dégradé en bas +
+            // reflet verre en dégradé en haut + arête de lumière.
+            // Aucun masque (le graphique de masque blanchissait les
+            // boutons sur le player Linux), aucun voile plein cadre.
+            AddBottomShadeGradient(rt, 0.20f, radius);
+            AddGlossGradient(rt, 0.22f, radius, 0.52f);
+            AddTopEdge(rt, radius, 0.5f);
 
             Text text = Label(rt, "Label", label, fontSize, labelColor);
             ApplyButtonFont(text);
-            // Marges latérales 24 : le texte auto-fit ne touche jamais
-            // les bords arrondis du bouton (débordement Redmi 4.0.0).
-            text.rectTransform.offsetMin = new Vector2(24f, 4f);
-            text.rectTransform.offsetMax = new Vector2(-24f, -2f);
+            // Marges proportionnelles : le texte auto-fit ne touche
+            // jamais les bords arrondis (débordement Redmi 4.0.0),
+            // sans voler de largeur aux petits boutons (avant : 24
+            // fixes partout, libellés longs écrasés en petit).
+            float w = rt.sizeDelta.x > 0f ? rt.sizeDelta.x : 360f;
+            float h = rt.sizeDelta.y > 0f ? rt.sizeDelta.y : 110f;
+            float marginX = Mathf.Clamp(w * 0.07f, 18f, 38f);
+            float marginY = Mathf.Clamp(h * 0.06f, 3f, 10f);
+            text.rectTransform.offsetMin = new Vector2(marginX, marginY);
+            text.rectTransform.offsetMax = new Vector2(-marginX, -marginY);
             FitText(text, Mathf.Max(18, Mathf.RoundToInt(fontSize * 0.46f)));
-            AddShadow(text, 0f, -3f, 0.35f);
+            AddLabelContrast(text, labelColor);
 
             var button = rt.gameObject.AddComponent<Button>();
             button.targetGraphic = bg;
@@ -1566,9 +1750,13 @@ namespace PereNoelDash
             colors.normalColor = Color.white;
             colors.highlightedColor = new Color(1.08f, 1.08f, 1.08f, 1f);
             colors.pressedColor = new Color(0.88f, 0.88f, 0.88f, 1f);
+            colors.selectedColor = Color.white;
             colors.disabledColor = new Color(0.55f, 0.55f, 0.6f, 0.75f);
             colors.fadeDuration = 0.08f;
             button.colors = colors;
+            // Pas de navigation clavier/manette fantôme entre boutons
+            // tactiles (surbrillance parasite sur certains Android TV).
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
             if (onClick != null) button.onClick.AddListener(() => onClick());
             rt.gameObject.AddComponent<UiButtonFx>();
             return button;
@@ -1580,32 +1768,54 @@ namespace PereNoelDash
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, diameter, diameter);
 
-            RectTransform shadowRt = Stretch(rt, "Shadow");
-            shadowRt.offsetMin = new Vector2(0f, -8f);
-            shadowRt.offsetMax = new Vector2(0f, -2f);
-            var shadow = shadowRt.gameObject.AddComponent<Image>();
-            shadow.sprite = CircleSprite();
-            shadow.color = new Color(0f, 0f, 0f, 0.35f);
-            shadow.raycastTarget = false;
+            // Ombre douce sous le disque (bandes, pas de voile plein cadre).
+            AddSoftShadow(rt, (int)(diameter * 0.5f), 0.9f);
 
             var bg = rt.gameObject.AddComponent<Image>();
             bg.sprite = CircleSprite();
             bg.color = background;
             bg.raycastTarget = true;
 
-            // Liseré intérieur.
+            // Reflet verre : ellipse claire en haut du disque.
+            RectTransform glossRt = Stretch(rt, "Gloss");
+            glossRt.anchorMin = new Vector2(0.18f, 0.58f);
+            glossRt.anchorMax = new Vector2(0.82f, 0.94f);
+            glossRt.offsetMin = Vector2.zero;
+            glossRt.offsetMax = Vector2.zero;
+            var gloss = glossRt.gameObject.AddComponent<Image>();
+            gloss.sprite = CircleSprite();
+            gloss.color = new Color(1f, 1f, 1f, 0.16f);
+            gloss.raycastTarget = false;
+
+            // Liseré intérieur plus présent : le bouton pause HUD se
+            // détache des façades claires de Paris.
             RectTransform ringRt = Stretch(rt, "Ring", 5f);
             var ring = ringRt.gameObject.AddComponent<Image>();
             ring.sprite = RingSprite();
-            ring.color = new Color(1f, 1f, 1f, 0.22f);
+            ring.color = new Color(1f, 1f, 1f, 0.34f);
             ring.raycastTarget = false;
 
             Text text = Label(rt, "Glyph", glyph, glyphSize, glyphColor);
-            AddShadow(text, 0f, -3f, 0.35f);
+            // Glyphe borné au disque (❚❚, ▶, ⚙ longs) : jamais de
+            // débordement hors du cercle sur petit diamètre.
+            float glyphMargin = diameter * 0.16f;
+            text.rectTransform.offsetMin = new Vector2(glyphMargin, glyphMargin * 0.5f);
+            text.rectTransform.offsetMax = new Vector2(-glyphMargin, -glyphMargin * 0.5f);
+            FitText(text, Mathf.Max(16, Mathf.RoundToInt(glyphSize * 0.5f)));
+            AddLabelContrast(text, glyphColor);
 
             var button = rt.gameObject.AddComponent<Button>();
             button.targetGraphic = bg;
             button.transition = Selectable.Transition.ColorTint;
+            ColorBlock colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(1.08f, 1.08f, 1.08f, 1f);
+            colors.pressedColor = new Color(0.88f, 0.88f, 0.88f, 1f);
+            colors.selectedColor = Color.white;
+            colors.disabledColor = new Color(0.55f, 0.55f, 0.6f, 0.75f);
+            colors.fadeDuration = 0.08f;
+            button.colors = colors;
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
             if (onClick != null) button.onClick.AddListener(() => onClick());
             rt.gameObject.AddComponent<UiButtonFx>();
             return button;
@@ -1738,18 +1948,23 @@ namespace PereNoelDash
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY,
                 posX, posY, width, height);
+            // Vrai liseré cyan + fond nuit profond (avant : voile cyan
+            // plein cadre qui délavait le champ en bleu gris).
             Image bg = PanelOn(rt,
-                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.92f),
+                DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.55f),
                 (int)(height * 0.5f));
             bg.raycastTarget = true;
-            RectTransform ringRt = Stretch(rt, "Ring", 3f);
+            RectTransform ringRt = Stretch(rt, "Fill", 3f);
             PanelOn(ringRt,
-                DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.45f),
-                (int)(height * 0.5f));
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.94f),
+                Mathf.Max(8, (int)(height * 0.5f) - 3));
+            AddGlossGradient(rt, 0.08f, (int)(height * 0.5f), 0.55f);
 
+            // Placeholder éclairci : MutedBlue pur sur navy passait
+            // sous le seuil de lisibilité en plein soleil.
             Text placeholderText = Label(rt, "Placeholder", placeholder,
-                fontSize, DesignSystem.MutedBlue, TextAnchor.MiddleLeft,
-                bold: false);
+                fontSize, Color.Lerp(DesignSystem.MutedBlue, DesignSystem.SoftWhite, 0.45f),
+                TextAnchor.MiddleLeft, bold: false);
             placeholderText.fontStyle = FontStyle.Italic;
             placeholderText.rectTransform.offsetMin = new Vector2(36f, 6f);
             placeholderText.rectTransform.offsetMax = new Vector2(-36f, -6f);
@@ -1768,6 +1983,9 @@ namespace PereNoelDash
             input.lineType = InputField.LineType.SingleLine;
             input.contentType = InputField.ContentType.Standard;
             input.characterLimit = characterLimit;
+            input.caretColor = DesignSystem.ElectricCyan;
+            input.caretWidth = 3;
+            input.selectionColor = DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.35f);
             input.text = initial ?? string.Empty;
             if (onEndEdit != null)
                 input.onEndEdit.AddListener(value => onEndEdit(value));
@@ -1778,14 +1996,37 @@ namespace PereNoelDash
         // Pastilles / badges / jauges
         // ------------------------------------------------------------------
         /// <summary>
+        /// Fond verre d'une pastille de solde 5.0.0 : ombre douce,
+        /// vrai liseré cyan clair, fond bleu nuit PROFOND quasi
+        /// opaque, reflet dégradé. Avant : un panneau blanc 10 %
+        /// plein cadre posé sur le navy le délavait en gris — les
+        /// pastilles HUD/accueil lisaient « éteintes » sur décor clair
+        /// et le chiffre blanc perdait son contraste.
+        /// </summary>
+        private static void PillBackground(RectTransform rt, float height)
+        {
+            int radius = (int)(height * 0.5f);
+            AddSoftShadow(rt, radius, 0.85f);
+            PanelOn(rt, DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.42f), radius);
+            RectTransform fillRt = Stretch(rt, "Fill", 3f);
+            PanelOn(fillRt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.93f),
+                Mathf.Max(8, radius - 3));
+            AddGlossGradient(rt, 0.10f, radius, 0.6f);
+            AddTopEdge(rt, radius, 0.35f);
+        }
+
+        /// <summary>
         /// Valeur d'une pastille de solde : zone réservée à droite de
         /// l'icône (x >= 108, l'icône occupe 16..92), une ligne,
         /// auto-fit. Avant : boîte centrée qui commençait sous l'icône
-        /// (★ recouvrait le « 1 » de 121 sur Redmi).
+        /// (★ recouvrait le « 1 » de 121 sur Redmi). 5.0.0 : taille
+        /// proportionnelle à la hauteur (pastilles compactes 76 px
+        /// des écrans courts : le 50 fixe débordait verticalement).
         /// </summary>
         private static Text PillValue(RectTransform rt, float width, float height)
         {
-            Text value = LabelAt(rt, "Value", "0", 50, DesignSystem.SoftWhite,
+            int fontSize = Mathf.Clamp(Mathf.RoundToInt(height * 0.58f), 30, 50);
+            Text value = LabelAt(rt, "Value", "0", fontSize, DesignSystem.SoftWhite,
                 0f, 0.5f, 108f, 0f, Mathf.Max(60f, width - 124f), height,
                 TextAnchor.MiddleLeft);
             FitText(value, 24);
@@ -1797,12 +2038,10 @@ namespace PereNoelDash
             float anchorX, float anchorY, float posX, float posY, float width = 250f, float height = 84f)
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
-            Image bg = PanelOn(rt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.84f), (int)(height * 0.5f));
-            bg.raycastTarget = false;
-            RectTransform ringRt = Stretch(rt, "Ring", 3f);
-            PanelOn(ringRt, new Color(1f, 1f, 1f, 0.10f), (int)(height * 0.5f));
-
-            Text icon = LabelAt(rt, "Icon", glyph, 52, glyphColor, 0f, 0.5f, 16f, 2f, 76f, height);
+            PillBackground(rt, height);
+            int glyphSize = Mathf.Clamp(Mathf.RoundToInt(height * 0.6f), 32, 52);
+            Text icon = LabelAt(rt, "Icon", glyph, glyphSize, glyphColor, 0f, 0.5f, 16f, 2f, 76f, height);
+            FitText(icon, 24);
             AddShadow(icon, 0f, -3f, 0.4f);
             Text value = PillValue(rt, width, height);
             AddShadow(value, 0f, -3f, 0.4f);
@@ -1814,11 +2053,9 @@ namespace PereNoelDash
             float anchorX, float anchorY, float posX, float posY, float width = 250f, float height = 84f)
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
-            Image bg = PanelOn(rt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.84f), (int)(height * 0.5f));
-            bg.raycastTarget = false;
-            RectTransform ringRt = Stretch(rt, "Ring", 3f);
-            PanelOn(ringRt, new Color(1f, 1f, 1f, 0.10f), (int)(height * 0.5f));
-            GiftIcon(rt, "GiftIcon", DesignSystem.CoralRed, DesignSystem.PremiumGold, 0f, 0.5f, 54f, 0f, 58f);
+            PillBackground(rt, height);
+            float iconSize = Mathf.Min(58f, height - 20f);
+            GiftIcon(rt, "GiftIcon", DesignSystem.CoralRed, DesignSystem.PremiumGold, 0f, 0.5f, 54f, 0f, iconSize);
             Text value = PillValue(rt, width, height);
             AddShadow(value, 0f, -3f, 0.4f);
             return value;
@@ -1829,17 +2066,23 @@ namespace PereNoelDash
             float anchorX, float anchorY, float posX, float posY, float width, float height, int fontSize = 40)
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
-            RectTransform shadowRt = Stretch(rt, "Shadow");
-            shadowRt.offsetMin = new Vector2(0f, -7f);
-            shadowRt.offsetMax = new Vector2(0f, -1f);
-            PanelOn(shadowRt, new Color(0f, 0f, 0f, 0.32f), (int)(height * 0.5f));
-            PanelOn(rt, background, (int)(height * 0.5f));
+            int radius = (int)(height * 0.5f);
+            AddSoftShadow(rt, radius, 0.9f);
+            // Bordure assombrie de la couleur du badge : un badge
+            // blanc/crème (tutoriel « ↓ GLISSE ! ») se détache enfin
+            // de la chaussée claire, un badge doré des façades jaunes.
+            PanelOn(rt, Shade(background, 0.68f), radius);
+            RectTransform fillRt = Stretch(rt, "Fill", 3f);
+            PanelOn(fillRt, background, Mathf.Max(8, radius - 3));
+            AddGlossGradient(rt, 0.16f, radius, 0.55f);
+            AddTopEdge(rt, radius, 0.4f);
             Text label = Label(rt, "Label", text, fontSize, labelColor);
             ApplyButtonFont(label);
-            label.rectTransform.offsetMin = new Vector2(12f, 2f);
-            label.rectTransform.offsetMax = new Vector2(-12f, -2f);
+            float marginX = Mathf.Clamp(height * 0.22f, 12f, 26f);
+            label.rectTransform.offsetMin = new Vector2(marginX, 2f);
+            label.rectTransform.offsetMax = new Vector2(-marginX, -2f);
             FitText(label, Mathf.Max(16, Mathf.RoundToInt(fontSize * 0.46f)));
-            AddShadow(label, 0f, -3f, 0.35f);
+            AddLabelContrast(label, labelColor);
             return rt;
         }
 
@@ -1858,14 +2101,13 @@ namespace PereNoelDash
             float width, float height, int fontSize = 34)
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
-            RectTransform shadowRt = Stretch(rt, "Shadow");
-            shadowRt.offsetMin = new Vector2(0f, -6f);
-            shadowRt.offsetMax = new Vector2(0f, -1f);
-            PanelOn(shadowRt, new Color(0f, 0f, 0f, 0.35f), (int)(height * 0.5f));
+            AddSoftShadow(rt, (int)(height * 0.5f), 0.9f);
             // Liseré nuit : détache l'or des fonds dorés/clairs des cartes VIP.
             PanelOn(rt, DesignSystem.MidnightNavy, (int)(height * 0.5f));
             RectTransform goldRt = Stretch(rt, "Gold", 3f);
             PanelOn(goldRt, DesignSystem.PremiumGold, Mathf.Max(8, (int)(height * 0.5f) - 3));
+            AddGlossGradient(rt, 0.20f, (int)(height * 0.5f), 0.55f);
+            AddTopEdge(rt, (int)(height * 0.5f), 0.45f);
             Text label = Label(rt, "Label", text, fontSize, DesignSystem.MidnightNavy);
             ApplyButtonFont(label);
             label.rectTransform.offsetMin = new Vector2(14f, 2f);
@@ -1926,12 +2168,23 @@ namespace PereNoelDash
             float anchorX, float anchorY, float posX, float posY, float width, float height)
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
-            PanelOn(rt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.65f), (int)(height * 0.5f));
+            int radius = (int)(height * 0.5f);
+            // 5.0.0 : piste nuit profonde bordée clair — la jauge du
+            // bandeau pouvoir / poursuite reste lisible même à 10 %
+            // sur chaussée claire (avant : piste translucide délavée).
+            PanelOn(rt, new Color(1f, 1f, 1f, 0.28f), radius);
+            RectTransform trackRt = Stretch(rt, "Track", 2f);
+            PanelOn(trackRt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.82f),
+                Mathf.Max(6, radius - 2));
 
             RectTransform fillTrack = Stretch(rt, "FillTrack", 5f);
             RectTransform fillRt = Stretch(fillTrack, "Fill");
             fillRt.anchorMax = new Vector2(0.0001f, 1f);
             Image fill = PanelOn(fillRt, fillColor, (int)(Mathf.Max(height - 10f, 8f) * 0.5f));
+            // Reflet verre en surcouche fixe (piste + remplissage) :
+            // un enfant du remplissage animé se retournait en bande
+            // parasite quand la jauge approchait 0 %.
+            AddGlossGradient(rt, 0.14f, radius, 0.62f);
 
             var gauge = rt.gameObject.AddComponent<UiGauge>();
             gauge.Fill = fill;
@@ -1946,8 +2199,11 @@ namespace PereNoelDash
             float anchorX, float anchorY, float posX, float posY, bool initial, Action<bool> onChanged)
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, 170f, 92f);
+            AddSoftShadow(rt, 46, 0.8f);
             Image track = PanelOn(rt, DesignSystem.SuccessGreen, 46);
             track.raycastTarget = true;
+            AddGlossGradient(rt, 0.18f, 46, 0.55f);
+            AddTopEdge(rt, 46, 0.4f);
 
             Text state = LabelAt(rt, "State", string.Empty, 34, DesignSystem.SoftWhite, 0.5f, 0.5f, -38f, 0f, 90f, 92f);
             AddShadow(state, 0f, -2f, 0.35f);
@@ -1958,6 +2214,15 @@ namespace PereNoelDash
             knob.color = DesignSystem.SoftWhite;
             knob.raycastTarget = false;
             AddShadow(knob, 0f, -4f, 0.35f);
+            RectTransform knobGlossRt = Stretch(knobRt, "Gloss");
+            knobGlossRt.anchorMin = new Vector2(0.2f, 0.6f);
+            knobGlossRt.anchorMax = new Vector2(0.8f, 0.92f);
+            knobGlossRt.offsetMin = Vector2.zero;
+            knobGlossRt.offsetMax = Vector2.zero;
+            var knobGloss = knobGlossRt.gameObject.AddComponent<Image>();
+            knobGloss.sprite = CircleSprite();
+            knobGloss.color = new Color(1f, 1f, 1f, 0.55f);
+            knobGloss.raycastTarget = false;
 
             var toggle = rt.gameObject.AddComponent<UiToggle>();
             toggle.Track = track;
@@ -1989,11 +2254,20 @@ namespace PereNoelDash
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, 84f);
 
             RectTransform trackRt = Rect(rt, "Track", 0.5f, 0.5f, 0f, 0f, width, 30f);
-            PanelOn(trackRt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.7f), 15);
+            PanelOn(trackRt, new Color(1f, 1f, 1f, 0.25f), 15);
+            RectTransform trackInnerRt = Stretch(trackRt, "TrackInner", 2f);
+            PanelOn(trackInnerRt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.85f), 13);
 
             RectTransform fillAreaRt = Rect(rt, "FillArea", 0.5f, 0.5f, 0f, 0f, width - 24f, 30f);
             RectTransform fillRt = Stretch(fillAreaRt, "Fill");
             Image fill = PanelOn(fillRt, DesignSystem.ElectricCyan, 15);
+            // Reflet fixe sur la piste (même raison que ProgressBar).
+            RectTransform trackGlossRt = Rect(rt, "Gloss", 0.5f, 0.5f, 0f, 7f, Mathf.Max(10f, width - 40f), 14f);
+            trackGlossRt.localRotation = Quaternion.Euler(0f, 0f, 180f);
+            var trackGloss = trackGlossRt.gameObject.AddComponent<Image>();
+            trackGloss.sprite = VerticalGradientSprite();
+            trackGloss.color = new Color(1f, 1f, 1f, 0.22f);
+            trackGloss.raycastTarget = false;
 
             RectTransform handleAreaRt = Rect(rt, "HandleArea", 0.5f, 0.5f, 0f, 0f, width - 64f, 84f);
             RectTransform handleRt = Rect(handleAreaRt, "Handle", 0f, 0.5f, 0f, 0f, 64f, 64f);
@@ -2255,21 +2529,27 @@ namespace PereNoelDash
             return rt;
         }
 
-        /// <summary>Panneau « verre gelé » : fond bleu nuit translucide, bordure cyan, reflet haut.</summary>
+        /// <summary>Panneau « verre gelé » 5.0.0 : ombre douce, liseré
+        /// cyan, fond bleu nuit quasi opaque (0,94 — le bandeau
+        /// pouvoir « Invincibilité » restait translucide sur le ciel
+        /// de Paris et le titre du décor transparaissait dedans),
+        /// reflet dégradé + arête de lumière + assise sombre en bas.
+        /// Le contenu ajouté par l'appelant se pose au-dessus.</summary>
         public static RectTransform FrozenGlassPanel(Transform parent, string name,
             float anchorX, float anchorY, float posX, float posY, float width, float height,
             int radius = 48)
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
-            OutlinePanel(rt, "GlassBg",
-                DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.88f),
-                DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.55f), radius, 4f);
-            RectTransform glossRt = Stretch(rt, "GlassGloss");
-            glossRt.anchorMin = new Vector2(0f, 0.72f);
-            glossRt.anchorMax = Vector2.one;
-            glossRt.offsetMin = new Vector2(14f, 0f);
-            glossRt.offsetMax = new Vector2(-14f, -10f);
-            PanelOn(glossRt, new Color(1f, 1f, 1f, 0.07f), Mathf.Max(12, radius - 12));
+            int safeRadius = Mathf.Min(radius, Mathf.Max(8, (int)(Mathf.Min(width, height) * 0.5f) - 2));
+            AddSoftShadow(rt, safeRadius, 0.9f);
+            RectTransform bgRt = Stretch(rt, "GlassBg");
+            PanelOn(bgRt, DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.55f), safeRadius);
+            RectTransform fillRt = Stretch(bgRt, "Fill", 3f);
+            PanelOn(fillRt, DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.94f),
+                Mathf.Max(8, safeRadius - 3));
+            AddBottomShadeGradient(rt, 0.22f, safeRadius);
+            AddGlossGradient(rt, 0.11f, safeRadius, 0.55f);
+            AddTopEdge(rt, safeRadius, 0.45f);
             return rt;
         }
 
@@ -2290,8 +2570,10 @@ namespace PereNoelDash
                 (int)(height * 0.32f), 5f);
             Text label = Label(rt, "RibbonText", text, fontSize, DesignSystem.SoftWhite);
             ApplyButtonFont(label);
+            label.rectTransform.offsetMin = new Vector2(28f, 2f);
+            label.rectTransform.offsetMax = new Vector2(-28f, -2f);
             FitText(label, Mathf.Max(20, Mathf.RoundToInt(fontSize * 0.55f)));
-            AddShadow(label, 0f, -3f, 0.45f);
+            AddLabelContrast(label, DesignSystem.SoftWhite);
             return rt;
         }
 
@@ -2319,11 +2601,8 @@ namespace PereNoelDash
             float anchorX, float anchorY, float posX, float posY, float width = 250f, float height = 84f)
         {
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
-            Image bg = PanelOn(rt, DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.84f), (int)(height * 0.5f));
-            bg.raycastTarget = false;
-            RectTransform ringRt = Stretch(rt, "Ring", 3f);
-            PanelOn(ringRt, new Color(1f, 1f, 1f, 0.10f), (int)(height * 0.5f));
-            CoinIcon(rt, "CoinIcon", 0f, 0.5f, 52f, 0f, 58f);
+            PillBackground(rt, height);
+            CoinIcon(rt, "CoinIcon", 0f, 0.5f, 52f, 0f, Mathf.Min(58f, height - 20f));
             Text value = PillValue(rt, width, height);
             AddShadow(value, 0f, -3f, 0.4f);
             return value;
@@ -2399,13 +2678,15 @@ namespace PereNoelDash
             RectTransform warmRt = Rect(screen, "GoldenHour", 0.5f, 1f, 0f, -260f, 1500f, 1150f);
             var warm = warmRt.gameObject.AddComponent<Image>();
             warm.sprite = RadialGlowSprite();
-            warm.color = new Color(1f, 0.62f, 0.28f, 0.28f);
+            // 5.0.0 : halos réduits d'environ un tiers — sur l'accueil
+            // déjà chargé, ils délavaient le décor et les panneaux.
+            warm.color = new Color(1f, 0.62f, 0.28f, 0.19f);
             warm.raycastTarget = false;
-            Glow(screen, "NeonLeft", new Color(0.15f, 0.75f, 1f, 0.22f),
+            Glow(screen, "NeonLeft", new Color(0.15f, 0.75f, 1f, 0.15f),
                 0f, 0.62f, -60f, 0f, 760f, 1300f);
-            Glow(screen, "NeonRight", new Color(1f, 0.30f, 0.72f, 0.17f),
+            Glow(screen, "NeonRight", new Color(1f, 0.30f, 0.72f, 0.11f),
                 1f, 0.55f, 60f, 0f, 760f, 1300f);
-            Glow(screen, "AccentGlow", DesignSystem.WithAlpha(accent, 0.15f),
+            Glow(screen, "AccentGlow", DesignSystem.WithAlpha(accent, 0.10f),
                 0.5f, 0.52f, 0f, 0f, 1050f, 1050f);
         }
 
@@ -2434,7 +2715,12 @@ namespace PereNoelDash
         public static RectTransform Sparkles(Transform parent, string name, int count = 26)
         {
             RectTransform rt = Stretch(parent, name);
+            // 5.0.0 : Count réglé AVANT activation — OnEnable construit
+            // les étincelles dès l'ajout du composant, l'ancien code
+            // réglait Count trop tard (toujours 26, quel que soit l'appel).
+            rt.gameObject.SetActive(false);
             rt.gameObject.AddComponent<UiSparkles>().Count = count;
+            rt.gameObject.SetActive(true);
             return rt;
         }
 
@@ -2456,8 +2742,91 @@ namespace PereNoelDash
         public static RectTransform Snowfall(Transform parent, string name, int flakeCount = 42)
         {
             RectTransform rt = Stretch(parent, name);
+            // Même correction que Sparkles : FlakeCount avant OnEnable.
+            rt.gameObject.SetActive(false);
             var snowfall = rt.gameObject.AddComponent<UiSnowfall>();
             snowfall.FlakeCount = flakeCount;
+            rt.gameObject.SetActive(true);
+            return rt;
+        }
+
+        // ------------------------------------------------------------------
+        // Ajouts 5.0.0 (API nouvelle, rien d'existant modifié)
+        // ------------------------------------------------------------------
+        /// <summary>
+        /// Panneau verre premium générique : ombre douce, liseré
+        /// accent, fond bleu nuit quasi opaque, assise sombre, reflet
+        /// dégradé, arête de lumière. À utiliser pour les cartes HUD /
+        /// accueil à la place d'un Panel plat + OutlinePanel empilés
+        /// à la main. Le contenu ajouté ensuite se pose au-dessus ;
+        /// prévoir ~28 px de marge interne pour le texte.
+        /// </summary>
+        public static RectTransform GlassPanel(Transform parent, string name,
+            float anchorX, float anchorY, float posX, float posY,
+            float width, float height, Color accent,
+            int radius = 40, float fillAlpha = 0.93f)
+        {
+            RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
+            int safeRadius = Mathf.Min(radius,
+                Mathf.Max(8, (int)(Mathf.Min(width, height) * 0.5f) - 2));
+            AddSoftShadow(rt, safeRadius, 0.9f);
+            PanelOn(rt, DesignSystem.WithAlpha(accent, 0.55f), safeRadius);
+            RectTransform fillRt = Stretch(rt, "Fill", 3f);
+            PanelOn(fillRt, DesignSystem.WithAlpha(DesignSystem.DeepBlue, fillAlpha),
+                Mathf.Max(8, safeRadius - 3));
+            AddBottomShadeGradient(rt, 0.22f, safeRadius);
+            AddGlossGradient(rt, 0.11f, safeRadius, 0.55f);
+            AddTopEdge(rt, safeRadius, 0.45f);
+            return rt;
+        }
+
+        /// <summary>
+        /// Bandeau HUD une ligne (tutoriel, danger/poursuite, pouvoir
+        /// actif) : pilule verre, libellé auto-fit à gauche et valeur
+        /// droite (« 6 s », « 4 m ») dans des zones RÉSERVÉES qui ne
+        /// se recouvrent jamais, quelle que soit la langue/longueur.
+        /// rightText vide = libellé centré pleine largeur.
+        /// L'appelant peut recolorer rightLabel, ou ajouter une icône
+        /// enfant à gauche en décalant label.rectTransform.offsetMin.x.
+        /// </summary>
+        public static RectTransform HudBanner(Transform parent, string name,
+            string text, string rightText, Color background, Color labelColor,
+            float anchorX, float anchorY, float posX, float posY,
+            float width, float height, int fontSize,
+            out Text label, out Text rightLabel)
+        {
+            RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
+            int radius = Mathf.Min(52, (int)(height * 0.5f));
+            AddSoftShadow(rt, radius, 0.95f);
+            PanelOn(rt, Shade(background, 0.66f), radius);
+            RectTransform fillRt = Stretch(rt, "Fill", 3f);
+            PanelOn(fillRt, background, Mathf.Max(8, radius - 3));
+            AddBottomShadeGradient(rt, 0.18f, radius);
+            AddGlossGradient(rt, 0.14f, radius, 0.55f);
+            AddTopEdge(rt, radius, 0.45f);
+
+            bool hasRight = !string.IsNullOrEmpty(rightText);
+            float rightReserve = hasRight ? 158f : 36f;
+            label = Label(rt, "Label", text, fontSize, labelColor,
+                hasRight ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter);
+            ApplyButtonFont(label);
+            label.rectTransform.offsetMin = new Vector2(36f, 2f);
+            label.rectTransform.offsetMax = new Vector2(-rightReserve, -2f);
+            FitText(label, Mathf.Max(18, Mathf.RoundToInt(fontSize * 0.5f)));
+            AddLabelContrast(label, labelColor);
+
+            rightLabel = Label(rt, "RightLabel", rightText ?? string.Empty,
+                fontSize, labelColor, TextAnchor.MiddleRight);
+            ApplyButtonFont(rightLabel);
+            // Ancré à droite : la zone suit un éventuel
+            // redimensionnement du bandeau par le layout responsive.
+            rightLabel.rectTransform.anchorMin = new Vector2(1f, 0f);
+            rightLabel.rectTransform.anchorMax = new Vector2(1f, 1f);
+            rightLabel.rectTransform.offsetMin = new Vector2(-158f, 2f);
+            rightLabel.rectTransform.offsetMax = new Vector2(-30f, -2f);
+            FitText(rightLabel, Mathf.Max(18, Mathf.RoundToInt(fontSize * 0.5f)));
+            AddLabelContrast(rightLabel, labelColor);
+            rightLabel.gameObject.SetActive(hasRight);
             return rt;
         }
 

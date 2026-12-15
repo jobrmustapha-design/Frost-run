@@ -23,6 +23,17 @@ namespace PereNoelDash
     /// REFONTE 3.1 : (a) Box = mesh maison à UV « densité monde »
     /// (0,5 tuile/m par face) — fini le cube Unity 0..1 qui étirait la
     /// même texture sur un cadeau de 0,3 m et le sol de 34 m ; les
+    /// REFONTE 5.0.0 anti-« robot fait main » : silhouettes relevées
+    /// (sphère 28 seg/18 anneaux, capsule 22, torus 32x14, tube 12,
+    /// boîte arrondie div 6), cône organique convexe à pointe arrondie,
+    /// étoile biseautée « gemme », ruban à section super-elliptique
+    /// bombée à normales analytiques, profils de lathe lissés en
+    /// Catmull-Rom (les arêtes franches &gt; ~57° et les doublons sont
+    /// préservés : bouchons, ourlets nets). Boîtes/coins/pyramides
+    /// restent nets (architecture, raccords de piste). Aucune
+    /// signature retirée ; ajouts : Ellipsoid, TorusArc,
+    /// MergedEllipsoids. Meshes toujours partagés/cachés, lisibles
+    /// (EnvironmentMeshMerger lit les sommets : pas d'UploadMeshData).
     /// textures calées (piste de glace, neige) ont leurs échelles
     /// compensées dans TrackEnvironmentFactory. (b) Résolution des
     /// silhouettes relevée (sphère 18->24 segments, capsule 14->18) :
@@ -227,6 +238,35 @@ namespace PereNoelDash
                 Vector3.one, mat, euler, castShadow);
         }
 
+        /// <summary>Ellipsoïde organique (alias sémantique de Sphere
+        /// à taille XYZ) : joues, ventres, museaux, galets.</summary>
+        public static GameObject Ellipsoid(Transform parent, string name, Vector3 pos, Vector3 size,
+            Material mat, Vector3 euler = default(Vector3), bool castShadow = true)
+        {
+            return Sphere(parent, name, pos, size, mat, euler, castShadow);
+        }
+
+        /// <summary>
+        /// Arc de torus dans le plan XY (arche, sourire, anse, halo
+        /// partiel, guidon) : startDeg/sweepDeg en degrés, extrémités
+        /// fermées en dôme plat. Même résolution que Torus, mesh caché.
+        /// </summary>
+        public static GameObject TorusArc(Transform parent, string name, Vector3 pos, float radius,
+            float tube, float startDeg, float sweepDeg, Material mat,
+            Vector3 euler = default(Vector3), bool castShadow = false)
+        {
+            return SpawnMesh(TorusArcMesh(radius, tube, startDeg, sweepDeg),
+                parent, name, pos, Vector3.one, mat, euler, castShadow);
+        }
+
+        /// <summary>Alias lisible de MergedBlobs (ellipsoïdes fusionnés,
+        /// 1 renderer).</summary>
+        public static GameObject MergedEllipsoids(Transform parent, string name,
+            Vector3[] centers, Vector3[] sizes, Material mat, bool castShadow = false)
+        {
+            return MergedBlobs(parent, name, centers, sizes, mat, castShadow);
+        }
+
         /// <summary>
         /// Flocon de neige stylisé dans le plan XY (face +Z, comme Star) :
         /// 6 branches principales + ramifications, FUSIONNÉES en un seul
@@ -276,7 +316,7 @@ namespace PereNoelDash
         /// Mesh caché par profil quantifié ; normales lisses sans couture.
         /// </summary>
         public static GameObject Lathe(Transform parent, string name, Vector3 pos, Vector2[] profile,
-            Material mat, Vector3 euler = default(Vector3), int segments = 24, bool castShadow = true,
+            Material mat, Vector3 euler = default(Vector3), int segments = 28, bool castShadow = true,
             Vector3 scale = default(Vector3))
         {
             // scale elliptique optionnelle (ex. z 0,78 : ventre moins profond que large).
@@ -286,11 +326,11 @@ namespace PereNoelDash
         }
 
         /// <summary>Mesh de lathe caché (partageable entre plusieurs objets).</summary>
-        public static Mesh LatheMesh(Vector2[] profile, int segments = 24)
+        public static Mesh LatheMesh(Vector2[] profile, int segments = 28)
         {
             if (profile == null || profile.Length < 2)
                 return MakeMesh("PND_LatheEmpty", new List<Vector3>(), new List<int>());
-            segments = Mathf.Clamp(segments, 8, 40);
+            segments = Mathf.Clamp(segments, 8, 48);
             string key = ProfileKey(profile, segments);
             Mesh cached;
             if (LatheCache.TryGetValue(key, out cached) && cached != null) return cached;
@@ -341,7 +381,7 @@ namespace PereNoelDash
         /// ~8 sommets par anneau, échantillonnage proportionnel à la longueur.
         /// </summary>
         public static GameObject Tube(Transform parent, string name, Vector3[] points,
-            float radiusStart, float radiusEnd, Material mat, int radialSegments = 10, bool castShadow = true)
+            float radiusStart, float radiusEnd, Material mat, int radialSegments = 12, bool castShadow = true)
         {
             Mesh mesh = BuildTube(points, radiusStart, radiusEnd, radialSegments, 1f, "PND_Tube_" + name);
             return SpawnMesh(mesh, parent, name, Vector3.zero, Vector3.one, mat, Vector3.zero, castShadow);
@@ -353,7 +393,7 @@ namespace PereNoelDash
         /// </summary>
         public static GameObject TubeFlat(Transform parent, string name, Vector3[] points,
             float radiusStart, float radiusEnd, float flatten, Material mat,
-            int radialSegments = 10, bool castShadow = true)
+            int radialSegments = 12, bool castShadow = true)
         {
             Mesh mesh = BuildTube(points, radiusStart, radiusEnd, radialSegments,
                 Mathf.Clamp(flatten, 0.15f, 1.5f), "PND_TubeFlat_" + name);
@@ -362,7 +402,7 @@ namespace PereNoelDash
 
         /// <summary>Tube à rayon constant (raccourci).</summary>
         public static GameObject Tube(Transform parent, string name, Vector3[] points, float radius,
-            Material mat, int radialSegments = 10, bool castShadow = true)
+            Material mat, int radialSegments = 12, bool castShadow = true)
         {
             return Tube(parent, name, points, radius, radius, mat, radialSegments, castShadow);
         }
@@ -712,9 +752,11 @@ namespace PereNoelDash
         private static Mesh SphereMesh()
         {
             if (_sphere != null) return _sphere;
-            // Diamètre 1, 24 segments (3.1) : silhouette héros/menu sans
-            // facettes, ~620 tris partagés par toutes les sphères.
-            const int rings = 16;
+            // Diamètre 1, 28 segments / 18 anneaux (5.0.0) : le héros
+            // remplit l'écran en sélection, silhouette sans facettes
+            // même en gros plan (~950 tris partagés par toutes les
+            // sphères, aucun draw call en plus).
+            const int rings = 18;
             Vector2[] profile = new Vector2[rings + 1];
             for (int i = 0; i <= rings; i++)
             {
@@ -723,7 +765,7 @@ namespace PereNoelDash
             }
             profile[0].x = 0f;
             profile[rings].x = 0f;
-            _sphere = BuildLathe(profile, 24, "PND_Sphere");
+            _sphere = BuildLathe(profile, 28, "PND_Sphere");
             return _sphere;
         }
 
@@ -739,7 +781,7 @@ namespace PereNoelDash
                 new Vector2(0.5f, -1f), new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f), new Vector2(0f, 1f)
             };
-            _cylinder = BuildLathe(profile, 24, "PND_Cylinder");
+            _cylinder = BuildLathe(profile, 28, "PND_Cylinder");
             return _cylinder;
         }
 
@@ -761,8 +803,8 @@ namespace PereNoelDash
         private static void AppendCapsule(List<Vector3> v, List<Vector2> uv, List<int> t,
             Vector3 center, Vector3 scale, Quaternion rot)
         {
-            const int segments = 18;
-            const int capSteps = 5;
+            const int segments = 22;
+            const int capSteps = 7;
             // Profil bas -> haut : pôle, calotte basse, fût, calotte haute, pôle.
             List<Vector2> profile = new List<Vector2>();
             profile.Add(new Vector2(0f, -1f));
@@ -786,7 +828,7 @@ namespace PereNoelDash
         private static void AppendSphere(List<Vector3> v, List<Vector2> uv, List<int> t,
             Vector3 center, Vector3 radii)
         {
-            const int rings = 9;
+            const int rings = 10;
             List<Vector2> profile = new List<Vector2>();
             for (int i = 0; i <= rings; i++)
             {
@@ -795,7 +837,7 @@ namespace PereNoelDash
             }
             profile[0] = new Vector2(0f, -1f);
             profile[rings] = new Vector2(0f, 1f);
-            AppendLathe(v, uv, t, profile, 12, center, radii, Quaternion.identity);
+            AppendLathe(v, uv, t, profile, 14, center, radii, Quaternion.identity);
         }
 
         /// <summary>
@@ -927,7 +969,7 @@ namespace PereNoelDash
         {
             if (_softDisc != null) return _softDisc;
             // Disque unitaire XZ (rayon 1), UV planaires pour le dégradé.
-            const int segments = 28;
+            const int segments = 36;
             List<Vector3> v = new List<Vector3>();
             List<Vector2> uv = new List<Vector2>();
             List<int> t = new List<int>();
@@ -967,13 +1009,21 @@ namespace PereNoelDash
         /// de profil dupliqué à V différent garde son arête franche
         /// (bouchons de cylindre/cône).</summary>
         private static Mesh MakeMesh(string name, List<Vector3> verts, List<int> tris,
-            List<Vector2> uvs, bool weldNormals, bool weldByV = false)
+            List<Vector2> uvs, bool weldNormals, bool weldByV = false,
+            List<Vector3> analyticNormals = null)
         {
             Mesh mesh = new Mesh { name = name, hideFlags = HideFlags.DontSave };
             mesh.SetVertices(verts);
             if (uvs != null && uvs.Count == verts.Count) mesh.SetUVs(0, uvs);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals();
+            if (analyticNormals != null && analyticNormals.Count == verts.Count)
+            {
+                // Normales analytiques (ruban bombé) : shading continu
+                // exact, là où RecalculateNormals facetterait.
+                mesh.SetNormals(analyticNormals);
+                weldNormals = false;
+            }
             if (weldNormals && verts.Count > 0)
             {
                 Vector3[] normals = mesh.normals;
@@ -1027,12 +1077,79 @@ namespace PereNoelDash
         }
 
         /// <summary>
+        /// Lissage Catmull-Rom des profils organiques (5.0.0) : un
+        /// profil de torse/barbe défini en 6 points ne doit plus se
+        /// lire en segments droits. Subdivise seulement les segments
+        /// dont un coude voisin est organique (14°..57°) ; les arêtes
+        /// franches (bouchons de cylindre, base de cône, ourlets) et
+        /// les points dupliqués sont préservés tels quels, les points
+        /// d'origine aussi (dimensions/bbox inchangées, rayon borné
+        /// pour éviter tout renflement parasite).
+        /// </summary>
+        private static Vector2[] SmoothProfile(Vector2[] profile)
+        {
+            if (profile == null || profile.Length < 3) return profile;
+            var result = new List<Vector2>(profile.Length * 2);
+            result.Add(profile[0]);
+            for (int i = 0; i < profile.Length - 1; i++)
+            {
+                Vector2 p1 = profile[i], p2 = profile[i + 1];
+                float segLen = Vector2.Distance(p1, p2);
+                int subdiv = 1;
+                if (segLen > 0.03f)
+                {
+                    float turn = Mathf.Max(TurnAngle(profile, i),
+                        TurnAngle(profile, i + 1));
+                    if (turn > 0.24f && turn < 1.0f)
+                        subdiv = segLen > 0.35f && turn > 0.5f ? 3 : 2;
+                }
+                if (subdiv > 1)
+                {
+                    Vector2 p0 = i > 0 && TurnAngle(profile, i) < 1.0f
+                        ? profile[i - 1] : p1;
+                    Vector2 p3 = i + 2 < profile.Length
+                        && TurnAngle(profile, i + 1) < 1.0f
+                        ? profile[i + 2] : p2;
+                    float maxR = Mathf.Max(p1.x, p2.x) * 1.15f + 0.01f;
+                    float minY = Mathf.Min(p1.y, p2.y);
+                    float maxY = Mathf.Max(p1.y, p2.y);
+                    for (int k = 1; k < subdiv; k++)
+                    {
+                        float u = k / (float)subdiv;
+                        float u2 = u * u, u3 = u2 * u;
+                        Vector2 q = 0.5f * ((2f * p1) + (-p0 + p2) * u
+                            + (2f * p0 - 5f * p1 + 4f * p2 - p3) * u2
+                            + (-p0 + 3f * p1 - 3f * p2 + p3) * u3);
+                        q.x = Mathf.Clamp(q.x, 0f, maxR);
+                        q.y = Mathf.Clamp(q.y, minY, maxY);
+                        result.Add(q);
+                    }
+                }
+                result.Add(p2);
+            }
+            return result.ToArray();
+        }
+
+        /// <summary>Angle de coude (rad) au point i du profil ; 0 aux
+        /// extrémités et sur les doublons (arête franche voulue).</summary>
+        private static float TurnAngle(Vector2[] profile, int i)
+        {
+            if (i <= 0 || i >= profile.Length - 1) return 0f;
+            Vector2 a = profile[i] - profile[i - 1];
+            Vector2 b = profile[i + 1] - profile[i];
+            if (a.sqrMagnitude < 0.000001f || b.sqrMagnitude < 0.000001f)
+                return 0f;
+            return Vector2.Angle(a, b) * Mathf.Deg2Rad;
+        }
+
+        /// <summary>
         /// Lathe soudé : anneaux partagés, pôles en éventail, aucune couture
         /// de normales. Sens de révolution choisi pour des faces sortantes
         /// avec un profil montant (bas -&gt; haut).
         /// </summary>
         private static Mesh BuildLathe(Vector2[] profile, int segments, string meshName)
         {
+            profile = SmoothProfile(profile);
             List<Vector3> v = new List<Vector3>();
             List<Vector2> uv = new List<Vector2>();
             List<int> t = new List<int>();
@@ -1112,7 +1229,7 @@ namespace PereNoelDash
             Mesh cached;
             if (BlobCache.TryGetValue(key, out cached) && cached != null) return cached;
             // Profil sphérique unitaire (rayon 0,5), resserré/gonflé par pôle.
-            const int rings = 16;
+            const int rings = 20;
             Vector2[] profile = new Vector2[rings + 1];
             for (int i = 0; i <= rings; i++)
             {
@@ -1120,12 +1237,15 @@ namespace PereNoelDash
                 float y = -Mathf.Cos(phi) * 0.5f;
                 float radius = Mathf.Sin(phi) * 0.5f;
                 float taper = y > 0f ? topTaper : bottomTaper;
-                radius *= 1f - taper * Mathf.Abs(y) * 1.4f;
+                // Smoothstep (5.0.0) : l'ancien |y| linéaire créait un
+                // pli de silhouette à l'équateur.
+                float tt = Mathf.Abs(y) * 2f;
+                radius *= 1f - taper * 0.7f * tt * tt * (3f - 2f * tt);
                 profile[i] = new Vector2(Mathf.Max(0f, radius), y);
             }
             profile[0].x = 0f;
             profile[rings].x = 0f;
-            Mesh mesh = BuildLathe(profile, 24, "PND_Blob_" + key);
+            Mesh mesh = BuildLathe(profile, 28, "PND_Blob_" + key);
             BlobCache[key] = mesh;
             return mesh;
         }
@@ -1142,7 +1262,7 @@ namespace PereNoelDash
                 new Vector2(0.22f,  0.34f), new Vector2(0.10f,  0.45f),
                 new Vector2(0.00f,  0.50f)
             };
-            _teardrop = BuildLathe(profile, 22, "PND_Teardrop");
+            _teardrop = BuildLathe(profile, 26, "PND_Teardrop");
             return _teardrop;
         }
 
@@ -1159,7 +1279,7 @@ namespace PereNoelDash
 
             // Cube subdivisé projeté sur la boîte arrondie, sommets soudés
             // par position quantifiée => normales lisses sur les coins.
-            const int div = 4; // subdivisions par arête (mobile : ~380 tris)
+            const int div = 6; // subdivisions par arête (5.0.0 : coins vraiment ronds, ~430 tris cachés)
             Vector3 half = size * 0.5f;
             Vector3 inner = half - new Vector3(radius, radius, radius);
             List<Vector3> v = new List<Vector3>();
@@ -1273,8 +1393,8 @@ namespace PereNoelDash
         {
             float length = 0f;
             for (int i = 1; i < points.Length; i++) length += Vector3.Distance(points[i - 1], points[i]);
-            // ~11 échantillons par unité, borné pour le mobile.
-            int total = Mathf.Clamp(Mathf.RoundToInt(length * 11f), 6, 40);
+            // ~14 échantillons par unité (5.0.0), borné pour le mobile.
+            int total = Mathf.Clamp(Mathf.RoundToInt(length * 14f), 6, 48);
             return Mathf.Max(2, total / Mathf.Max(1, points.Length - 1));
         }
 
@@ -1314,7 +1434,7 @@ namespace PereNoelDash
         private static Mesh BuildTube(Vector3[] points, float radiusStart, float radiusEnd,
             int radialSegments, float flatten, string meshName)
         {
-            radialSegments = Mathf.Clamp(radialSegments, 6, 14);
+            radialSegments = Mathf.Clamp(radialSegments, 6, 18);
             if (points == null || points.Length < 2)
                 return MakeMesh(meshName, new List<Vector3>(), new List<int>());
             List<Vector3> samples = SampleCurve(points, SamplesFor(points));
@@ -1333,7 +1453,9 @@ namespace PereNoelDash
             {
                 float f = count > 1 ? i / (float)(count - 1) : 0f;
                 float radius = Mathf.Lerp(radiusStart, radiusEnd, f);
-                // Léger renflement cartoon au premier tiers (bonnet, moustache).
+                // Renflement organique +5 % au milieu (5.0.0) : un tube
+                // à rayon strictement constant se lit « tuyau ».
+                radius *= 1f + 0.05f * Mathf.Sin(f * Mathf.PI);
                 AddTubeRing(v, uv, samples[i], sides[i], ups[i], radius, flatten, radialSegments, f);
             }
             AddTubeRing(v, uv, samples[count - 1] + tangents[count - 1] * radiusEnd * 0.85f,
@@ -1378,66 +1500,103 @@ namespace PereNoelDash
             int count = samples.Count;
             float hw = width * 0.5f, ht = thickness * 0.5f;
 
+            // Section super-elliptique bombée (5.0.0) : fini le ruban
+            // « carton » à 4 faces plates et arêtes vives. 16 points
+            // de section, faces larges légèrement couronnées, coins
+            // ronds, normales analytiques (gradient de la super-
+            // ellipse) pour un shading continu type tissu épais.
+            const int section = 16;
+            var secPos = new Vector2[section + 1];
+            var secNormal = new Vector2[section + 1];
+            for (int j = 0; j <= section; j++)
+            {
+                float a = j / (float)section * Mathf.PI * 2f;
+                float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                // Exposant 0,5 = super-ellipse d'ordre 4 (carré doux).
+                float x = hw * Mathf.Sign(ca) * Mathf.Sqrt(Mathf.Abs(ca));
+                float y = ht * Mathf.Sign(sa) * Mathf.Sqrt(Mathf.Abs(sa));
+                secPos[j] = new Vector2(x, y);
+                Vector2 grad = new Vector2(
+                    x / Mathf.Max(0.0001f, hw * hw),
+                    y / Mathf.Max(0.0001f, ht * ht));
+                secNormal[j] = grad.sqrMagnitude > 0.000001f
+                    ? grad.normalized : new Vector2(ca, sa);
+            }
+
             List<Vector3> v = new List<Vector3>();
             List<Vector2> uv = new List<Vector2>();
+            List<Vector3> normals = new List<Vector3>();
             List<int> t = new List<int>();
-            // Coins par station : 0 (+côté,+haut) 1 (-côté,+haut)
-            // 2 (-côté,-haut) 3 (+côté,-haut). Sommets dupliqués par
-            // face (8/station) : les 4 faces gardent des normales
-            // franches au lieu d'un shading fondu sur les arêtes.
-            Vector3[,] corners = new Vector3[count, 4];
+            int ringVerts = section + 1; // + doublon de couture UV
             for (int i = 0; i < count; i++)
             {
-                Vector3 c = samples[i];
-                corners[i, 0] = c + sides[i] * hw + ups[i] * ht;
-                corners[i, 1] = c - sides[i] * hw + ups[i] * ht;
-                corners[i, 2] = c - sides[i] * hw - ups[i] * ht;
-                corners[i, 3] = c + sides[i] * hw - ups[i] * ht;
+                float f = count > 1 ? i / (float)(count - 1) : 0f;
+                for (int j = 0; j <= section; j++)
+                {
+                    v.Add(samples[i] + sides[i] * secPos[j].x
+                        + ups[i] * secPos[j].y);
+                    uv.Add(new Vector2(j / (float)section, f));
+                    normals.Add((sides[i] * secNormal[j].x
+                        + ups[i] * secNormal[j].y).normalized);
+                }
             }
-            for (int e = 0; e < 4; e++)
+            for (int i = 0; i < count - 1; i++)
             {
-                int e1 = (e + 1) % 4;
-                int baseIndex = v.Count;
-                for (int i = 0; i < count; i++)
+                for (int j = 0; j < section; j++)
                 {
-                    float f = count > 1 ? i / (float)(count - 1) : 0f;
-                    v.Add(corners[i, e]); uv.Add(new Vector2(0f, f));
-                    v.Add(corners[i, e1]); uv.Add(new Vector2(1f, f));
-                }
-                for (int i = 0; i < count - 1; i++)
-                {
-                    int a = baseIndex + i * 2, b = a + 2;
-                    t.Add(a); t.Add(a + 1); t.Add(b);
-                    t.Add(a + 1); t.Add(b + 1); t.Add(b);
+                    int a0 = i * ringVerts + j, a1 = a0 + 1;
+                    int b0 = (i + 1) * ringVerts + j, b1 = b0 + 1;
+                    // Même sens que l'ancien ruban (faces sortantes).
+                    t.Add(a0); t.Add(a1); t.Add(b0);
+                    t.Add(a1); t.Add(b1); t.Add(b0);
                 }
             }
-            // Capuchons de bout (sommets propres, UV planaires).
+            // Capuchons de bout en éventail (normale = tangente).
             for (int end = 0; end < 2; end++)
             {
                 int station = end == 0 ? 0 : count - 1;
-                int b = v.Count;
-                for (int k = 0; k < 4; k++)
+                int center = v.Count;
+                v.Add(samples[station]);
+                uv.Add(new Vector2(0.5f, 0.5f));
+                normals.Add(end == 0 ? -tangents[station] : tangents[station]);
+                int ring = v.Count;
+                for (int j = 0; j < section; j++)
                 {
-                    v.Add(corners[station, k]);
-                    uv.Add(new Vector2(k == 0 || k == 3 ? 1f : 0f,
-                        k < 2 ? 1f : 0f));
+                    v.Add(samples[station] + sides[station] * secPos[j].x
+                        + ups[station] * secPos[j].y);
+                    uv.Add(new Vector2(secPos[j].x / Mathf.Max(0.001f, width) + 0.5f,
+                        secPos[j].y / Mathf.Max(0.001f, thickness) + 0.5f));
+                    normals.Add(end == 0 ? -tangents[station] : tangents[station]);
                 }
-                if (end == 0) { t.Add(b); t.Add(b + 2); t.Add(b + 1); t.Add(b); t.Add(b + 3); t.Add(b + 2); }
-                else { t.Add(b); t.Add(b + 1); t.Add(b + 2); t.Add(b); t.Add(b + 2); t.Add(b + 3); }
+                for (int j = 0; j < section; j++)
+                {
+                    int cur = ring + j, next = ring + (j + 1) % section;
+                    if (end == 0) { t.Add(center); t.Add(next); t.Add(cur); }
+                    else { t.Add(center); t.Add(cur); t.Add(next); }
+                }
             }
-            return MakeMesh(meshName, v, t, uv);
+            return MakeMesh(meshName, v, t, uv, false, false, normals);
         }
 
         private static Mesh ConeMesh()
         {
             if (_cone != null) return _cone;
-            // Lathe : base fermée -> flanc -> pointe, normales lisses.
+            // Cône organique 5.0.0 : flanc légèrement convexe (sapin,
+            // bonnet, toit), base biseautée, pointe arrondie — fini le
+            // triangle droit « fait main ». Bbox inchangée (rayon 0,5,
+            // hauteur 1) ; doublon de base = arête du dessous nette.
             Vector2[] profile =
             {
-                new Vector2(0f, -0.5f), new Vector2(0.5f, -0.5f),
-                new Vector2(0.5f, -0.5f), new Vector2(0f, 0.5f)
+                new Vector2(0f, -0.5f), new Vector2(0.44f, -0.5f),
+                new Vector2(0.44f, -0.5f), new Vector2(0.5f, -0.44f),
+                new Vector2(0.43f, -0.30f), new Vector2(0.375f, -0.20f),
+                new Vector2(0.325f, -0.10f), new Vector2(0.285f, 0f),
+                new Vector2(0.24f, 0.10f), new Vector2(0.20f, 0.18f),
+                new Vector2(0.155f, 0.26f), new Vector2(0.12f, 0.33f),
+                new Vector2(0.085f, 0.40f), new Vector2(0.055f, 0.44f),
+                new Vector2(0.03f, 0.485f), new Vector2(0f, 0.5f)
             };
-            _cone = BuildLathe(profile, 24, "PND_Cone");
+            _cone = BuildLathe(profile, 28, "PND_Cone");
             return _cone;
         }
 
@@ -1530,38 +1689,62 @@ namespace PereNoelDash
                 float angle = Mathf.PI * 0.5f + i * Mathf.PI / points;
                 outline[i] = new Vector3(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius, 0f);
             }
+            // Étoile « gemme » biseautée (5.0.0) : anneau médian plein,
+            // faces avant/arrière réduites à 86 % — reflets de facettes
+            // premium au lieu d'une plaque extrudée à arêtes vives.
+            // Bbox inchangée (diamètre 1, épaisseur 0,18).
             const float depth = 0.09f;
+            float[] ringZ = { -depth, 0f, depth };
+            float[] ringScale = { 0.86f, 1f, 0.86f };
             List<Vector3> v = new List<Vector3>();
             List<Vector2> uv = new List<Vector2>();
             List<int> t = new List<int>();
-            // face avant (-Z) et arrière (+Z) en éventail
-            for (int side = 0; side < 2; side++)
+            int[] ringStart = new int[3];
+            for (int ring = 0; ring < 3; ring++)
             {
-                float z = side == 0 ? -depth : depth;
-                int center = v.Count;
-                v.Add(new Vector3(0f, 0f, z));
-                uv.Add(new Vector2(0.5f, 0.5f));
+                ringStart[ring] = v.Count;
                 for (int i = 0; i < outline.Length; i++)
                 {
-                    Vector3 p = outline[i]; p.z = z; v.Add(p);
+                    Vector3 p = outline[i] * ringScale[ring];
+                    p.z = ringZ[ring];
+                    v.Add(p);
+                    uv.Add(new Vector2(p.x + 0.5f, p.y + 0.5f));
+                }
+            }
+            // Biseaux avant -> médian -> arrière (même sens sortant
+            // que l'ancienne tranche).
+            for (int ring = 0; ring < 2; ring++)
+            {
+                for (int i = 0; i < outline.Length; i++)
+                {
+                    int next = (i + 1) % outline.Length;
+                    AddQuad(v, uv, t,
+                        v[ringStart[ring] + i], v[ringStart[ring] + next],
+                        v[ringStart[ring + 1] + next], v[ringStart[ring + 1] + i]);
+                }
+            }
+            // Faces avant (-Z, caméra) et arrière (+Z) en éventail.
+            for (int side = 0; side < 2; side++)
+            {
+                int ring = side == 0 ? 0 : 2;
+                int center = v.Count;
+                v.Add(new Vector3(0f, 0f, ringZ[ring]));
+                uv.Add(new Vector2(0.5f, 0.5f));
+                int fan = v.Count;
+                for (int i = 0; i < outline.Length; i++)
+                {
+                    Vector3 p = outline[i] * ringScale[ring];
+                    p.z = ringZ[ring];
+                    v.Add(p);
                     uv.Add(new Vector2(p.x + 0.5f, p.y + 0.5f));
                 }
                 for (int i = 0; i < outline.Length; i++)
                 {
-                    int cur = center + 1 + i;
-                    int next = center + 1 + (i + 1) % outline.Length;
+                    int cur = fan + i;
+                    int next = fan + (i + 1) % outline.Length;
                     if (side == 0) { t.Add(center); t.Add(next); t.Add(cur); }
                     else { t.Add(center); t.Add(cur); t.Add(next); }
                 }
-            }
-            // tranche
-            for (int i = 0; i < outline.Length; i++)
-            {
-                Vector3 p0 = outline[i];
-                Vector3 p1 = outline[(i + 1) % outline.Length];
-                AddQuad(v, uv, t,
-                    new Vector3(p0.x, p0.y, -depth), new Vector3(p1.x, p1.y, -depth),
-                    new Vector3(p1.x, p1.y, depth), new Vector3(p0.x, p0.y, depth));
             }
             _star = MakeMesh("PND_Star", v, t, uv);
             return _star;
@@ -1573,7 +1756,7 @@ namespace PereNoelDash
                      | (uint)Mathf.RoundToInt(tube * 1000f);
             Mesh cached;
             if (TorusCache.TryGetValue(key, out cached) && cached != null) return cached;
-            const int ringSeg = 28, tubeSeg = 12;
+            const int ringSeg = 32, tubeSeg = 14; // 5.0.0 : arches/anneaux gros plan
             List<Vector3> v = new List<Vector3>();
             List<Vector2> uv = new List<Vector2>();
             List<int> t = new List<int>();
@@ -1605,6 +1788,72 @@ namespace PereNoelDash
                 }
             }
             Mesh mesh = MakeMesh("PND_Torus_" + key, v, t, uv, true);
+            TorusCache[key] = mesh;
+            return mesh;
+        }
+
+        private static Mesh TorusArcMesh(float radius, float tube,
+            float startDeg, float sweepDeg)
+        {
+            sweepDeg = Mathf.Clamp(sweepDeg, 5f, 360f);
+            long key = (1L << 60) | ((long)Mathf.RoundToInt(radius * 1000f) << 42)
+                     | ((long)Mathf.RoundToInt(tube * 1000f) << 28)
+                     | ((long)Mathf.RoundToInt(Mathf.Repeat(startDeg, 360f)) << 14)
+                     | (long)Mathf.RoundToInt(sweepDeg);
+            Mesh cached;
+            if (TorusCache.TryGetValue(key, out cached) && cached != null) return cached;
+            int ringSeg = Mathf.Clamp(
+                Mathf.RoundToInt(32f * sweepDeg / 360f), 4, 32);
+            const int tubeSeg = 14;
+            List<Vector3> v = new List<Vector3>();
+            List<Vector2> uv = new List<Vector2>();
+            List<int> t = new List<int>();
+            for (int i = 0; i <= ringSeg; i++)
+            {
+                float a = (startDeg + sweepDeg * i / ringSeg) * Mathf.Deg2Rad;
+                Vector3 center = new Vector3(Mathf.Cos(a) * radius,
+                    Mathf.Sin(a) * radius, 0f);
+                Vector3 radial = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f);
+                for (int j = 0; j <= tubeSeg; j++)
+                {
+                    float b = j / (float)tubeSeg * Mathf.PI * 2f;
+                    v.Add(center + radial * (Mathf.Cos(b) * tube)
+                        + Vector3.forward * (Mathf.Sin(b) * tube));
+                    uv.Add(new Vector2(i / (float)ringSeg, j / (float)tubeSeg));
+                }
+            }
+            int tubeVerts = tubeSeg + 1;
+            for (int i = 0; i < ringSeg; i++)
+            {
+                for (int j = 0; j < tubeSeg; j++)
+                {
+                    int p0 = i * tubeVerts + j;
+                    int p1 = (i + 1) * tubeVerts + j;
+                    t.Add(p0); t.Add(p1); t.Add(p0 + 1);
+                    t.Add(p0 + 1); t.Add(p1); t.Add(p1 + 1);
+                }
+            }
+            // Capuchons d'extrémité en éventail (sauf anneau fermé).
+            if (sweepDeg < 359f)
+            {
+                for (int end = 0; end < 2; end++)
+                {
+                    float a = (end == 0 ? startDeg
+                        : startDeg + sweepDeg) * Mathf.Deg2Rad;
+                    int center = v.Count;
+                    v.Add(new Vector3(Mathf.Cos(a) * radius,
+                        Mathf.Sin(a) * radius, 0f));
+                    uv.Add(new Vector2(end, 0.5f));
+                    int ring = end == 0 ? 0 : ringSeg * tubeVerts;
+                    for (int j = 0; j < tubeSeg; j++)
+                    {
+                        int cur = ring + j, next = ring + j + 1;
+                        if (end == 0) { t.Add(center); t.Add(next); t.Add(cur); }
+                        else { t.Add(center); t.Add(cur); t.Add(next); }
+                    }
+                }
+            }
+            Mesh mesh = MakeMesh("PND_TorusArc_" + key, v, t, uv, true);
             TorusCache[key] = mesh;
             return mesh;
         }

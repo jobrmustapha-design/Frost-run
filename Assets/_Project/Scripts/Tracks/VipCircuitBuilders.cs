@@ -16,6 +16,15 @@ namespace PereNoelDash
     /// ensuite, groupes animés préfixés Anim_, arrière-plan Far_.
     /// Météo propre par circuit (CircuitCatalog) : pétales dorés à
     /// Paris, jour dégagé à New York, jamais de neige.
+    /// Refonte 5.0 (retour capture) : Paris n'est plus un contre-jour
+    /// sombre — façades crème en rebond doré, globes de réverbère
+    /// sphériques (plus de cylindres blancs « carrés »), platanes
+    /// irréguliers vert chaud éclairés (plus de boules noires),
+    /// trottoirs/reflets au sol et skyline lointaine en profondeur.
+    /// New York : canyon éclairci, verre bleuté réfléchissant,
+    /// skyline lointaine et trottoirs/stationnement lisibles.
+    /// Aucune lumière temps réel, aucun collider : émissif quantifié
+    /// compatible fusion statique + pooling existant inchangé.
     /// </summary>
     public static partial class TrackEnvironmentFactory
     {
@@ -25,6 +34,12 @@ namespace PereNoelDash
         // =====================================================================
         private static void BuildParisProps(Transform t, int variant, System.Random rng)
         {
+            // Sol latéral lisible : trottoirs pierre chaude + reflets
+            // dorés (hors piste, bord interne |x| = 3,95).
+            ParisSidewalks(t);
+            // Profondeur : skyline haussmannienne lointaine des deux
+            // côtés (au-delà de la Seine sur les variantes quais).
+            ParisFarSkyline(t, variant);
             // Rangée haussmannienne à droite sur toutes les variantes :
             // l'avenue parisienne est la signature de fond permanente.
             for (int i = 0; i < 3; i++)
@@ -33,31 +48,40 @@ namespace PereNoelDash
                 HaussmannBuilding(t, new Vector3(8.6f, 0f, z), 1,
                     5.2f + (i % 2) * 0.9f, rng);
             }
-            // Réverbères dorés + platanes des deux côtés de la piste.
+            // Réverbères à globe rond + platanes des deux côtés.
             for (int side = -1; side <= 1; side += 2)
             {
                 ParisLamp(t, new Vector3(side * 4.55f, 0f, -5f));
                 ParisLamp(t, new Vector3(side * 4.55f, 0f, 5f));
-                PlaneTree(t, new Vector3(side * 5.15f, 0f, 0f), 1.0f, rng);
-                PlaneTree(t, new Vector3(side * 5.15f, 0f, -9f), 0.85f, rng);
+                PlaneTree(t, new Vector3(side * 5.25f, 0f, 0f), 1.0f, rng);
+                PlaneTree(t, new Vector3(side * 5.25f, 0f, -9f), 0.85f, rng);
             }
-            // Soleil couchant bas + nuages chauds en arrière-plan.
+            // Soleil couchant bas + nuages chauds volumétriques.
             Transform far = PrimitiveBuilder.Group(t, "Far_ParisSky", Vector3.zero);
-            PrimitiveBuilder.Sphere(far, "SettingSun", new Vector3(-11f, 7.5f, 16f), 4.6f,
-                MaterialLibrary.Get(DesignSystem.Hex(0xFFB36B), 1.6f), Vector3.zero, false);
-            PrimitiveBuilder.Sphere(far, "SunHalo", new Vector3(-11f, 7.5f, 16.4f), 7.2f,
-                MaterialLibrary.GetTransparent(new Color(1f, 0.62f, 0.34f, 0.20f), 0.9f),
+            PrimitiveBuilder.Sphere(far, "SettingSun", new Vector3(-10.5f, 7.8f, 16f), 4.8f,
+                MaterialLibrary.Get(DesignSystem.Hex(0xFFC27A), 1.35f), Vector3.zero, false);
+            PrimitiveBuilder.Sphere(far, "SunHalo", new Vector3(-10.5f, 7.8f, 16.4f), 7.6f,
+                MaterialLibrary.GetTransparent(new Color(1f, 0.66f, 0.36f, 0.18f), 0.9f),
                 Vector3.zero, false);
             for (int i = 0; i < 3; i++)
             {
                 Transform cloud = PrimitiveBuilder.Group(far, "Anim_DuskCloud",
-                    new Vector3(-8f + i * 8f, 10.5f + (i % 2) * 1.6f, 13f + i * 2f));
+                    new Vector3(-8f + i * 8f, 10.8f + (i % 2) * 1.6f, 13f + i * 2f));
                 Material cloudMat = MaterialLibrary.GetTransparent(
-                    new Color(0.98f, 0.72f, 0.62f, 0.55f), 0.35f);
-                PrimitiveBuilder.Sphere(cloud, "CloudPuff", Vector3.zero,
-                    new Vector3(4.6f, 1.15f, 1.6f), cloudMat, Vector3.zero, false);
-                PrimitiveBuilder.Sphere(cloud, "CloudPuffTop", new Vector3(0.9f, 0.45f, 0f),
-                    new Vector3(2.8f, 0.95f, 1.4f), cloudMat, Vector3.zero, false);
+                    new Color(1f, 0.78f, 0.68f, 0.62f), 0.45f);
+                Material cloudShade = MaterialLibrary.GetTransparent(
+                    new Color(0.86f, 0.62f, 0.72f, 0.50f), 0.30f);
+                SmallSphere(cloud, "CloudPuff", Vector3.zero,
+                    new Vector3(4.8f, 1.35f, 1.7f), cloudMat, Vector3.zero, false);
+                SmallSphere(cloud, "CloudPuffTop", new Vector3(0.9f, 0.55f, 0f),
+                    new Vector3(3.0f, 1.15f, 1.5f), cloudMat, Vector3.zero, false);
+                SmallSphere(cloud, "CloudPuffSide", new Vector3(-1.7f, 0.28f, 0.2f),
+                    new Vector3(2.5f, 0.95f, 1.35f), cloudShade, Vector3.zero, false);
+                SmallSphere(cloud, "CloudPuffGold", new Vector3(1.9f, -0.18f, -0.15f),
+                    new Vector3(2.2f, 0.72f, 1.25f),
+                    MaterialLibrary.GetTransparent(
+                        new Color(1f, 0.72f, 0.42f, 0.55f), 0.55f),
+                    Vector3.zero, false);
                 RegisterAnim(cloud, EnvironmentAnimMode.BobY, i * 1.9f, 0.35f, 0.30f);
             }
 
@@ -66,7 +90,7 @@ namespace PereNoelDash
                 case 0: // Signature : Tour Eiffel au-delà de la Seine + pont
                     SeineQuay(t, -1);
                     SeineBridge(t, -2.5f);
-                    EiffelTower(t, new Vector3(-14.5f, 0f, 7.5f), 1.0f);
+                    EiffelTower(t, new Vector3(-13.6f, 0f, 8.0f), 1.05f);
                     HaussmannBuilding(t, new Vector3(-13.5f, 0f, -6.5f), -1, 5.6f, rng);
                     break;
                 case 1: // Avenue : haussmannien des deux côtés, café, kiosque, dôme
@@ -81,7 +105,7 @@ namespace PereNoelDash
                     SeineQuay(t, -1);
                     SeineBridge(t, 3.5f);
                     SeineBarge(t, new Vector3(-10.5f, 0f, -4f));
-                    EiffelTower(t, new Vector3(-15.5f, 0f, 10f), 0.78f);
+                    EiffelTower(t, new Vector3(-14.6f, 0f, 10f), 0.85f);
                     break;
                 default: // Place : arc de triomphe stylisé au-dessus de la piste
                     TriumphalArch(t, 6.5f);
@@ -94,6 +118,110 @@ namespace PereNoelDash
             }
         }
 
+        /// <summary>Trottoirs parisiens : dalles pierre chaude en rebond
+        /// doré, joints, bordure claire et rubans de reflet rasant.
+        /// Bord interne |x| = 3,95 : jamais dans les voies.</summary>
+        private static void ParisSidewalks(Transform t)
+        {
+            Material slab = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0xC7A982), 0.46f, 0f, 0.30f);
+            Material slabAlt = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0xB99B7A), 0.42f, 0f, 0.30f);
+            Material joint = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0x7A6752), 0.35f, 0f, 0.30f);
+            Material reflection = MaterialLibrary.GetTransparent(
+                new Color(1f, 0.70f, 0.38f, 0.30f), 0.85f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    float z = -8.75f + i * 2.5f;
+                    PrimitiveBuilder.Box(t, "ParisSidewalkSlab",
+                        new Vector3(side * 4.90f, 0.025f, z),
+                        new Vector3(1.90f, 0.05f, 2.38f),
+                        i % 2 == 0 ? slab : slabAlt, Vector3.zero, false);
+                    PrimitiveBuilder.Box(t, "ParisSidewalkJoint",
+                        new Vector3(side * 4.90f, 0.055f, z + 1.22f),
+                        new Vector3(1.90f, 0.02f, 0.07f), joint,
+                        Vector3.zero, false);
+                }
+                PrimitiveBuilder.Box(t, "ParisCurbGlow",
+                    new Vector3(side * 4.02f, 0.06f, 0f),
+                    new Vector3(0.14f, 0.05f, SegmentLength),
+                    MaterialLibrary.Get(DesignSystem.Hex(0xFFE0A8), 0.55f),
+                    Vector3.zero, false);
+                for (int i = 0; i < 4; i++)
+                {
+                    PrimitiveBuilder.Box(t, "ParisGroundReflection",
+                        new Vector3(side * 4.78f, 0.065f, -7.5f + i * 5f),
+                        new Vector3(0.62f, 0.02f, 2.7f), reflection,
+                        Vector3.zero, false);
+                }
+            }
+        }
+
+        /// <summary>Skyline parisienne lointaine (Far_, sans ombre) :
+        /// silhouettes mauve-dorées, toits zinc et fenêtres chaudes
+        /// derrière la rangée proche — profondeur, pas un panneau.</summary>
+        private static void ParisFarSkyline(Transform t, int variant)
+        {
+            Transform far = PrimitiveBuilder.Group(t, "Far_ParisSkyline",
+                Vector3.zero);
+            Material facade = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0xC9A58E), 0.38f, 0f, 0.30f);
+            Material facadeAlt = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0xB99AA6), 0.38f, 0f, 0.30f);
+            Material zinc = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0x71869C), 0.55f, 0.30f, 0.30f);
+            Material window = MaterialLibrary.Get(
+                DesignSystem.Hex(0xFFD9A0), 0.85f);
+            bool riverSide = variant == 0 || variant == 2;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = side * (side < 0 && riverSide ? 18.6f : 15.6f);
+                if (side < 0 && riverSide)
+                {
+                    // Rive opposée : socle pierre sous la skyline.
+                    PrimitiveBuilder.Box(far, "FarBank",
+                        new Vector3(x, -0.10f, 0f),
+                        new Vector3(7.5f, 0.35f, SegmentLength),
+                        MaterialLibrary.GetSurface(
+                            PrimitiveBuilder.Hex(0xA98F72), 0.4f, 0f, 0.30f),
+                        Vector3.zero, false);
+                }
+                for (int i = 0; i < 3; i++)
+                {
+                    float z = -8f + i * 8f + (side > 0 ? 1.5f : -1f);
+                    float height = 6.8f + ((i + (side > 0 ? 1 : 0)) % 3) * 1.15f;
+                    Transform b = PrimitiveBuilder.Group(far, "FarHaussmann",
+                        new Vector3(x, 0f, z), new Vector3(0f, side * 90f, 0f));
+                    PrimitiveBuilder.Box(b, "FarBody",
+                        new Vector3(0f, height * 0.5f, 0f),
+                        new Vector3(6.6f, height, 3.6f),
+                        i % 2 == 0 ? facade : facadeAlt,
+                        Vector3.zero, false);
+                    PrimitiveBuilder.Wedge(b, "FarZincRoof",
+                        new Vector3(0f, height + 0.62f, -0.85f),
+                        new Vector3(6.8f, 1.3f, 1.9f), zinc,
+                        new Vector3(0f, 180f, 0f), false);
+                    PrimitiveBuilder.Wedge(b, "FarZincRoofBack",
+                        new Vector3(0f, height + 0.62f, 0.85f),
+                        new Vector3(6.8f, 1.3f, 1.9f), zinc,
+                        Vector3.zero, false);
+                    for (int row = 0; row < 4; row++)
+                    for (int col = 0; col < 4; col++)
+                    {
+                        if ((row * 4 + col + i) % 3 == 0) continue;
+                        PrimitiveBuilder.Box(b, "FarWindow",
+                            new Vector3(-2.35f + col * 1.55f,
+                                1.35f + row * 1.45f, -1.84f),
+                            new Vector3(0.52f, 0.82f, 0.06f), window,
+                            Vector3.zero, false);
+                    }
+                }
+            }
+        }
+
         /// <summary>Immeuble haussmannien : pierre claire, balcons filants,
         /// fenêtres chaudes, toit zinc mansardé + cheminées. Face piste.</summary>
         private static void HaussmannBuilding(Transform parent, Vector3 pos, int side,
@@ -101,64 +229,166 @@ namespace PereNoelDash
         {
             Transform b = PrimitiveBuilder.Group(parent, "Haussmann", pos,
                 new Vector3(0f, side * 90f, 0f));
-            Material stone = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xE8D9B8));
-            Material stoneDark = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xD8C49C));
-            Material zinc = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x5A6B7E), 0.55f, 0.25f);
-            Material zincDark = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x46566B), 0.5f, 0.25f);
-            // Corps + soubassement + corniches d'étage.
+            // Rebond doré du crépuscule : albédo crème clair SANS texture
+            // pierre (qui multipliait 0,62-1,0 et noircissait la façade
+            // en contre-jour) + émission 0,30 calibrée pour survivre à
+            // la quantification du merger (palier 0,5) sans brûler.
+            int[] facadeTones = { 0xF2DFBA, 0xEFD3AC, 0xF5E7C8 };
+            Material stone = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(facadeTones[rng.Next(facadeTones.Length)]),
+                0.44f, 0f, 0.30f);
+            Material stoneLight = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0xFFF0D2), 0.46f, 0f, 0.30f);
+            Material stoneDark = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0xD9BE92), 0.42f, 0f, 0.30f);
+            Material zinc = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0x8298AE), 0.62f, 0.32f, 0.30f);
+            Material zincDark = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0x647A92), 0.58f, 0.32f, 0.30f);
+            Material windowWarm = MaterialLibrary.Get(
+                DesignSystem.Hex(0xFFCE82), 1.15f);
+            Material windowSoft = MaterialLibrary.Get(
+                DesignSystem.Hex(0xFFE3B3), 0.85f);
+            Material windowDark = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0x5E7A9E), 0.88f, 0.12f, 0.30f);
+            Material rail = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0x4A4038), 0.5f, 0.35f, 0.30f);
+            Material shutter = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0x6E8A9E), 0.5f, 0f, 0.30f);
+            // Corps + soubassement + pilastres verticaux (rythme façade).
             PrimitiveBuilder.Box(b, "Body", new Vector3(0f, height * 0.5f, 0f),
                 new Vector3(6.4f, height, 3.4f), stone);
             PrimitiveBuilder.Box(b, "Base", new Vector3(0f, 0.45f, -0.06f),
                 new Vector3(6.55f, 0.9f, 3.55f), stoneDark);
+            for (int i = 0; i < 6; i++)
+            {
+                PrimitiveBuilder.Box(b, "Pilaster",
+                    new Vector3(-3.05f + i * 1.22f, height * 0.52f, -1.73f),
+                    new Vector3(0.20f, height - 0.7f, 0.10f), stoneLight,
+                    Vector3.zero, false);
+            }
+            // Rez-de-chaussée : vitrines chaudes + auvents génériques.
+            Material awning = PrimitiveBuilder.MatHex(
+                rng.Next(2) == 0 ? 0x9E3A44 : 0x2E6E62, 0.30f);
+            for (int i = 0; i < 4; i++)
+            {
+                float x = -2.35f + i * 1.57f;
+                PrimitiveBuilder.Box(b, "ShopWindow",
+                    new Vector3(x, 0.62f, -1.80f),
+                    new Vector3(1.18f, 1.05f, 0.07f), windowSoft,
+                    Vector3.zero, false);
+                PrimitiveBuilder.Box(b, "ShopMullion",
+                    new Vector3(x, 0.62f, -1.85f),
+                    new Vector3(0.06f, 1.05f, 0.04f), rail,
+                    Vector3.zero, false);
+                PrimitiveBuilder.Box(b, "ShopAwning",
+                    new Vector3(x, 1.28f, -1.98f),
+                    new Vector3(1.34f, 0.07f, 0.52f), awning,
+                    new Vector3(22f, 0f, 0f), false);
+            }
             int floors = Mathf.Max(3, Mathf.RoundToInt(height / 1.45f));
-            Material windowWarm = MaterialLibrary.Get(DesignSystem.Hex(0xFFD9A0), 1.35f);
-            Material windowDark = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x2E3A52), 0.8f);
-            Material rail = PrimitiveBuilder.MatHex(0x2B2B33);
             for (int f = 0; f < floors; f++)
             {
-                float y = 1.25f + f * 1.42f;
+                float y = 2.05f + f * 1.38f;
                 if (y > height - 0.55f) break;
-                // Corniche + balcon filant (dalle + garde-corps ajouré simplifié).
-                PrimitiveBuilder.Box(b, "Cornice", new Vector3(0f, y - 0.62f, -1.74f),
-                    new Vector3(6.5f, 0.13f, 0.14f), stoneDark, Vector3.zero, false);
-                PrimitiveBuilder.Box(b, "BalconySlab", new Vector3(0f, y - 0.52f, -1.86f),
-                    new Vector3(6.3f, 0.09f, 0.34f), stoneDark, Vector3.zero, false);
-                PrimitiveBuilder.Box(b, "BalconyRail", new Vector3(0f, y - 0.22f, -2.0f),
-                    new Vector3(6.3f, 0.05f, 0.05f), rail, Vector3.zero, false);
+                // Corniche + balcon filant : dalle, lisses et barreaux.
+                PrimitiveBuilder.Box(b, "Cornice", new Vector3(0f, y - 0.66f, -1.76f),
+                    new Vector3(6.5f, 0.14f, 0.16f), stoneLight, Vector3.zero, false);
+                PrimitiveBuilder.Box(b, "BalconySlab", new Vector3(0f, y - 0.55f, -1.90f),
+                    new Vector3(6.3f, 0.09f, 0.38f), stoneDark, Vector3.zero, false);
+                PrimitiveBuilder.Box(b, "BalconyRailTop", new Vector3(0f, y - 0.16f, -2.06f),
+                    new Vector3(6.3f, 0.055f, 0.055f), rail, Vector3.zero, false);
+                PrimitiveBuilder.Box(b, "BalconyRailLow", new Vector3(0f, y - 0.46f, -2.06f),
+                    new Vector3(6.3f, 0.04f, 0.04f), rail, Vector3.zero, false);
+                for (int bar = 0; bar < 13; bar++)
+                {
+                    PrimitiveBuilder.Box(b, "BalconyBar",
+                        new Vector3(-3.0f + bar * 0.5f, y - 0.31f, -2.06f),
+                        new Vector3(0.035f, 0.32f, 0.035f), rail,
+                        Vector3.zero, false);
+                }
                 for (int w = 0; w < 5; w++)
                 {
-                    float x = -2.55f + w * 1.28f;
-                    bool lit = rng.NextDouble() < 0.55;
-                    PrimitiveBuilder.Box(b, "Window", new Vector3(x, y, -1.72f),
-                        new Vector3(0.62f, 1.02f, 0.06f),
-                        lit ? windowWarm : windowDark, Vector3.zero, false);
-                    PrimitiveBuilder.Box(b, "WindowArch", new Vector3(x, y + 0.56f, -1.72f),
-                        new Vector3(0.62f, 0.14f, 0.06f), stoneDark, Vector3.zero, false);
+                    float x = -2.45f + w * 1.22f;
+                    double roll = rng.NextDouble();
+                    Material glass = roll < 0.58f ? windowWarm
+                        : roll < 0.78f ? windowSoft : windowDark;
+                    // Encadrement clair + fenêtre + meneaux + linteau.
+                    PrimitiveBuilder.Box(b, "WindowFrame",
+                        new Vector3(x, y, -1.735f),
+                        new Vector3(0.78f, 1.16f, 0.07f), stoneLight,
+                        Vector3.zero, false);
+                    PrimitiveBuilder.Box(b, "Window", new Vector3(x, y, -1.775f),
+                        new Vector3(0.62f, 1.02f, 0.06f), glass,
+                        Vector3.zero, false);
+                    PrimitiveBuilder.Box(b, "WindowMullionV",
+                        new Vector3(x, y, -1.81f),
+                        new Vector3(0.045f, 1.02f, 0.03f), rail,
+                        Vector3.zero, false);
+                    PrimitiveBuilder.Box(b, "WindowMullionH",
+                        new Vector3(x, y + 0.12f, -1.81f),
+                        new Vector3(0.62f, 0.045f, 0.03f), rail,
+                        Vector3.zero, false);
+                    PrimitiveBuilder.Box(b, "WindowArch",
+                        new Vector3(x, y + 0.64f, -1.75f),
+                        new Vector3(0.86f, 0.15f, 0.09f), stoneDark,
+                        Vector3.zero, false);
+                    // Volets bleu-gris sur une fenêtre sur deux.
+                    if ((w + f) % 2 == 0)
+                    {
+                        for (int sh = -1; sh <= 1; sh += 2)
+                            PrimitiveBuilder.Box(b, "Shutter",
+                                new Vector3(x + sh * 0.52f, y, -1.74f),
+                                new Vector3(0.24f, 1.05f, 0.05f), shutter,
+                                Vector3.zero, false);
+                    }
+                    // Jardinière fleurie au balcon (touche couleur).
+                    if (roll < 0.45f)
+                    {
+                        PrimitiveBuilder.Box(b, "FlowerBox",
+                            new Vector3(x, y - 0.48f, -2.02f),
+                            new Vector3(0.66f, 0.16f, 0.20f),
+                            MaterialLibrary.GetFoliage(
+                                PrimitiveBuilder.Hex(0x6E9E4A)),
+                            Vector3.zero, false);
+                        SmallSphere(b, "FlowerBoxBloom",
+                            new Vector3(x, y - 0.34f, -2.04f),
+                            new Vector3(0.62f, 0.24f, 0.24f),
+                            MaterialLibrary.Get(DesignSystem.Hex(
+                                w % 2 == 0 ? 0xFF8FA8 : 0xFFD166), 0.55f),
+                            Vector3.zero, false);
+                    }
                 }
             }
-            // Toit mansardé zinc : pente avant (coin), faîtage, lucarnes, cheminées.
+            // Toit mansardé zinc clair : pentes, gouttière dorée,
+            // faîtage, lucarnes éclairées, cheminées + pots.
             PrimitiveBuilder.Wedge(b, "MansardFront", new Vector3(0f, height + 0.55f, -0.95f),
                 new Vector3(6.5f, 1.15f, 1.7f), zinc, new Vector3(0f, 180f, 0f));
             PrimitiveBuilder.Wedge(b, "MansardBack", new Vector3(0f, height + 0.55f, 0.95f),
                 new Vector3(6.5f, 1.15f, 1.7f), zincDark);
+            PrimitiveBuilder.Box(b, "Gutter", new Vector3(0f, height + 0.02f, -1.84f),
+                new Vector3(6.55f, 0.10f, 0.14f),
+                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.35f),
+                Vector3.zero, false);
             PrimitiveBuilder.Box(b, "Ridge", new Vector3(0f, height + 1.16f, 0f),
                 new Vector3(6.5f, 0.14f, 0.55f), zincDark, Vector3.zero, false);
             for (int i = 0; i < 3; i++)
             {
                 float x = -2.1f + i * 2.1f;
                 PrimitiveBuilder.Box(b, "Dormer", new Vector3(x, height + 0.42f, -1.62f),
-                    new Vector3(0.55f, 0.72f, 0.30f), stone, Vector3.zero, false);
-                PrimitiveBuilder.Box(b, "DormerWindow", new Vector3(x, height + 0.42f, -1.79f),
-                    new Vector3(0.38f, 0.52f, 0.05f), windowWarm, Vector3.zero, false);
-                PrimitiveBuilder.Pyramid(b, "DormerRoof", new Vector3(x, height + 0.92f, -1.62f),
-                    new Vector3(0.68f, 0.34f, 0.42f), zincDark, Vector3.zero, false);
+                    new Vector3(0.58f, 0.76f, 0.32f), stoneLight, Vector3.zero, false);
+                PrimitiveBuilder.Box(b, "DormerWindow", new Vector3(x, height + 0.42f, -1.80f),
+                    new Vector3(0.40f, 0.54f, 0.05f), windowWarm, Vector3.zero, false);
+                PrimitiveBuilder.Pyramid(b, "DormerRoof", new Vector3(x, height + 0.94f, -1.62f),
+                    new Vector3(0.72f, 0.36f, 0.44f), zincDark, Vector3.zero, false);
                 PrimitiveBuilder.Box(b, "Chimney", new Vector3(x + 0.7f, height + 1.45f, 0.25f),
                     new Vector3(0.42f, 0.85f, 0.42f),
-                    MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xC9A186)),
+                    MaterialLibrary.GetSurface(
+                        PrimitiveBuilder.Hex(0xD9A186), 0.45f, 0f, 0.30f),
                     Vector3.zero, false);
                 PrimitiveBuilder.Cylinder(b, "ChimneyPot",
                     new Vector3(x + 0.7f, height + 1.98f, 0.25f), 0.11f, 0.28f,
-                    PrimitiveBuilder.MatHex(0xA85B3F), Vector3.zero, false);
+                    PrimitiveBuilder.MatHex(0xC06A44, 0.30f), Vector3.zero, false);
             }
         }
 
@@ -170,9 +400,23 @@ namespace PereNoelDash
             Transform tower = PrimitiveBuilder.Group(parent, "Far_EiffelTower", pos,
                 new Vector3(0f, 18f, 0f));
             tower.localScale = Vector3.one * scale;
-            Material iron = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x6E4A2F), 0.45f, 0.35f);
-            Material ironDark = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x54371F), 0.4f, 0.35f);
+            Material iron = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x9A6A3E), 0.48f, 0.35f, 0.35f);
+            Material ironDark = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x7A5230), 0.44f, 0.35f, 0.35f);
             Material gold = MaterialLibrary.Get(DesignSystem.PremiumGold, 1.5f);
+            // Socle Champ-de-Mars : pelouse + allées dorées, la tour
+            // ne flotte plus sur l'eau/le vide au bord du segment.
+            PrimitiveBuilder.Box(tower, "EiffelPlinth", new Vector3(0f, -0.14f, 0f),
+                new Vector3(8.6f, 0.30f, 8.6f),
+                MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x7A9E5A),
+                    0.4f, 0f, 0.30f), Vector3.zero, false);
+            PrimitiveBuilder.Box(tower, "EiffelPlinthPath", new Vector3(0f, 0.03f, 0f),
+                new Vector3(1.5f, 0.06f, 8.6f),
+                MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xE8D2A4),
+                    0.45f, 0f, 0.30f), Vector3.zero, false);
+            PrimitiveBuilder.Box(tower, "EiffelPlinthPathCross",
+                new Vector3(0f, 0.03f, 0f), new Vector3(8.6f, 0.06f, 1.5f),
+                MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xE8D2A4),
+                    0.45f, 0f, 0.30f), Vector3.zero, false);
             // Profil : demi-largeur à chaque hauteur (courbe signature).
             float[] heights = { 0f, 2.6f, 5.2f, 7.6f, 10.2f, 12.6f, 14.6f };
             float[] half = { 3.1f, 2.35f, 1.62f, 1.12f, 0.72f, 0.42f, 0.20f };
@@ -186,7 +430,7 @@ namespace PereNoelDash
                     Vector3 to = new Vector3(sx * half[level + 1], heights[level + 1],
                         sz * half[level + 1]);
                     PrimitiveBuilder.CapsuleBetween(tower, "EiffelPillar", from, to,
-                        0.34f - level * 0.03f, level % 2 == 0 ? iron : ironDark, false);
+                        0.42f - level * 0.035f, level % 2 == 0 ? iron : ironDark, false);
                 }
                 // Anneau horizontal + croisillons des 4 faces.
                 float y0 = heights[level], y1 = heights[level + 1];
@@ -200,11 +444,11 @@ namespace PereNoelDash
                     Vector3 br = dir * h0 + sideDir * h0 + Vector3.up * y0;
                     Vector3 tl = dir * h1 - sideDir * h1 + Vector3.up * y1;
                     Vector3 tr = dir * h1 + sideDir * h1 + Vector3.up * y1;
-                    PrimitiveBuilder.CapsuleBetween(tower, "EiffelCross", bl, tr, 0.10f,
+                    PrimitiveBuilder.CapsuleBetween(tower, "EiffelCross", bl, tr, 0.13f,
                         ironDark, false);
-                    PrimitiveBuilder.CapsuleBetween(tower, "EiffelCross", br, tl, 0.10f,
+                    PrimitiveBuilder.CapsuleBetween(tower, "EiffelCross", br, tl, 0.13f,
                         ironDark, false);
-                    PrimitiveBuilder.CapsuleBetween(tower, "EiffelRing", bl, br, 0.12f,
+                    PrimitiveBuilder.CapsuleBetween(tower, "EiffelRing", bl, br, 0.15f,
                         iron, false);
                 }
             }
@@ -222,7 +466,7 @@ namespace PereNoelDash
                     float lift = Mathf.Sin(u * Mathf.PI) * 2.5f;
                     arc[i] = dir * 2.95f + sideDir * lateral + Vector3.up * (0.25f + lift);
                 }
-                PrimitiveBuilder.Tube(tower, "EiffelArch", arc, 0.17f, iron, 8, false);
+                PrimitiveBuilder.Tube(tower, "EiffelArch", arc, 0.22f, iron, 8, false);
             }
             // Étages : dalles + garde-corps dorés + fenêtres chaudes.
             float[] deckY = { 5.2f, 10.2f };
@@ -255,15 +499,30 @@ namespace PereNoelDash
                 MaterialLibrary.GetTransparent(new Color(1f, 0.78f, 0.35f, 0.22f), 1.2f),
                 Vector3.zero, false);
             RegisterAnim(beacon, EnvironmentAnimMode.PulseScale, 0f, 0.8f, 0.9f);
-            // Scintillement doré le long des piliers (ampoules du soir).
-            for (int i = 0; i < 14; i++)
+            // Contour illuminé : ampoules dorées sur les 4 arêtes du
+            // profil signature (lisible de loin, scintillement du soir).
+            for (int level = 0; level < heights.Length; level++)
             {
-                float y = 0.8f + i * 1.0f;
-                float h = Mathf.Lerp(2.9f, 0.35f, y / 14.6f);
+                for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                {
+                    SmallSphere(tower, "EiffelContourLight",
+                        new Vector3(sx * half[level], heights[level] + 0.15f,
+                            sz * half[level]),
+                        0.30f, MaterialLibrary.GetPulsing(
+                            DesignSystem.Hex(0xFFD98A),
+                            (level * 4 + (sx > 0 ? 1 : 0) + (sz > 0 ? 2 : 0)) * 0.07f,
+                            2.0f, 2.2f, 0.5f), Vector3.zero, false);
+                }
+            }
+            for (int i = 0; i < 10; i++)
+            {
+                float y = 1.2f + i * 1.35f;
+                float h = Mathf.Lerp(2.75f, 0.42f, y / 14.6f);
                 float angle = i * 2.4f;
                 SmallSphere(tower, "EiffelSparkle",
                     new Vector3(Mathf.Cos(angle) * h, y, Mathf.Sin(angle) * h),
-                    0.20f, MaterialLibrary.GetPulsing(DesignSystem.Hex(0xFFD98A),
+                    0.24f, MaterialLibrary.GetPulsing(DesignSystem.Hex(0xFFE3B3),
                         i * 0.31f, 2.0f, 2.2f, 0.5f), Vector3.zero, false);
             }
         }
@@ -273,25 +532,34 @@ namespace PereNoelDash
         private static void SeineQuay(Transform t, int side)
         {
             Material water = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0x2E4A72), 0.92f, 0.1f, 0.12f);
+                PrimitiveBuilder.Hex(0x3E6E9E), 0.94f, 0.1f, 0.30f);
             PrimitiveBuilder.Box(t, "SeineWater", new Vector3(side * 11.8f, -0.34f, 0f),
                 new Vector3(11.5f, 0.22f, SegmentLength), water, Vector3.zero, false);
             // Reflets du couchant : rubans dorés rasants sur l'eau.
             Material reflection = MaterialLibrary.GetTransparent(
-                new Color(1f, 0.66f, 0.34f, 0.42f), 0.9f);
-            for (int i = 0; i < 5; i++)
+                new Color(1f, 0.70f, 0.38f, 0.50f), 1.0f);
+            for (int i = 0; i < 8; i++)
             {
                 PrimitiveBuilder.Box(t, "SeineReflection",
-                    new Vector3(side * (8.2f + (i % 3) * 1.7f), -0.20f, -8f + i * 4f),
-                    new Vector3(0.55f, 0.05f, 2.6f), reflection, Vector3.zero, false);
+                    new Vector3(side * (7.9f + (i % 4) * 1.55f), -0.20f,
+                        -8.75f + i * 2.5f),
+                    new Vector3(0.62f, 0.05f, 1.9f), reflection,
+                    Vector3.zero, false);
             }
+            // Reflet vertical de la Tour/des lampes : colonne dorée.
+            PrimitiveBuilder.Box(t, "SeineTowerReflection",
+                new Vector3(side * 10.6f, -0.19f, 6.5f),
+                new Vector3(1.15f, 0.05f, 5.5f),
+                MaterialLibrary.GetTransparent(
+                    new Color(1f, 0.76f, 0.42f, 0.36f), 1.0f),
+                Vector3.zero, false);
             // Mur de quai + parapet pierre + anneaux d'amarrage.
-            Material quayStone = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0x9A8B76));
+            Material quayStone = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xB8A284), 0.45f, 0f, 0.30f);
             PrimitiveBuilder.Box(t, "QuayWall", new Vector3(side * 6.05f, -0.18f, 0f),
                 new Vector3(0.55f, 0.85f, SegmentLength), quayStone);
             PrimitiveBuilder.Box(t, "QuayParapet", new Vector3(side * 5.85f, 0.42f, 0f),
                 new Vector3(0.34f, 0.42f, SegmentLength),
-                MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xB4A488)));
+                MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xD2BC96), 0.46f, 0f, 0.30f));
             for (int i = 0; i < 4; i++)
             {
                 PrimitiveBuilder.Torus(t, "MooringRing",
@@ -312,8 +580,8 @@ namespace PereNoelDash
         {
             Transform bridge = PrimitiveBuilder.Group(t, "SeineBridge",
                 new Vector3(-11.5f, 0f, z));
-            Material stone = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xC4B096));
-            Material stoneDark = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xA89474));
+            Material stone = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xE2CCA6), 0.46f, 0f, 0.30f);
+            Material stoneDark = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xC6AC82), 0.44f, 0f, 0.30f);
             // Tablier + parapets.
             PrimitiveBuilder.Box(bridge, "BridgeDeck", new Vector3(0f, 1.55f, 0f),
                 new Vector3(12.5f, 0.42f, 2.6f), stone);
@@ -379,7 +647,7 @@ namespace PereNoelDash
         private static void SeineBarge(Transform t, Vector3 pos)
         {
             Transform barge = PrimitiveBuilder.Group(t, "Anim_SeineBarge", pos);
-            Material hull = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x3A4A5E), 0.5f, 0.2f);
+            Material hull = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x4E6A86), 0.55f, 0.2f, 0.30f);
             PrimitiveBuilder.Box(barge, "BargeHull", new Vector3(0f, 0.02f, 0f),
                 new Vector3(2.5f, 0.72f, 7.6f), hull);
             PrimitiveBuilder.Wedge(barge, "BargeBow", new Vector3(0f, 0.02f, 4.35f),
@@ -391,7 +659,7 @@ namespace PereNoelDash
             // Cabine éclairée + toit + cheminée fumante douce.
             PrimitiveBuilder.Box(barge, "BargeCabin", new Vector3(0f, 1.05f, -2.7f),
                 new Vector3(1.9f, 1.1f, 1.7f),
-                MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xE8D9B8)));
+                MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xF2DFBA), 0.44f, 0f, 0.30f));
             PrimitiveBuilder.Box(barge, "BargeCabinRoof", new Vector3(0f, 1.68f, -2.7f),
                 new Vector3(2.1f, 0.16f, 1.9f), PrimitiveBuilder.MatHex(0x5A6B7E),
                 Vector3.zero, false);
@@ -430,8 +698,8 @@ namespace PereNoelDash
         {
             Transform arch = PrimitiveBuilder.Group(t, "TriumphalArch",
                 new Vector3(0f, 0f, z));
-            Material stone = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xE3D2AC));
-            Material stoneDark = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xC9B184));
+            Material stone = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xF0DCB2), 0.46f, 0f, 0.30f);
+            Material stoneDark = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xD8BE92), 0.44f, 0f, 0.30f);
             for (int side = -1; side <= 1; side += 2)
             {
                 PrimitiveBuilder.Box(arch, "ArchPillar",
@@ -496,70 +764,119 @@ namespace PereNoelDash
                 Vector3.zero, false);
         }
 
-        /// <summary>Réverbère parisien : fût cannelé, lanterne vitrée dorée,
-        /// halo chaud. Origine au sol (ou au tablier pour le pont).</summary>
+        /// <summary>Réverbère parisien à GLOBE ROND (retour capture :
+        /// l'ancien cylindre émissif saturé lisait comme un carré
+        /// blanc) : sphère dorée chaude non brûlée, cœur lumineux,
+        /// anneaux de cage, chapeau conique, halo contenu.</summary>
         private static void ParisLamp(Transform parent, Vector3 pos)
         {
             Transform lamp = PrimitiveBuilder.Group(parent, "ParisLamp", pos);
-            Material iron = PrimitiveBuilder.MatHex(0x2E3A3A);
+            Material iron = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0x3E4A4A), 0.5f, 0.3f, 0.30f);
+            Material brass = MaterialLibrary.GetMetallic(
+                DesignSystem.PremiumGold, 0.35f);
             PrimitiveBuilder.Cylinder(lamp, "LampBase", new Vector3(0f, 0.22f, 0f),
-                0.17f, 0.44f, iron, Vector3.zero, false);
+                0.18f, 0.44f, iron, Vector3.zero, false);
+            PrimitiveBuilder.Cylinder(lamp, "LampBaseRing", new Vector3(0f, 0.46f, 0f),
+                0.13f, 0.10f, brass, Vector3.zero, false);
             PrimitiveBuilder.Cylinder(lamp, "LampPost", new Vector3(0f, 1.65f, 0f),
                 0.065f, 2.9f, iron, Vector3.zero, false);
             PrimitiveBuilder.Torus(lamp, "LampCollar", new Vector3(0f, 1.15f, 0f),
-                0.10f, 0.035f, MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.4f),
-                new Vector3(90f, 0f, 0f), false);
-            PrimitiveBuilder.Cylinder(lamp, "LampGlass", new Vector3(0f, 3.28f, 0f),
-                0.21f, 0.52f, MaterialLibrary.Get(DesignSystem.Hex(0xFFD98A), 2.1f),
+                0.10f, 0.035f, brass, new Vector3(90f, 0f, 0f), false);
+            PrimitiveBuilder.Torus(lamp, "LampCollarTop", new Vector3(0f, 2.72f, 0f),
+                0.09f, 0.032f, brass, new Vector3(90f, 0f, 0f), false);
+            // Globe sphérique doré : silhouette ronde de tous les angles,
+            // émission contenue (1,15) pour garder le modelé + cœur.
+            PrimitiveBuilder.Sphere(lamp, "LampGlobe", new Vector3(0f, 3.22f, 0f),
+                0.62f, MaterialLibrary.Get(DesignSystem.Hex(0xFFCE82), 1.15f),
                 Vector3.zero, false);
-            PrimitiveBuilder.Cone(lamp, "LampCap", new Vector3(0f, 3.72f, 0f),
-                0.34f, 0.38f, iron, Vector3.zero, false);
-            PrimitiveBuilder.Sphere(lamp, "LampFinial", new Vector3(0f, 3.98f, 0f), 0.13f,
-                MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.7f),
+            SmallSphere(lamp, "LampCore", new Vector3(0f, 3.22f, 0f), 0.30f,
+                MaterialLibrary.Get(DesignSystem.Hex(0xFFF0C8), 1.65f),
                 Vector3.zero, false);
-            PrimitiveBuilder.Sphere(lamp, "LampHalo", new Vector3(0f, 3.28f, 0f), 1.05f,
-                MaterialLibrary.GetTransparent(new Color(1f, 0.78f, 0.42f, 0.16f), 1.0f),
+            // Cage : anneau équatorial + méridien, lecture « lanterne ».
+            PrimitiveBuilder.Torus(lamp, "LampGlobeRing", new Vector3(0f, 3.22f, 0f),
+                0.315f, 0.028f, brass, new Vector3(90f, 0f, 0f), false);
+            PrimitiveBuilder.Torus(lamp, "LampGlobeMeridian",
+                new Vector3(0f, 3.22f, 0f), 0.315f, 0.024f, brass,
                 Vector3.zero, false);
-            PrimitiveBuilder.Disc(lamp, "LampPool", new Vector3(0f, 0.03f, 0f), 0.95f, 0.03f,
-                MaterialLibrary.GetTransparent(new Color(1f, 0.78f, 0.42f, 0.20f), 0.7f));
+            PrimitiveBuilder.Cone(lamp, "LampCap", new Vector3(0f, 3.68f, 0f),
+                0.40f, 0.40f, iron, Vector3.zero, false);
+            PrimitiveBuilder.Sphere(lamp, "LampFinial", new Vector3(0f, 3.96f, 0f), 0.14f,
+                brass, Vector3.zero, false);
+            // Halo contenu + flaque de lumière au sol (reflet trottoir).
+            SmallSphere(lamp, "LampHalo", new Vector3(0f, 3.22f, 0f), 1.25f,
+                MaterialLibrary.GetTransparent(
+                    new Color(1f, 0.76f, 0.42f, 0.13f), 0.9f),
+                Vector3.zero, false);
+            PrimitiveBuilder.Disc(lamp, "LampPool", new Vector3(0f, 0.07f, 0f),
+                1.05f, 0.03f, MaterialLibrary.GetTransparent(
+                    new Color(1f, 0.76f, 0.42f, 0.22f), 0.75f));
         }
 
-        /// <summary>Platane d'alignement : tronc, couronne taillée en
-        /// sphères feuillues chaudes, grille d'arbre au sol.</summary>
+        /// <summary>Platane d'alignement (retour capture : plus de
+        /// « boule noire ») : tronc/branches visibles, couronne
+        /// IRRÉGULIÈRE en lobes vert chaud éclairés par le couchant,
+        /// lobes dorés côté lumière, grille d'arbre au sol.</summary>
         private static void PlaneTree(Transform parent, Vector3 pos, float scale,
             System.Random rng)
         {
             Transform tree = PrimitiveBuilder.Group(parent, "PlaneTree", pos,
                 new Vector3(0f, (float)rng.NextDouble() * 360f, 0f));
             tree.localScale = Vector3.one * scale;
-            Material bark = MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x7A6A52));
+            Material bark = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0x9A7E5E), 0.42f, 0f, 0.30f);
             PrimitiveBuilder.Cylinder(tree, "Trunk", new Vector3(0f, 1.15f, 0f),
                 0.17f, 2.3f, bark);
-            for (int i = 0; i < 3; i++)
+            PrimitiveBuilder.Cylinder(tree, "TrunkFlare", new Vector3(0f, 0.18f, 0f),
+                0.26f, 0.36f, bark, Vector3.zero, false);
+            for (int i = 0; i < 4; i++)
             {
-                float a = i / 3f * Mathf.PI * 2f + 0.5f;
+                float a = i / 4f * Mathf.PI * 2f + 0.5f;
                 PrimitiveBuilder.CapsuleBetween(tree, "Branch",
-                    new Vector3(0f, 2.15f, 0f),
-                    new Vector3(Mathf.Cos(a) * 0.85f, 2.95f, Mathf.Sin(a) * 0.85f),
-                    0.16f, bark, false);
+                    new Vector3(0f, 2.05f, 0f),
+                    new Vector3(Mathf.Cos(a) * 0.95f, 3.0f, Mathf.Sin(a) * 0.95f),
+                    0.17f, bark, false);
             }
-            Material leaf = MaterialLibrary.GetFoliage(PrimitiveBuilder.Hex(0x4A7A3A));
-            Material leafWarm = MaterialLibrary.GetFoliage(PrimitiveBuilder.Hex(0x6B8A3A));
-            PrimitiveBuilder.Sphere(tree, "Canopy", new Vector3(0f, 3.45f, 0f),
-                new Vector3(2.15f, 1.65f, 2.15f), leaf);
-            PrimitiveBuilder.Sphere(tree, "CanopyTop", new Vector3(0.35f, 4.15f, 0.2f),
-                new Vector3(1.45f, 1.05f, 1.45f), leafWarm);
-            for (int i = 0; i < 5; i++)
+            // Verts chauds clairs sans texture feuillage assombrissante
+            // (0,58-1,0) : la couronne reste verte au crépuscule.
+            Material leaf = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0x5E9E4A), 0.34f, 0f, 0.30f);
+            Material leafWarm = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0x7FAE4E), 0.34f, 0f, 0.30f);
+            Material leafGold = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0xA8B85A), 0.36f, 0f, 0.30f);
+            // Lobes décalés/asymétriques (SmallSphere basse résolution,
+            // fusionnés ensuite) : silhouette taillée mais organique.
+            SmallSphere(tree, "CanopyMain", new Vector3(0f, 3.55f, 0f),
+                new Vector3(2.05f, 1.45f, 2.05f), leaf, Vector3.zero, false);
+            SmallSphere(tree, "CanopyTop", new Vector3(0.42f, 4.22f, 0.18f),
+                new Vector3(1.35f, 0.95f, 1.35f), leafGold, Vector3.zero, false);
+            SmallSphere(tree, "CanopyLow", new Vector3(-0.55f, 3.05f, -0.35f),
+                new Vector3(1.25f, 0.85f, 1.25f), leafWarm, Vector3.zero, false);
+            for (int i = 0; i < 6; i++)
             {
-                float a = i / 5f * Mathf.PI * 2f;
+                float a = i / 6f * Mathf.PI * 2f + 0.35f;
+                float r = 0.92f + (i % 2) * 0.16f;
                 SmallSphere(tree, "CanopyCluster",
-                    new Vector3(Mathf.Cos(a) * 0.88f, 3.15f + (i % 2) * 0.42f,
-                        Mathf.Sin(a) * 0.88f),
-                    new Vector3(0.92f, 0.68f, 0.92f), i % 2 == 0 ? leafWarm : leaf,
+                    new Vector3(Mathf.Cos(a) * r,
+                        3.28f + (i % 3) * 0.34f, Mathf.Sin(a) * r),
+                    new Vector3(0.98f, 0.72f, 0.98f),
+                    i % 3 == 0 ? leafGold : i % 2 == 0 ? leafWarm : leaf,
                     Vector3.zero, false);
             }
-            PrimitiveBuilder.Disc(tree, "TreeGrate", new Vector3(0f, 0.035f, 0f),
-                0.62f, 0.05f, PrimitiveBuilder.MatHex(0x3A3A42));
+            // Quelques fruits dorés du platane, points de lumière.
+            for (int i = 0; i < 5; i++)
+            {
+                float a = i / 5f * Mathf.PI * 2f + 0.9f;
+                SmallSphere(tree, "PlaneFruit",
+                    new Vector3(Mathf.Cos(a) * 1.02f, 2.95f + (i % 2) * 0.3f,
+                        Mathf.Sin(a) * 1.02f),
+                    0.15f, MaterialLibrary.Get(DesignSystem.Hex(0xFFD166), 0.7f),
+                    Vector3.zero, false);
+            }
+            PrimitiveBuilder.Disc(tree, "TreeGrate", new Vector3(0f, 0.07f, 0f),
+                0.62f, 0.05f, MaterialLibrary.GetSurface(
+                    PrimitiveBuilder.Hex(0x5A5A64), 0.5f, 0.3f, 0.30f));
         }
 
         /// <summary>Terrasse de café générique : auvent rayé, tables rondes,
@@ -587,7 +904,7 @@ namespace PereNoelDash
                 float x = -1.35f + i * 1.35f;
                 PrimitiveBuilder.Cylinder(cafe, "CafeTableTop",
                     new Vector3(x, 0.72f, -0.85f), 0.42f, 0.06f,
-                    MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xEDE6D6)),
+                    MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xFFF4DE), 0.46f, 0f, 0.30f),
                     Vector3.zero, false);
                 PrimitiveBuilder.Cylinder(cafe, "CafeTableLeg",
                     new Vector3(x, 0.36f, -0.85f), 0.045f, 0.72f,
@@ -636,7 +953,7 @@ namespace PereNoelDash
         private static void ParisKiosk(Transform parent, Vector3 pos)
         {
             Transform kiosk = PrimitiveBuilder.Group(parent, "ParisKiosk", pos);
-            Material green = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x1E5B4A), 0.5f, 0.2f);
+            Material green = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x2E7A62), 0.55f, 0.2f, 0.30f);
             PrimitiveBuilder.Cylinder(kiosk, "KioskBody", new Vector3(0f, 1.35f, 0f),
                 0.72f, 2.7f, green);
             PrimitiveBuilder.Cylinder(kiosk, "KioskBase", new Vector3(0f, 0.16f, 0f),
@@ -663,7 +980,7 @@ namespace PereNoelDash
         private static void GoldenDomeMonument(Transform parent, Vector3 pos)
         {
             Transform m = PrimitiveBuilder.Group(parent, "Far_GoldenDome", pos);
-            Material stone = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xDCC9A4));
+            Material stone = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xEED9AE), 0.46f, 0f, 0.30f);
             PrimitiveBuilder.Box(m, "DomeBase", new Vector3(0f, 2.2f, 0f),
                 new Vector3(5.2f, 4.4f, 5.2f), stone, Vector3.zero, false);
             for (int i = 0; i < 4; i++)
@@ -692,7 +1009,7 @@ namespace PereNoelDash
         private static void ParisFountain(Transform parent, Vector3 pos)
         {
             Transform f = PrimitiveBuilder.Group(parent, "ParisFountain", pos);
-            Material stone = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xC4B096));
+            Material stone = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xE2CCA6), 0.46f, 0f, 0.30f);
             PrimitiveBuilder.Cylinder(f, "FountainBasin", new Vector3(0f, 0.38f, 0f),
                 1.75f, 0.76f, stone);
             PrimitiveBuilder.Disc(f, "FountainWater", new Vector3(0f, 0.72f, 0f),
@@ -728,7 +1045,7 @@ namespace PereNoelDash
         private static void Obelisk(Transform parent, Vector3 pos)
         {
             Transform o = PrimitiveBuilder.Group(parent, "Obelisk", pos);
-            Material stone = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xD8C49C));
+            Material stone = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xEAD6AC), 0.46f, 0f, 0.30f);
             PrimitiveBuilder.Box(o, "ObeliskBase", new Vector3(0f, 0.45f, 0f),
                 new Vector3(1.5f, 0.9f, 1.5f), stone);
             PrimitiveBuilder.Box(o, "ObeliskShaft", new Vector3(0f, 3.15f, 0f),
@@ -747,6 +1064,11 @@ namespace PereNoelDash
         // =====================================================================
         private static void BuildNewYorkProps(Transform t, int variant, System.Random rng)
         {
+            // Trottoirs béton clair + bande de stationnement asphalte
+            // bleuté (reflets jour), bord interne |x| = 3,95.
+            NySidewalks(t);
+            // Profondeur : skyline lointaine bleu pâle derrière le canyon.
+            NyFarSkyline(t, variant);
             // Canyon d'avenue : gratte-ciel des deux côtés, hauteurs variées.
             for (int side = -1; side <= 1; side += 2)
             {
@@ -763,17 +1085,28 @@ namespace PereNoelDash
             // Ciel bleuté : soleil haut + nuages blancs volumétriques.
             Transform far = PrimitiveBuilder.Group(t, "Far_NySky", Vector3.zero);
             PrimitiveBuilder.Sphere(far, "DaySun", new Vector3(10f, 13f, 16f), 3.6f,
-                MaterialLibrary.Get(DesignSystem.Hex(0xFFF6E0), 1.8f), Vector3.zero, false);
+                MaterialLibrary.Get(DesignSystem.Hex(0xFFF6E0), 1.35f), Vector3.zero, false);
+            PrimitiveBuilder.Sphere(far, "DaySunHalo", new Vector3(10f, 13f, 16.4f), 6.2f,
+                MaterialLibrary.GetTransparent(
+                    new Color(0.82f, 0.92f, 1f, 0.16f), 0.8f),
+                Vector3.zero, false);
             for (int i = 0; i < 3; i++)
             {
                 Transform cloud = PrimitiveBuilder.Group(far, "Anim_DayCloud",
                     new Vector3(-9f + i * 9f, 12f + (i % 2) * 1.8f, 14f + i * 2f));
                 Material cloudMat = MaterialLibrary.GetTransparent(
                     new Color(1f, 1f, 1f, 0.72f), 0.30f);
-                PrimitiveBuilder.Sphere(cloud, "CloudPuff", Vector3.zero,
-                    new Vector3(5.2f, 1.5f, 2.0f), cloudMat, Vector3.zero, false);
-                PrimitiveBuilder.Sphere(cloud, "CloudPuffTop", new Vector3(1.1f, 0.6f, 0f),
-                    new Vector3(3.2f, 1.25f, 1.8f), cloudMat, Vector3.zero, false);
+                SmallSphere(cloud, "CloudPuff", Vector3.zero,
+                    new Vector3(5.2f, 1.7f, 2.1f), cloudMat, Vector3.zero, false);
+                SmallSphere(cloud, "CloudPuffTop", new Vector3(1.1f, 0.72f, 0f),
+                    new Vector3(3.2f, 1.45f, 1.9f), cloudMat, Vector3.zero, false);
+                SmallSphere(cloud, "CloudPuffSide", new Vector3(-1.9f, 0.38f, 0.2f),
+                    new Vector3(2.7f, 1.15f, 1.7f), cloudMat, Vector3.zero, false);
+                SmallSphere(cloud, "CloudShade", new Vector3(0.4f, -0.55f, 0.1f),
+                    new Vector3(4.2f, 0.85f, 1.8f),
+                    MaterialLibrary.GetTransparent(
+                        new Color(0.78f, 0.86f, 0.98f, 0.55f), 0.22f),
+                    Vector3.zero, false);
                 RegisterAnim(cloud, EnvironmentAnimMode.BobY, i * 2.2f, 0.30f, 0.26f);
             }
 
@@ -781,15 +1114,15 @@ namespace PereNoelDash
             {
                 case 0: // Signature : pont suspendu au-dessus de la piste + taxis
                     SuspensionBridge(t, 5.5f);
-                    YellowTaxi(t, new Vector3(-5.6f, 0f, -3.5f), 0f);
-                    YellowTaxi(t, new Vector3(5.6f, 0f, 0.5f), 180f);
+                    YellowTaxi(t, new Vector3(-6.05f, 0f, -3.5f), 0f);
+                    YellowTaxi(t, new Vector3(6.05f, 0f, 0.5f), 180f);
                     NySign(t, new Vector3(6.2f, 0f, -6.5f), 1, "HOTEL",
                         DesignSystem.Hex(0xFF5A5A));
                     break;
                 case 1: // Avenue : taxis, bouche de métro générique, vapeur
-                    YellowTaxi(t, new Vector3(-5.6f, 0f, 2f), 0f);
-                    YellowTaxi(t, new Vector3(5.6f, 0f, -5f), 180f);
-                    YellowTaxi(t, new Vector3(-5.6f, 0f, -7f), 0f);
+                    YellowTaxi(t, new Vector3(-6.05f, 0f, 2f), 0f);
+                    YellowTaxi(t, new Vector3(6.05f, 0f, -5f), 180f);
+                    YellowTaxi(t, new Vector3(-6.05f, 0f, -7f), 0f);
                     SubwayEntrance(t, new Vector3(6.0f, 0f, 3.5f), 1);
                     SteamVent(t, new Vector3(-4.9f, 0f, -1f));
                     NySign(t, new Vector3(-6.2f, 0f, 6f), -1, "CAFE",
@@ -800,8 +1133,8 @@ namespace PereNoelDash
                         DesignSystem.Hex(0xFFC61A));
                     GiantBillboard(t, new Vector3(8.8f, 0f, -3f), 1, "VIP ★",
                         DesignSystem.Hex(0x43C8FF));
-                    YellowTaxi(t, new Vector3(-5.6f, 0f, -6f), 0f);
-                    YellowTaxi(t, new Vector3(5.6f, 0f, 4f), 180f);
+                    YellowTaxi(t, new Vector3(-6.05f, 0f, -6f), 0f);
+                    YellowTaxi(t, new Vector3(6.05f, 0f, 4f), 180f);
                     Crosswalk(t, -1.5f);
                     break;
                 default: // Toits : réservoirs d'eau, brownstones, voie surélevée
@@ -810,9 +1143,116 @@ namespace PereNoelDash
                     for (int i = 0; i < 2; i++)
                         Brownstone(t, new Vector3(-7.4f, 0f, -6f + i * 6.5f), -1, rng);
                     ElevatedRail(t, 1);
-                    YellowTaxi(t, new Vector3(-5.6f, 0f, 5f), 0f);
+                    YellowTaxi(t, new Vector3(-6.05f, 0f, 5f), 0f);
                     FireHydrant(t, new Vector3(4.85f, 0f, -6f));
                     break;
+            }
+        }
+
+        /// <summary>Trottoirs NY : dalles béton clair, joints, bordure
+        /// jaune, bande de stationnement asphalte bleuté réfléchissant
+        /// et tirets blancs. Bord interne |x| = 3,95, hors voies.</summary>
+        private static void NySidewalks(Transform t)
+        {
+            Material slab = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0xB9C2CC), 0.44f);
+            Material slabAlt = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0xA9B4C0), 0.42f);
+            Material asphalt = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0x556270), 0.72f, 0.05f, 0.30f);
+            Material joint = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0x7E8A96), 0.4f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    float z = -8.75f + i * 2.5f;
+                    PrimitiveBuilder.Box(t, "NySidewalkSlab",
+                        new Vector3(side * 4.62f, 0.025f, z),
+                        new Vector3(1.35f, 0.05f, 2.38f),
+                        i % 2 == 0 ? slab : slabAlt, Vector3.zero, false);
+                    PrimitiveBuilder.Box(t, "NySidewalkJoint",
+                        new Vector3(side * 4.62f, 0.055f, z + 1.22f),
+                        new Vector3(1.35f, 0.02f, 0.07f), joint,
+                        Vector3.zero, false);
+                }
+                PrimitiveBuilder.Box(t, "NyParkingLane",
+                    new Vector3(side * 6.15f, 0.015f, 0f),
+                    new Vector3(1.70f, 0.03f, SegmentLength), asphalt,
+                    Vector3.zero, false);
+                PrimitiveBuilder.Box(t, "NyCurbYellow",
+                    new Vector3(side * 5.32f, 0.05f, 0f),
+                    new Vector3(0.13f, 0.06f, SegmentLength),
+                    MaterialLibrary.Get(DesignSystem.Hex(0xFFC61A), 0.45f),
+                    Vector3.zero, false);
+                for (int i = 0; i < 5; i++)
+                {
+                    PrimitiveBuilder.Box(t, "NyParkingDash",
+                        new Vector3(side * 6.92f, 0.045f, -8f + i * 4f),
+                        new Vector3(0.10f, 0.025f, 1.7f),
+                        MaterialLibrary.Get(DesignSystem.SoftWhite, 0.35f),
+                        Vector3.zero, false);
+                }
+            }
+        }
+
+        /// <summary>Skyline NY lointaine (Far_, sans ombre) : tours
+        /// bleu pâle, couronnes/flèches génériques, fenêtres jour —
+        /// profondeur derrière le canyon proche.</summary>
+        private static void NyFarSkyline(Transform t, int variant)
+        {
+            Transform far = PrimitiveBuilder.Group(t, "Far_NySkyline",
+                Vector3.zero);
+            Material[] bodies =
+            {
+                MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x9FB4C8), 0.5f, 0.1f, 0.30f),
+                MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xB4C2D2), 0.5f, 0.1f, 0.30f),
+                MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xC2B4A2), 0.48f, 0f, 0.30f),
+            };
+            Material window = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0xD8EEFA), 0.9f, 0.1f, 0.30f);
+            Material crown = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0x6E9EB8), 0.65f, 0.3f, 0.30f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    float z = -8f + i * 8f + (side > 0 ? -1.5f : 1.5f);
+                    float height = 13f + ((i + variant + (side > 0 ? 1 : 0)) % 3) * 3.2f;
+                    Transform b = PrimitiveBuilder.Group(far, "FarTower",
+                        new Vector3(side * 15.4f, 0f, z),
+                        new Vector3(0f, side * 90f, 0f));
+                    PrimitiveBuilder.Box(b, "FarTowerBody",
+                        new Vector3(0f, height * 0.5f, 0f),
+                        new Vector3(5.6f, height, 4.2f),
+                        bodies[(i + (side > 0 ? 1 : 0)) % bodies.Length],
+                        Vector3.zero, false);
+                    PrimitiveBuilder.Box(b, "FarTowerSetback",
+                        new Vector3(0f, height + 0.9f, 0f),
+                        new Vector3(4.0f, 1.8f, 3.2f), crown,
+                        Vector3.zero, false);
+                    if ((i + variant) % 2 == 0)
+                    {
+                        PrimitiveBuilder.Cone(b, "FarTowerSpire",
+                            new Vector3(0f, height + 3.1f, 0f), 0.85f, 2.8f,
+                            crown, Vector3.zero, false);
+                        SmallSphere(b, "FarTowerBeacon",
+                            new Vector3(0f, height + 4.65f, 0f), 0.30f,
+                            MaterialLibrary.GetPulsing(
+                                DesignSystem.CoralRed, i * 0.3f, 1.8f),
+                            Vector3.zero, false);
+                    }
+                    for (int row = 0; row < 7; row++)
+                    for (int col = 0; col < 4; col++)
+                    {
+                        if ((row * 4 + col + i * 2) % 3 == 0) continue;
+                        float y = 1.8f + row * (height - 3f) / 6f;
+                        PrimitiveBuilder.Box(b, "FarTowerWindow",
+                            new Vector3(-1.95f + col * 1.3f, y, -2.14f),
+                            new Vector3(0.72f, 0.95f, 0.06f), window,
+                            Vector3.zero, false);
+                    }
+                }
             }
         }
 
@@ -823,24 +1263,42 @@ namespace PereNoelDash
         {
             Transform b = PrimitiveBuilder.Group(parent, "NySkyscraper", pos,
                 new Vector3(0f, side * 90f, 0f));
-            int[] bodies = { 0x8A94A6, 0x6E7A8E, 0xA68B6E, 0x7E8CA0, 0x9A7E6E };
-            Material body = MaterialLibrary.GetStone(
-                PrimitiveBuilder.Hex(bodies[rng.Next(bodies.Length)]));
+            // Canyon jour éclairci : corps clairs sans texture pierre
+            // assombrissante + rebond bleuté (émission 0,30, palier
+            // merger 0,5) — la façade à l'ombre reste lisible.
+            int[] bodies = { 0xA8B4C4, 0x93A6BC, 0xC4AC8E, 0x9FB2C6, 0xB8A28E };
+            Material body = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(bodies[rng.Next(bodies.Length)]),
+                0.52f, 0.08f, 0.30f);
+            Material trim = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0xEDE6D6), 0.5f, 0f, 0.30f);
             Material glass = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0x9AD0EE), 0.92f, 0.15f, 0.18f);
+                PrimitiveBuilder.Hex(0xAEE0F6), 0.94f, 0.15f, 0.30f);
             Material glassDark = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0x4A6E96), 0.88f, 0.15f, 0.08f);
+                PrimitiveBuilder.Hex(0x6E9EC4), 0.90f, 0.15f, 0.30f);
+            Material glassWarm = MaterialLibrary.GetSurface(
+                PrimitiveBuilder.Hex(0xFFE0B0), 0.85f, 0.05f, 0.45f);
             // Socle commercial + vitrines.
             PrimitiveBuilder.Box(b, "TowerBase", new Vector3(0f, 1.05f, 0f),
                 new Vector3(5.6f, 2.1f, 4.4f),
-                MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0x5A6470)));
+                MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x7E8A98), 0.5f, 0.05f, 0.30f));
             for (int i = 0; i < 4; i++)
                 PrimitiveBuilder.Box(b, "Storefront",
                     new Vector3(-2.05f + i * 1.37f, 0.95f, -2.22f),
                     new Vector3(1.12f, 1.55f, 0.06f), glass, Vector3.zero, false);
+            for (int i = 0; i < 5; i++)
+                PrimitiveBuilder.Box(b, "StorefrontMullion",
+                    new Vector3(-2.72f + i * 1.37f, 0.95f, -2.26f),
+                    new Vector3(0.09f, 1.62f, 0.05f), trim,
+                    Vector3.zero, false);
+            PrimitiveBuilder.Box(b, "StoreSignBand", new Vector3(0f, 1.86f, -2.24f),
+                new Vector3(5.6f, 0.30f, 0.06f),
+                MaterialLibrary.Get(DesignSystem.Hex(
+                    rng.Next(2) == 0 ? 0x43C8FF : 0xFFC61A), 0.55f),
+                Vector3.zero, false);
             PrimitiveBuilder.Box(b, "Awning", new Vector3(0f, 1.95f, -2.45f),
                 new Vector3(5.7f, 0.10f, 0.65f),
-                PrimitiveBuilder.MatHex(rng.Next(2) == 0 ? 0x2E6E5E : 0x8A3A3A),
+                PrimitiveBuilder.MatHex(rng.Next(2) == 0 ? 0x2E8A72 : 0xB84A4A, 0.30f),
                 new Vector3(14f, 0f, 0f), false);
             // Fût à retraits : 3 volumes décroissants.
             float y = 2.1f;
@@ -853,6 +1311,21 @@ namespace PereNoelDash
                 PrimitiveBuilder.Box(b, "TowerTier",
                     new Vector3(0f, y + tierHeight * 0.5f, 0f),
                     new Vector3(widths[tier], tierHeight, depths[tier]), body);
+                // Pilastres d'angle clairs : arêtes lisibles en canyon.
+                for (int corner = -1; corner <= 1; corner += 2)
+                    PrimitiveBuilder.Box(b, "TowerPilaster",
+                        new Vector3(corner * (widths[tier] * 0.5f - 0.09f),
+                            y + tierHeight * 0.5f, -depths[tier] * 0.5f - 0.03f),
+                        new Vector3(0.20f, tierHeight, 0.10f), trim,
+                        Vector3.zero, false);
+                // Reflet ciel diagonal sur le verre du niveau.
+                PrimitiveBuilder.Box(b, "TowerGlassReflection",
+                    new Vector3(-widths[tier] * 0.14f,
+                        y + tierHeight * 0.55f, -depths[tier] * 0.5f - 0.075f),
+                    new Vector3(widths[tier] * 0.72f, 0.34f, 0.02f),
+                    MaterialLibrary.GetTransparent(
+                        new Color(1f, 1f, 1f, 0.20f), 0.7f),
+                    new Vector3(0f, 0f, 16f), false);
                 // Bandes de fenêtres sur la face piste.
                 int rows = Mathf.Max(2, Mathf.RoundToInt(tierHeight / 1.15f));
                 int cols = Mathf.Max(3, Mathf.RoundToInt(widths[tier] / 0.95f));
@@ -860,13 +1333,17 @@ namespace PereNoelDash
                 {
                     float wy = y + 0.65f + r * 1.12f;
                     if (wy > y + tierHeight - 0.4f) break;
+                    PrimitiveBuilder.Box(b, "TowerSpandrel",
+                        new Vector3(0f, wy - 0.52f, -depths[tier] * 0.5f - 0.025f),
+                        new Vector3(widths[tier] - 0.25f, 0.13f, 0.05f), trim,
+                        Vector3.zero, false);
                     for (int c = 0; c < cols; c++)
                     {
                         float wx = (c - (cols - 1) * 0.5f) * 0.95f;
                         PrimitiveBuilder.Box(b, "TowerWindow",
                             new Vector3(wx, wy, -depths[tier] * 0.5f - 0.035f),
                             new Vector3(0.58f, 0.78f, 0.05f),
-                            rng.NextDouble() < 0.72 ? glass : glassDark,
+                            rng.NextDouble() < 0.62 ? glass : rng.NextDouble() < 0.35 ? glassWarm : glassDark,
                             Vector3.zero, false);
                     }
                 }
@@ -874,7 +1351,7 @@ namespace PereNoelDash
                 PrimitiveBuilder.Box(b, "SetbackCornice",
                     new Vector3(0f, y + tierHeight + 0.09f, 0f),
                     new Vector3(widths[tier] + 0.35f, 0.18f, depths[tier] + 0.35f),
-                    MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xE8E2D4)),
+                    trim,
                     Vector3.zero, false);
                 y += tierHeight;
             }
@@ -885,14 +1362,14 @@ namespace PereNoelDash
                     0.85f, 1.1f, glass, Vector3.zero, false);
                 PrimitiveBuilder.Cone(b, "CrownSpire", new Vector3(0f, y + 1.85f, 0f),
                     0.75f, 1.6f, MaterialLibrary.GetSurface(
-                        PrimitiveBuilder.Hex(0x3E7A8A), 0.6f, 0.3f),
+                        PrimitiveBuilder.Hex(0x5E9EB2), 0.65f, 0.3f, 0.30f),
                     Vector3.zero, false);
             }
             else
             {
                 PrimitiveBuilder.Box(b, "RoofBox", new Vector3(0.6f, y + 0.4f, 0.3f),
                     new Vector3(1.5f, 0.8f, 1.3f),
-                    MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0x6E7A8E)),
+                    MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x93A6BC), 0.5f, 0.05f, 0.30f),
                     Vector3.zero, false);
                 PrimitiveBuilder.Cylinder(b, "Antenna", new Vector3(-0.7f, y + 1.3f, -0.4f),
                     0.045f, 2.6f, PrimitiveBuilder.MatHex(0x3A3A42), Vector3.zero, false);
@@ -911,9 +1388,9 @@ namespace PereNoelDash
             Transform taxi = PrimitiveBuilder.Group(parent, "YellowTaxi", pos,
                 new Vector3(0f, yaw, 0f));
             Material yellow = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0xFFC61A), 0.72f, 0.05f, 0.06f);
+                PrimitiveBuilder.Hex(0xFFD02E), 0.74f, 0.05f, 0.30f);
             Material glass = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0x2E4A66), 0.92f, 0.1f, 0.10f);
+                PrimitiveBuilder.Hex(0x4E7AA6), 0.94f, 0.1f, 0.30f);
             Material black = PrimitiveBuilder.MatHex(0x1E1E24);
             // Carrosserie basse + capot/coffre + habitacle vitré.
             PrimitiveBuilder.RoundedBox(taxi, "TaxiBody", new Vector3(0f, 0.52f, 0f),
@@ -950,6 +1427,11 @@ namespace PereNoelDash
                 Vector3.zero, false);
             PrimitiveBuilder.Label(taxi, "TaxiSignText", new Vector3(0f, 1.66f, -0.045f),
                 "TAXI", DesignSystem.Hex(0x2B2B33), 0.24f);
+            // Face arrière lisible aussi (taxi vu de dos = sens de
+            // circulation opposé, plus de « IXAT » inversé en capture).
+            PrimitiveBuilder.Label(taxi, "TaxiSignTextBack",
+                new Vector3(0f, 1.66f, 0.285f), "TAXI",
+                DesignSystem.Hex(0x2B2B33), 0.24f, new Vector3(0f, 180f, 0f));
             // Phares, calandre, pare-chocs, plaque générique.
             for (int side = -1; side <= 1; side += 2)
             {
@@ -992,10 +1474,10 @@ namespace PereNoelDash
             Transform bridge = PrimitiveBuilder.Group(t, "SuspensionBridge",
                 new Vector3(0f, 0f, z));
             Material steel = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0x4A7A9E), 0.55f, 0.35f);
+                PrimitiveBuilder.Hex(0x6E9EC2), 0.60f, 0.35f, 0.30f);
             Material steelDark = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0x35586E), 0.5f, 0.35f);
-            Material cable = PrimitiveBuilder.MatHex(0x2E3A46);
+                PrimitiveBuilder.Hex(0x4E7A96), 0.55f, 0.35f, 0.30f);
+            Material cable = PrimitiveBuilder.MatHex(0x46586A, 0.30f);
             for (int side = -1; side <= 1; side += 2)
             {
                 // Pylône : 2 jambes + entretoises + chapeau.
@@ -1056,6 +1538,13 @@ namespace PereNoelDash
             }
             for (int i = 0; i < 3; i++)
                 NyStreetLamp(bridge, new Vector3(-3.6f + i * 3.6f, 5.64f, 0.95f), 1);
+            // Liseré lumineux du tablier (lecture du pont de loin).
+            for (int s = -1; s <= 1; s += 2)
+                PrimitiveBuilder.Box(bridge, "BridgeDeckGlow",
+                    new Vector3(0f, 5.30f, s * 1.28f),
+                    new Vector3(13.5f, 0.09f, 0.09f),
+                    MaterialLibrary.Get(DesignSystem.Hex(0xBFE6FA), 0.85f),
+                    Vector3.zero, false);
             Transform flags = PrimitiveBuilder.Group(bridge, "Anim_BridgeFlags",
                 new Vector3(0f, 6.35f, -1.18f));
             int[] flagColors = { 0xFFC61A, 0x43C8FF, 0xFF5A5A, 0x37D995, 0xFF8FD8 };
@@ -1130,7 +1619,7 @@ namespace PereNoelDash
         private static void TrafficLight(Transform parent, Vector3 pos, int side)
         {
             Transform light = PrimitiveBuilder.Group(parent, "TrafficLight", pos);
-            Material pole = PrimitiveBuilder.MatHex(0x2E3A3A);
+            Material pole = PrimitiveBuilder.MatHex(0x46565E, 0.30f);
             PrimitiveBuilder.Cylinder(light, "LightPole", new Vector3(0f, 1.9f, 0f),
                 0.07f, 3.8f, pole, Vector3.zero, false);
             PrimitiveBuilder.Cylinder(light, "LightArm",
@@ -1139,14 +1628,18 @@ namespace PereNoelDash
             PrimitiveBuilder.RoundedBox(light, "LightBox",
                 new Vector3(-side * 1.05f, 3.25f, 0f),
                 new Vector3(0.34f, 0.95f, 0.30f), 0.06f,
-                PrimitiveBuilder.MatHex(0x1E242E), Vector3.zero, false);
+                PrimitiveBuilder.MatHex(0x2E3844, 0.30f), Vector3.zero, false);
             Color[] lamps = { DesignSystem.CoralRed, DesignSystem.PremiumGold,
                 DesignSystem.SuccessGreen };
             for (int i = 0; i < 3; i++)
             {
+                PrimitiveBuilder.Box(light, "LightVisor",
+                    new Vector3(-side * 1.05f, 3.66f - i * 0.30f, -0.24f),
+                    new Vector3(0.26f, 0.05f, 0.20f), pole,
+                    new Vector3(18f, 0f, 0f), false);
                 PrimitiveBuilder.Sphere(light, "LightLamp",
-                    new Vector3(-side * 1.05f, 3.55f - i * 0.30f, -0.17f), 0.17f,
-                    MaterialLibrary.Get(lamps[i], i == 2 ? 2.0f : 0.55f),
+                    new Vector3(-side * 1.05f, 3.55f - i * 0.30f, -0.18f), 0.20f,
+                    MaterialLibrary.Get(lamps[i], i == 2 ? 1.65f : 0.45f),
                     Vector3.zero, false);
             }
         }
@@ -1155,7 +1648,7 @@ namespace PereNoelDash
         private static void NyStreetLamp(Transform parent, Vector3 pos, int side)
         {
             Transform lamp = PrimitiveBuilder.Group(parent, "NyStreetLamp", pos);
-            Material pole = PrimitiveBuilder.MatHex(0x3A4656);
+            Material pole = PrimitiveBuilder.MatHex(0x5A6E82, 0.30f);
             PrimitiveBuilder.Cylinder(lamp, "LampPole", new Vector3(0f, 2.1f, 0f),
                 0.07f, 4.2f, pole, Vector3.zero, false);
             Vector3[] arm = {
@@ -1167,8 +1660,17 @@ namespace PereNoelDash
             PrimitiveBuilder.RoundedBox(lamp, "LampHead",
                 new Vector3(-side * 1.18f, 4.42f, 0f),
                 new Vector3(0.62f, 0.13f, 0.26f), 0.05f,
-                MaterialLibrary.Get(DesignSystem.Hex(0xDFF2FF), 1.5f),
+                MaterialLibrary.Get(DesignSystem.Hex(0xDFF2FF), 1.25f),
                 Vector3.zero, false);
+            SmallSphere(lamp, "LampHeadHalo",
+                new Vector3(-side * 1.18f, 4.42f, 0f), 0.95f,
+                MaterialLibrary.GetTransparent(
+                    new Color(0.82f, 0.92f, 1f, 0.14f), 0.8f),
+                Vector3.zero, false);
+            PrimitiveBuilder.Disc(lamp, "LampGroundPool",
+                new Vector3(-side * 1.05f, 0.07f, 0f), 0.95f, 0.03f,
+                MaterialLibrary.GetTransparent(
+                    new Color(0.82f, 0.92f, 1f, 0.18f), 0.65f));
         }
 
         /// <summary>Bouche de métro générique : escalier descendant, garde-
@@ -1178,7 +1680,7 @@ namespace PereNoelDash
             Transform sub = PrimitiveBuilder.Group(parent, "SubwayEntrance", pos,
                 new Vector3(0f, side * 90f, 0f));
             Material iron = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0x1E5B4A), 0.5f, 0.25f);
+                PrimitiveBuilder.Hex(0x2E7A62), 0.55f, 0.25f, 0.30f);
             // Trémie + marches descendantes.
             PrimitiveBuilder.Box(sub, "SubwayPit", new Vector3(0f, -0.30f, 0f),
                 new Vector3(1.7f, 0.62f, 3.4f), PrimitiveBuilder.MatHex(0x14181F),
@@ -1188,7 +1690,7 @@ namespace PereNoelDash
                 PrimitiveBuilder.Box(sub, "SubwayStep",
                     new Vector3(0f, -0.06f - i * 0.13f, -1.35f + i * 0.42f),
                     new Vector3(1.5f, 0.09f, 0.42f),
-                    MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0x8A94A6)),
+                    MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xA8B4C4), 0.5f, 0.05f, 0.30f),
                     Vector3.zero, false);
             }
             for (int s = -1; s <= 1; s += 2)
@@ -1266,7 +1768,7 @@ namespace PereNoelDash
         private static void WaterTower(Transform parent, Vector3 pos)
         {
             Transform tower = PrimitiveBuilder.Group(parent, "WaterTower", pos);
-            Material wood = MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x8B6A4A));
+            Material wood = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xB08A5E), 0.45f, 0f, 0.30f);
             for (int i = 0; i < 4; i++)
             {
                 float a = i / 4f * Mathf.PI * 2f + Mathf.PI * 0.25f;
@@ -1284,7 +1786,7 @@ namespace PereNoelDash
                     PrimitiveBuilder.MatHex(0x2B2B33), new Vector3(90f, 0f, 0f), false);
             }
             PrimitiveBuilder.Cone(tower, "TowerRoof", new Vector3(0f, 4.05f, 0f),
-                1.32f, 0.95f, MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x6E5238)),
+                1.32f, 0.95f, MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x8A6A48), 0.45f, 0f, 0.30f),
                 Vector3.zero, false);
             PrimitiveBuilder.Sphere(tower, "TowerFinial", new Vector3(0f, 4.62f, 0f),
                 0.16f, PrimitiveBuilder.MatHex(0x2B2B33), Vector3.zero, false);
@@ -1297,10 +1799,10 @@ namespace PereNoelDash
         {
             Transform b = PrimitiveBuilder.Group(parent, "Brownstone", pos,
                 new Vector3(0f, side * 90f, 0f));
-            Material brick = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0x7A4A3A));
-            Material trim = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xC9B096));
+            Material brick = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x9E6250), 0.48f, 0f, 0.30f);
+            Material trim = MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xE2CCA6), 0.46f, 0f, 0.30f);
             Material glass = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0x9AD0EE), 0.9f, 0.1f, 0.15f);
+                PrimitiveBuilder.Hex(0xAEE0F6), 0.92f, 0.1f, 0.30f);
             PrimitiveBuilder.Box(b, "BrownBody", new Vector3(0f, 3.1f, 0f),
                 new Vector3(4.6f, 6.2f, 3.2f), brick);
             PrimitiveBuilder.Box(b, "BrownCornice", new Vector3(0f, 6.35f, -0.1f),
@@ -1355,7 +1857,7 @@ namespace PereNoelDash
             Transform rail = PrimitiveBuilder.Group(t, "ElevatedRail",
                 new Vector3(side * 7.6f, 0f, 0f));
             Material steel = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0x4A5A66), 0.5f, 0.35f);
+                PrimitiveBuilder.Hex(0x6E8296), 0.55f, 0.35f, 0.30f);
             for (int i = 0; i < 4; i++)
             {
                 float z = -8.25f + i * 5.5f;
@@ -1377,9 +1879,9 @@ namespace PereNoelDash
             Transform train = PrimitiveBuilder.Group(rail, "Anim_ElevatedTrain",
                 new Vector3(0f, 5.58f, 1.5f));
             Material silver = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0xC9D2DE), 0.75f, 0.45f);
+                PrimitiveBuilder.Hex(0xDCE6F0), 0.78f, 0.45f, 0.30f);
             Material glass = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0x2E4A66), 0.92f, 0.1f, 0.12f);
+                PrimitiveBuilder.Hex(0x4E7AA6), 0.94f, 0.1f, 0.30f);
             for (int car = 0; car < 2; car++)
             {
                 float z = -3.4f + car * 6.9f;
@@ -1397,7 +1899,7 @@ namespace PereNoelDash
                             Vector3.zero, false);
                 PrimitiveBuilder.Box(train, "TrainRoofBox", new Vector3(0f, 2.28f, z),
                     new Vector3(1.5f, 0.30f, 3.6f),
-                    MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0x8A94A6)),
+                    MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0xA8B4C4), 0.5f, 0.05f, 0.30f),
                     Vector3.zero, false);
             }
             RegisterAnim(train, EnvironmentAnimMode.TrainBob, 0.3f, 0.5f, 0.9f);

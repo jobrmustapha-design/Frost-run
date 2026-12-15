@@ -132,6 +132,41 @@ def main() -> int:
             )
             failures += 1
 
+    # 6. Anti-crash 4.1.1 : libil2cpp + metadata présents (le mélange
+    #    lib d'un build / metadata d'un autre = SIGSEGV au lancement ;
+    #    l'appariement est garanti par package.py qui compile IL2CPP
+    #    depuis le même export, ici on vérifie la présence).
+    for required in ("lib/arm64-v8a/libil2cpp.so",
+                     "lib/arm64-v8a/libunity.so",
+                     "assets/bin/Data/Managed/Metadata/global-metadata.dat"):
+        if required in by_name:
+            ok(f"{required} présent ({by_name[required].file_size} octets)")
+        else:
+            fail(f"{required} absent de l'APK")
+            failures += 1
+
+    # 7. Anti-icône-blanche 4.1.1 : le foreground adaptatif ne doit pas
+    #    être un aplat opaque (fond glacé passé par-dessus le logo).
+    fg_names = [n for n in names if n.endswith("ic_launcher_foreground.png")]
+    if not fg_names:
+        fail("aucun ic_launcher_foreground.png (icône adaptative absente)")
+        failures += 1
+    else:
+        try:
+            from PIL import Image
+            import io
+            for n in sorted(fg_names):
+                im = Image.open(io.BytesIO(archive.read(n))).convert("RGBA")
+                colors = im.getcolors(1000000) or []
+                alpha = im.getchannel("A").getextrema()
+                if len(colors) <= 1 and alpha[0] == 255:
+                    fail(f"{n} = aplat opaque 1 couleur (icône blanche, régression 4.1.1)")
+                    failures += 1
+                else:
+                    ok(f"{n} : {len(colors)} couleurs, alpha {alpha}")
+        except ImportError:
+            print("[APK-GATE] PIL absent : contrôle icône sauté")
+
     if failures:
         print(f"[APK-GATE] RÉSULTAT : {failures} échec(s) — LIVRAISON INTERDITE")
         return 1

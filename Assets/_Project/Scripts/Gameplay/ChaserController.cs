@@ -252,6 +252,11 @@ namespace PereNoelDash
         private bool _captureImpactDone, _captureLeapDone, _slowMoActive;
         private float _captureLeapStartGap;
         private int _stepCount;
+        // Paramètres d'animation lissés (5.0) : les valeurs brutes
+        // (menace/vitesse/rugissement) sautaient d'une frame à l'autre et
+        // Givre « claquait » ; seuls les paramètres envoyés au modèle sont
+        // lissés, Threat01/HUD et la logique restent inchangés.
+        private float _animSpeed01 = 0.45f, _animThreat01, _animRoar01, _animYaw;
 
         // Historique joueur (voie/hauteur/glissade) pour le suivi retardé.
         private struct Sample { public float T, X, Ground, Air; public bool Sliding; }
@@ -1050,7 +1055,8 @@ namespace PereNoelDash
                                              playerZ - _gap);
             float yaw = _player != null
                 ? Mathf.Clamp((_player.LaneX - _x) * 7f, -16f, 16f) : 0f;
-            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            _animYaw = Mathf.Lerp(_animYaw, yaw, 1f - Mathf.Exp(-8f * dt));
+            transform.rotation = Quaternion.Euler(0f, _animYaw, 0f);
 
             float speed01 = 0.45f;
             if (_gm != null)
@@ -1063,15 +1069,24 @@ namespace PereNoelDash
                            || (_mode == Mode.Capturing && _capture01 < 0.6f);
             if (state == GameState.Countdown) speed01 = Mathf.Max(speed01, 0.35f);
 
+            // Lissage exponentiel : vitesse = foulée qui glisse au lieu de
+            // changer de fréquence d'un coup ; rugissement = attaque rapide
+            // mais sans snap d'une frame ; menace = bras qui se tendent
+            // progressivement.
+            _animSpeed01 = Mathf.Lerp(_animSpeed01, speed01, 1f - Mathf.Exp(-5f * dt));
+            _animThreat01 = Mathf.Lerp(_animThreat01, _threat01, 1f - Mathf.Exp(-9f * dt));
+            float roarRate = _roar01 > _animRoar01 ? 16f : 14f;
+            _animRoar01 = Mathf.Lerp(_animRoar01, _roar01, 1f - Mathf.Exp(-roarRate * dt));
+
             ChaserAnimParams p;
             p.Running = running;
-            p.Speed01 = speed01;
-            p.Threat01 = _threat01;
+            p.Speed01 = _animSpeed01;
+            p.Threat01 = _animThreat01;
             p.Air01 = _air01;
             p.Slide01 = _slide01;
             p.Capture01 = _capture01;
             p.Celebrate01 = _celebrate01;
-            p.Roar01 = _roar01;
+            p.Roar01 = _animRoar01;
             p.LeanX = _leanX;
             p.Rage01 = _rage01;
             p.Lunge01 = _lunge01;

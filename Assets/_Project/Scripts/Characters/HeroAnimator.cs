@@ -45,6 +45,10 @@ namespace PereNoelDash
     ///    descente écartée, préparation de réception près du sol) ;
     ///  - ombre de contact douce plaquée au sol : rétrécit/s'éclaircit avec la
     ///    hauteur de saut, s'étale en glissade/crash, se resserre à l'appui ;
+    ///  - 5.0 anti-robot : blend différencié par articulation (extrémités
+    ///    en retard), harmonique de foulée, rebond cos^2 sans cusp, queues
+    ///    d'écharpe en fouet contre-phase, sac qui rebondit déphasé, idle
+    ///    avec tap du pied, ciseaux aériens en descente de saut ;
     ///  - effets : neige soulevée (course, glissade, atterrissage, trébuchement,
     ///    crash), étincelles dorées de collecte, anneau/flash de bouclier,
     ///    étoiles de crash, clignement + regard qui vit (idle/menu).
@@ -76,6 +80,7 @@ namespace PereNoelDash
         private Transform _legL, _legR, _shinL, _shinR, _accessory;
         private Transform _beard, _hat, _pompon, _hotte;
         private Transform _hairTail, _backpack, _browL, _browR, _mouth;
+        private Transform _scarfTailA, _scarfTailB; // queues d'écharpe (fouet secondaire)
         private Transform _mouthFear, _mouthJoy, _mouthHurt;
         private readonly List<Transform> _mouthBaseParts = new List<Transform>();
         private readonly List<Transform> _cheeks = new List<Transform>();
@@ -95,6 +100,11 @@ namespace PereNoelDash
         private Quaternion _beardBaseRot = Quaternion.identity;
         private Quaternion _hatBaseRot = Quaternion.identity;
         private Quaternion _hotteBaseRot = Quaternion.identity;
+        private Quaternion _hairBaseRot = Quaternion.identity;
+        private Quaternion _backpackBaseRot = Quaternion.identity;
+        private Quaternion _scarfTailABaseRot = Quaternion.identity;
+        private Quaternion _scarfTailBBaseRot = Quaternion.identity;
+        private Vector3 _backpackBasePos;
         private bool _refsReady;
 
         // Pièces écrasées par le squash (torse, jupe, ceinture, bassin).
@@ -136,6 +146,7 @@ namespace PereNoelDash
 
         private Spring _scarfSpring, _beardSpring, _hatSpring, _hotteSpring;
         private Spring _hairSpring, _backpackSpring;
+        private Spring _scarfTailASpring, _scarfTailBSpring;
         private Vector3 _pomponOffset, _pomponVelocity;
         private float _squash = 1f, _squashVelocity;
 
@@ -472,6 +483,11 @@ namespace PereNoelDash
                     _beardSpring.Velocity.x += 55f;
                     _hatSpring.Velocity.x -= 60f;
                     _hotteSpring.Velocity.x -= 40f;
+                    _hairSpring.Velocity.x += 64f;
+                    _backpackSpring.Velocity.x -= 36f;
+                    _scarfTailASpring.Velocity.x -= 80f;
+                    _scarfTailBSpring.Velocity.x -= 62f;
+                    _squashVelocity += 1.6f; // étirement élastique au décollage
                     break;
                 case HeroAnimState.Slide:
                     EmitSnow(GroundPoint() + new Vector3(0f, 0f, 0.30f), 18,
@@ -538,7 +554,8 @@ namespace PereNoelDash
                 _expressionTimer -= dt;
                 if (_expressionTimer <= 0f) Expression = HeroExpression.Auto;
             }
-            _landSquash = Mathf.Max(0f, _landSquash - dt * 4.5f);
+            _landSquash *= Mathf.Exp(-dt * 6.5f);
+            if (_landSquash < 0.01f) _landSquash = 0f;
 
             TrackRootMotion(dt);
 
@@ -562,7 +579,8 @@ namespace PereNoelDash
                 // l'auto-rotation UI mettaient le héros de dos la plupart
                 // du temps, vérifié sur captures 1.2.0). Le glisser
                 // tactile reste libre de tourner le modèle.
-                _presentAngle = Mathf.Sin(_stateTime * 0.85f) * 28f;
+                _presentAngle = Mathf.Sin(_stateTime * 0.85f) * 24f
+                    + Mathf.Sin(_stateTime * 2.05f + 1.3f) * 4f;
                 transform.localRotation = Quaternion.Euler(0f, _presentAngle, 0f);
             }
 
@@ -574,21 +592,31 @@ namespace PereNoelDash
                 || State == HeroAnimState.Roll || State == HeroAnimState.Land
                 || State == HeroAnimState.Captured ? 17f : 11f;
             float k = 1f - Mathf.Exp(-dt * blendSpeed);
+            // 5.0 anti-robot : chaque articulation a sa propre vitesse de
+            // suivi. Hanches/jambes mènent, tête/avant-bras/tibias traînent
+            // légèrement (fouet d'extrémité) au lieu d'un blend synchrone
+            // unique qui rendait les transitions mécaniques.
+            float kHips = 1f - Mathf.Exp(-dt * blendSpeed * 1.12f);
+            float kHead = 1f - Mathf.Exp(-dt * blendSpeed * 0.82f);
+            float kArm = 1f - Mathf.Exp(-dt * blendSpeed * 0.95f);
+            float kFore = 1f - Mathf.Exp(-dt * blendSpeed * 0.76f);
+            float kLeg = 1f - Mathf.Exp(-dt * blendSpeed * 1.05f);
+            float kShin = 1f - Mathf.Exp(-dt * blendSpeed * 0.84f);
 
             Vector3 hipsPos = _hipsBasePos;
             hipsPos.x += pose.HipsX;
             hipsPos.y = pose.HipsY;
-            _hips.localPosition = Vector3.Lerp(_hips.localPosition, hipsPos, k);
-            Apply(_hips, pose.Hips, k);
-            Apply(_head, pose.Head, k);
-            Apply(_armL, pose.ArmL, k);
-            Apply(_armR, pose.ArmR, k);
-            Apply(_forearmL, pose.ForearmL, k);
-            Apply(_forearmR, pose.ForearmR, k);
-            Apply(_legL, pose.LegL, k);
-            Apply(_legR, pose.LegR, k);
-            Apply(_shinL, pose.ShinL, k);
-            Apply(_shinR, pose.ShinR, k);
+            _hips.localPosition = Vector3.Lerp(_hips.localPosition, hipsPos, kHips);
+            Apply(_hips, pose.Hips, kHips);
+            Apply(_head, pose.Head, kHead);
+            Apply(_armL, pose.ArmL, kArm);
+            Apply(_armR, pose.ArmR, kArm);
+            Apply(_forearmL, pose.ForearmL, kFore);
+            Apply(_forearmR, pose.ForearmR, kFore);
+            Apply(_legL, pose.LegL, kLeg);
+            Apply(_legR, pose.LegR, kLeg);
+            Apply(_shinL, pose.ShinL, kShin);
+            Apply(_shinR, pose.ShinR, kShin);
 
             // Tête en retard sur le rebond (lag cartoon), sans décaler le cou.
             if (_head != null)
@@ -613,8 +641,29 @@ namespace PereNoelDash
             ApplySpring(_beard, _beardBaseRot, ref _beardSpring, pose.Beard, 70f, 8.5f, springDt);
             ApplySpring(_hat, _hatBaseRot, ref _hatSpring, pose.Hat, 95f, 9f, springDt);
             ApplySpring(_hotte, _hotteBaseRot, ref _hotteSpring, pose.Hotte, 42f, 7f, springDt);
-            ApplySpring(_hairTail, Quaternion.identity, ref _hairSpring, pose.HairTail, 48f, 6.8f, springDt);
-            ApplySpring(_backpack, Quaternion.identity, ref _backpackSpring, pose.Backpack, 44f, 7.2f, springDt);
+            ApplySpring(_hairTail, _hairBaseRot, ref _hairSpring, pose.HairTail, 48f, 6.8f, springDt);
+            ApplySpring(_backpack, _backpackBaseRot, ref _backpackSpring, pose.Backpack, 44f, 7.2f, springDt);
+            // Queues d'écharpe : fouet en contre-phase de l'écharpe mère,
+            // raideurs différentes (A souple, B plus vive) — jamais rigides.
+            Vector3 tailTargetA = new Vector3(-_scarfSpring.Angle.x * 0.42f,
+                _scarfSpring.Angle.y * 0.5f, -_scarfSpring.Angle.z * 0.55f);
+            Vector3 tailTargetB = new Vector3(-_scarfSpring.Angle.x * 0.34f,
+                -_scarfSpring.Angle.y * 0.45f, -_scarfSpring.Angle.z * 0.46f);
+            ApplySpring(_scarfTailA, _scarfTailABaseRot, ref _scarfTailASpring, tailTargetA, 38f, 5.6f, springDt);
+            ApplySpring(_scarfTailB, _scarfTailBBaseRot, ref _scarfTailBSpring, tailTargetB, 52f, 6.4f, springDt);
+            if (_backpack != null)
+            {
+                // Rebond vertical du sac, déphasé après les hanches/hotte.
+                float packBob = 0f;
+                if (State == HeroAnimState.Run || State == HeroAnimState.FastRun)
+                    packBob = Mathf.Sin(_runPhase * 2f - 1.15f) * 0.015f * SpeedFactor;
+                else if (State == HeroAnimState.Celebrate || State == HeroAnimState.Victory
+                    || State == HeroAnimState.Present)
+                    packBob = Mathf.Sin(_stateTime * 13f - 1.1f) * 0.012f;
+                Vector3 bp = _backpackBasePos;
+                bp.y += packBob;
+                _backpack.localPosition = Vector3.Lerp(_backpack.localPosition, bp, k);
+            }
             if (_pompon != null)
             {
                 // Le pompon est au bout du bonnet : il traîne en position et
@@ -771,6 +820,14 @@ namespace PereNoelDash
             _hairSpring.Velocity.z += strength * 0.8f;
             _backpackSpring.Velocity.x += strength * 0.9f;
             _backpackSpring.Velocity.z += strength * 0.5f;
+            _scarfTailASpring.Velocity.x -= strength * 1.8f;
+            _scarfTailASpring.Velocity.z -= strength * 0.8f;
+            _scarfTailBSpring.Velocity.x -= strength * 1.4f;
+            _scarfTailBSpring.Velocity.z += strength * 0.7f;
+            // Bornage : chez un héros sans écharpe, ApplySpring ne consomme
+            // jamais ces vitesses ; elles ne doivent pas croître sans fin.
+            _scarfTailASpring.Velocity = Vector3.ClampMagnitude(_scarfTailASpring.Velocity, 420f);
+            _scarfTailBSpring.Velocity = Vector3.ClampMagnitude(_scarfTailBSpring.Velocity, 420f);
         }
 
         private static void Apply(Transform joint, Vector3 euler, float k)
@@ -1148,12 +1205,23 @@ namespace PereNoelDash
                     float profileHead = _profile.HeadBob > 0.1f ? _profile.HeadBob : 1f;
                     float swing = Mathf.Sin(_runPhase);
                     float swingOpp = Mathf.Sin(_runPhase + Mathf.PI);
+                    // 5.0 : harmonique 2 de foulée — la jambe atteint l'avant
+                    // vite puis revient plus lentement (sinus pur = robot).
+                    // Même fonction décalée de PI pour l'autre jambe : chaque
+                    // jambe vit le même cycle, sans miroir instantané parfait.
+                    float harm = Mathf.Sin(_runPhase * 2f);
+                    float legSwing = swing + harm * 0.085f;
+                    float legSwingOpp = swingOpp + harm * 0.085f;
                     // Bras en léger retard sur les jambes (phase décalée).
-                    float armSwing = Mathf.Sin(_runPhase - 0.35f);
-                    float armSwingOpp = Mathf.Sin(_runPhase + Mathf.PI - 0.35f);
+                    float armSwing = Mathf.Sin(_runPhase - 0.35f)
+                        + Mathf.Sin((_runPhase - 0.35f) * 2f) * 0.05f;
+                    float armSwingOpp = Mathf.Sin(_runPhase + Mathf.PI - 0.35f)
+                        + Mathf.Sin((_runPhase + Mathf.PI - 0.35f) * 2f) * 0.05f;
                     float amp = 42f * (0.85f + 0.15f * SpeedFactor) * (fast ? 1.22f : 1f);
-                    // Rebond double : un appui par pas, écrasement à l'appui.
-                    float bounce = Mathf.Abs(Mathf.Cos(_runPhase));
+                    // Rebond double lissé : cos^2 (même phase/amplitude que
+                    // l'ancien |cos| mais sans le cusp de vélocité qui
+                    // cassait le rebond des hanches à chaque pas).
+                    float bounce = 0.5f + 0.5f * Mathf.Cos(_runPhase * 2f);
                     float plant = Mathf.Pow(1f - bounce, 2f);
                     p.HipsY += (bounce * 0.078f - 0.028f) * profileBounce * (fast ? 0.82f : 1f);
                     p.HipsX = swing * 0.032f; // transfert de poids latéral
@@ -1180,10 +1248,19 @@ namespace PereNoelDash
                     p.ArmR = new Vector3(armSwing * amp * profileArm,
                         armSwing * 13f,
                         11f + Mathf.Max(0f, armSwing) * 6f + effortBreath);
-                    p.ForearmL = new Vector3(-52f - Mathf.Max(0f, armSwingOpp) * 34f, 0f, 0f);
-                    p.ForearmR = new Vector3(-52f - Mathf.Max(0f, armSwing) * 34f, 0f, 0f);
-                    p.LegL = new Vector3(swing * amp * 1.18f * profileLeg, 0f, -3f);
-                    p.LegR = new Vector3(swingOpp * amp * 1.18f * profileLeg, 0f, 3f);
+                    // Avant-bras : flexion continue (pas de plateau Max) +
+                    // roulis de poignet en retard, sens opposé par bras.
+                    p.ForearmL = new Vector3(-50f - Mathf.Max(0f, armSwingOpp) * 32f
+                        + Mathf.Sin(_runPhase - 1.15f) * 7f, 0f,
+                        -5f - Mathf.Sin(_runPhase - 0.9f) * 6f);
+                    p.ForearmR = new Vector3(-50f - Mathf.Max(0f, armSwing) * 32f
+                        + Mathf.Sin(_runPhase + Mathf.PI - 1.15f) * 7f, 0f,
+                        5f + Mathf.Sin(_runPhase + Mathf.PI - 0.9f) * 6f);
+                    // Genou légèrement ouvert pendant la phase de levée.
+                    p.LegL = new Vector3(legSwing * amp * 1.18f * profileLeg, 0f,
+                        -3f - Mathf.Max(0f, swing) * 4f);
+                    p.LegR = new Vector3(legSwingOpp * amp * 1.18f * profileLeg, 0f,
+                        3f + Mathf.Max(0f, swingOpp) * 4f);
                     // Talon qui remonte derrière, coup de fouet à la poussée.
                     // Déroulé du pied : flexion d'appui brève quand la
                     // jambe passe sous le corps (plant), talon haut derrière.
@@ -1224,21 +1301,29 @@ namespace PereNoelDash
                         118f + rising * 22f - landingPrep * 52f);
                     p.ForearmL = new Vector3(-18f - rising * 16f - falling * 10f, 0f, 0f);
                     p.ForearmR = new Vector3(-18f - rising * 16f - falling * 10f, 0f, 0f);
-                    p.LegL = new Vector3(-58f + landingPrep * 34f, 0f, -6f); // genou avant levé
-                    p.ShinL = new Vector3(62f - landingPrep * 40f, 0f, 0f);
-                    p.LegR = new Vector3(34f - landingPrep * 22f, 0f, 6f);   // jambe arrière tendue
-                    p.ShinR = new Vector3(18f + landingPrep * 14f, 0f, 0f);
-                    p.Accessory = new Vector3(30f + rising * 14f - falling * 10f, 0f, 0f);
+                    // Ciseaux aériens doux en descente (jamais figés),
+                    // qui se referment à la préparation de réception.
+                    float scissor = Mathf.Sin(t * 7.5f) * falling * (1f - landingPrep);
+                    p.LegL = new Vector3(-58f + landingPrep * 34f + scissor * 9f, 0f, -6f);
+                    p.ShinL = new Vector3(62f - landingPrep * 40f - scissor * 7f, 0f, 0f);
+                    p.LegR = new Vector3(34f - landingPrep * 22f - scissor * 9f, 0f, 6f);
+                    p.ShinR = new Vector3(18f + landingPrep * 14f + scissor * 6f, 0f, 0f);
+                    p.ForearmL.z = -10f - rising * 12f + scissor * 8f;
+                    p.ForearmR.z = 10f + rising * 12f - scissor * 8f;
+                    p.Accessory = new Vector3(30f + rising * 14f - falling * 10f, 0f, scissor * 5f);
                     p.Beard = new Vector3(18f + rising * 12f - falling * 16f, 0f, 0f);
                     p.Hat = new Vector3(-10f - rising * 12f + falling * 8f, 0f, 4f);
                     p.Hotte = new Vector3(-6f - rising * 8f + falling * 6f, 0f, 0f);
+                    p.HairTail = new Vector3(34f + rising * 16f - falling * 12f, 0f, scissor * 7f);
+                    p.Backpack = new Vector3(-8f - rising * 9f + falling * 7f, 0f, 0f);
                     break;
                 }
                 case HeroAnimState.Slide:
                 {
                     // Entrée étirée puis écrasée, hanches basses, buste en
                     // arrière, léger roulis, bras traînants qui raclent la neige.
-                    float entry = Mathf.Clamp01(t / 0.18f);
+                    float entryRaw = Mathf.Clamp01(t / 0.18f);
+                    float entry = entryRaw * entryRaw * (3f - 2f * entryRaw); // smoothstep
                     float wobble = Mathf.Sin(_globalTime * 9f);
                     // Niko : glissade spectaculaire (plus couchée, bras écartés).
                     float drama = _profile.SlideDrama > 0.1f ? _profile.SlideDrama : 1f;
@@ -1249,17 +1334,20 @@ namespace PereNoelDash
                     p.Head = new Vector3(38f * entry, Mathf.Sin(_globalTime * 7f) * 3f, wobble * 2f);
                     p.ArmL = new Vector3(42f, 0f, -44f * drama - wobble * 5f);
                     p.ArmR = new Vector3(42f, 0f, 44f * drama - wobble * 5f);
-                    p.ForearmL = new Vector3(-12f, 0f, 0f);
-                    p.ForearmR = new Vector3(-12f, 0f, 0f);
+                    float wobble2 = Mathf.Sin(_globalTime * 13.7f + 0.8f);
+                    p.ForearmL = new Vector3(-12f + wobble2 * 6f, 0f, -8f - wobble * 5f);
+                    p.ForearmR = new Vector3(-12f - wobble2 * 6f, 0f, 8f - wobble * 5f);
                     // Ciseaux léger : une jambe tendue, l'autre semi-repliée.
                     p.LegL = new Vector3(-36f + wobble * 3f, 0f, -5f);
                     p.LegR = new Vector3(-28f - wobble * 3f, 0f, 5f);
-                    p.ShinL = new Vector3(3f, 0f, 0f);
-                    p.ShinR = new Vector3(13f, 0f, 0f);
+                    p.ShinL = new Vector3(3f + wobble2 * 3f, 0f, 0f);
+                    p.ShinR = new Vector3(13f - wobble2 * 3f, 0f, 0f);
                     p.Accessory = new Vector3(-30f, 0f, 6f + wobble * 4f); // écharpe au sol
                     p.Beard = new Vector3(-14f, 0f, 0f);                    // barbe projetée
                     p.Hat = new Vector3(12f, 0f, -5f);
                     p.Hotte = new Vector3(16f, 0f, wobble * 3f);
+                    p.HairTail = new Vector3(-26f, 0f, 7f + wobble * 5f);   // cheveux au sol
+                    p.Backpack = new Vector3(14f, 0f, wobble * 3f);
                     break;
                 }
                 case HeroAnimState.Stumble:
@@ -1559,6 +1647,7 @@ namespace PereNoelDash
                     // Peur en course : tremblement rapide, bras levés en
                     // garde, tête tournée vers le poursuivant (arrière).
                     float tremble = Mathf.Sin(_globalTime * 46f);
+                    float tremble2 = Mathf.Sin(_globalTime * 61f + 1.7f);
                     float swing = Mathf.Sin(_runPhase);
                     float swingOpp = Mathf.Sin(_runPhase + Mathf.PI);
                     p.HipsY += Mathf.Abs(Mathf.Cos(_runPhase)) * 0.06f;
@@ -1566,9 +1655,9 @@ namespace PereNoelDash
                     p.Squash = 0.96f + tremble * 0.015f;
                     p.Hips = new Vector3(18f, swing * 7f, tremble * 2.5f);
                     p.Head = new Vector3(-4f, -52f + tremble * 7f, tremble * 4f);
-                    p.ArmL = new Vector3(-58f + tremble * 15f, 0f, -92f);
-                    p.ArmR = new Vector3(-58f - tremble * 15f, 0f, 92f);
-                    p.ForearmL = new Vector3(-34f + tremble * 10f, 0f, -18f);
+                    p.ArmL = new Vector3(-58f + tremble * 15f, 0f, -92f + tremble2 * 6f);
+                    p.ArmR = new Vector3(-58f - tremble2 * 15f, 0f, 92f - tremble * 6f);
+                    p.ForearmL = new Vector3(-34f + tremble2 * 10f, 0f, -18f);
                     p.ForearmR = new Vector3(-34f - tremble * 10f, 0f, 18f);
                     p.LegL = new Vector3(swing * 52f, 0f, -4f);
                     p.LegR = new Vector3(swingOpp * 52f, 0f, 4f);
@@ -1650,14 +1739,21 @@ namespace PereNoelDash
                     p.Squash = 1f + breathe * 0.018f + waveAmount * 0.03f;
                     p.Hips = new Vector3(2f, sway * 4f, sway * 2.5f);
                     p.Head = new Vector3(-3f + breathe * 2f, sway * 9f + waveAmount * 6f, sway * 3f);
-                    p.ArmL = new Vector3(sway * 5f, 0f, -10f - breathe * 2f);
+                    // Tap du pied impatient : rafale de 1,1 s toutes les
+                    // 7,3 s (déphasée du salut), tibia + hanche + bras opposé.
+                    float tapCycle = (_globalTime + 2.9f) % 7.3f;
+                    float tapEnv = tapCycle < 1.1f
+                        ? Mathf.Sin(tapCycle / 1.1f * Mathf.PI) : 0f;
+                    float tap = Mathf.Abs(Mathf.Sin(_globalTime * 10.5f)) * tapEnv * energy;
+                    p.HipsX += tap * 0.012f;
+                    p.ArmL = new Vector3(sway * 5f - tap * 7f, 0f, -10f - breathe * 2f - tap * 5f);
                     p.ArmR = new Vector3(sway * -5f, 0f, Mathf.Lerp(10f + breathe * 2f, 152f, waveAmount));
-                    p.ForearmL = new Vector3(-15f, 0f, 0f);
+                    p.ForearmL = new Vector3(-15f - tap * 16f, 0f, -tap * 8f);
                     p.ForearmR = new Vector3(-15f, 0f, waveSwing);
                     p.LegL = new Vector3(0f, 0f, -4f);
-                    p.LegR = new Vector3(0f, 0f, 4f);
+                    p.LegR = new Vector3(-tap * 7f, 0f, 4f + tap * 2f);
                     p.ShinL = new Vector3(3f, 0f, 0f);
-                    p.ShinR = new Vector3(3f, 0f, 0f);
+                    p.ShinR = new Vector3(3f + tap * 20f, 0f, 0f);
                     p.Accessory = new Vector3(sway * 6f, 0f, sway * 5f);
                     p.Beard = new Vector3(breathe * 2.5f, 0f, sway * 2f);
                     p.Hat = new Vector3(breathe * 1.5f, 0f, sway * 2f);
@@ -1699,6 +1795,8 @@ namespace PereNoelDash
             _hotte = FindDeep(transform, "Hotte");
             _hairTail = FindDeep(transform, "HairTail");
             _backpack = FindDeep(transform, "Backpack");
+            _scarfTailA = FindDeep(transform, "ScarfTailA");
+            _scarfTailB = FindDeep(transform, "ScarfTailB");
             _browL = FindDeep(transform, "BrowL");
             _browR = FindDeep(transform, "BrowR");
             _mouth = FindDeep(transform, "Mouth");
@@ -1733,6 +1831,16 @@ namespace PereNoelDash
                 _hotteBasePos = _hotte.localPosition;
             }
             if (_pompon != null) _pomponBasePos = _pompon.localPosition;
+            // Rotations de base réelles (avant : identity supposé pour
+            // cheveux/sac, ce qui écrasait un éventuel pivot orienté).
+            if (_hairTail != null) _hairBaseRot = _hairTail.localRotation;
+            if (_backpack != null)
+            {
+                _backpackBaseRot = _backpack.localRotation;
+                _backpackBasePos = _backpack.localPosition;
+            }
+            if (_scarfTailA != null) _scarfTailABaseRot = _scarfTailA.localRotation;
+            if (_scarfTailB != null) _scarfTailBBaseRot = _scarfTailB.localRotation;
             _groundY = transform.position.y;
             _prevRootPos = transform.position;
             _hasPrevRootPos = true;

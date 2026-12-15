@@ -258,7 +258,10 @@ namespace PereNoelDash.Editor
                     {
                         if (kind == UnityEditor.Android.AndroidPlatformIconKind.Adaptive
                             && fg != null && bg != null)
-                            platformIcon.SetTextures(fg, bg);
+                            // Ordre Unity : (background, foreground).
+                            // Inversé = fond glacé opaque PAR-DESSUS le
+                            // logo => icône blanche (bug 4.1.1 Redmi).
+                            platformIcon.SetTextures(bg, fg);
                         else if (kind == UnityEditor.Android.AndroidPlatformIconKind.Round
                                  && round != null)
                             platformIcon.SetTextures(round);
