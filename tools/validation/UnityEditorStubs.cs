@@ -267,6 +267,8 @@ namespace UnityEditor
         public static Texture2D[] GetIconsForTargetGroup(BuildTargetGroup platform, IconKind kind) { return new Texture2D[0]; }
         public static void SetIconsForTargetGroup(BuildTargetGroup platform, Texture2D[] icons) { }
         public static void SetIconsForTargetGroup(BuildTargetGroup platform, Texture2D[] icons, IconKind kind) { }
+        public static PlatformIcon[] GetPlatformIcons(Build.NamedBuildTarget platform, global::UnityEditor.Android.AndroidPlatformIconKind kind) { return new PlatformIcon[0]; }
+        public static void SetPlatformIcons(Build.NamedBuildTarget platform, global::UnityEditor.Android.AndroidPlatformIconKind kind, PlatformIcon[] icons) { }
         public static int[] GetIconSizesForTargetGroup(BuildTargetGroup platform) { return new int[0]; }
         public static int[] GetIconSizesForTargetGroup(BuildTargetGroup platform, IconKind kind) { return new int[0]; }
         public static UnityEngine.Rendering.GraphicsDeviceType[] GetGraphicsAPIs(BuildTarget platform) { return new UnityEngine.Rendering.GraphicsDeviceType[0]; }
@@ -954,6 +956,29 @@ namespace UnityEditor
     {
         public static Tool current { get; set; }
         public static bool hidden { get; set; }
+    }
+}
+
+namespace UnityEditor.Build
+{
+    public class NamedBuildTarget
+    {
+        public static readonly NamedBuildTarget Android = new NamedBuildTarget();
+        public static readonly NamedBuildTarget iOS = new NamedBuildTarget();
+    }
+}
+
+namespace UnityEditor.Android
+{
+    public enum AndroidPlatformIconKind { Legacy, Round, Adaptive }
+}
+
+namespace UnityEditor
+{
+    public class PlatformIcon
+    {
+        public Android.AndroidPlatformIconKind kind { get; set; }
+        public void SetTextures(params Texture2D[] textures) { }
     }
 }
 

@@ -73,6 +73,10 @@ namespace PereNoelDash
         public static readonly int[] SkinPrices = { 0, 400, 1000 };
         /// <summary>Skins de Santa (héros Légendaire) : prix premium 600/1 500.</summary>
         public static readonly int[] SantaSkinPrices = { 0, 600, 1500 };
+        /// <summary>Skins d'Elaphe/Arsalan (MYTHIQUES) : les plus chers,
+        /// 800/2 000. Achetables en étoiles uniquement si le héros est
+        /// jouable (abonnement actif), sinon refus sans débit.</summary>
+        public static readonly int[] MythicSkinPrices = { 0, 800, 2000 };
         public const int SkinCount = 3;
 
         /// <summary>Surcharge prix skin OWNER (dashboard Économie),
@@ -288,10 +292,13 @@ namespace PereNoelDash
         }
 
         /// <summary>Prix du skin par clé héros UI ("santa" = grille
-        /// légendaire 600/1 500, sauf surcharge OWNER explicite).</summary>
+        /// légendaire 600/1 500, "elaphe"/"arsalan" = grille mythique
+        /// 800/2 000, sauf surcharge OWNER explicite).</summary>
         public static int GetSkinPrice(string heroKey, int skinIndex)
         {
-            int[] table = heroKey == "santa" ? SantaSkinPrices : SkinPrices;
+            int[] table = heroKey == "santa" ? SantaSkinPrices
+                : heroKey == "elaphe" || heroKey == "arsalan"
+                    ? MythicSkinPrices : SkinPrices;
             if (skinIndex < 0 || skinIndex >= table.Length) return -1;
             if (skinIndex == 0) return 0;
             if (OwnerSkinPriceOverride != null)
@@ -328,12 +335,16 @@ namespace PereNoelDash
             return SaveManager.Data.OwnedSkins.Contains(SkinKey(hero, skinIndex));
         }
 
-        /// <summary>Possession par CharacterId (5 héros, Santa inclus).
-        /// Santa : clé "4:<skin>" + possession historique PlayerPrefs
-        /// boutique (pnd_item_owned_/pnd_skin_) reconnue pour ne jamais
-        /// faire repayer une tenue déjà achetée via l'UI.</summary>
+        /// <summary>Possession par CharacterId (7 héros, Santa et
+        /// MYTHIQUES inclus). Santa : clé "4:<skin>" + possession
+        /// historique PlayerPrefs boutique reconnue pour ne jamais faire
+        /// repayer une tenue déjà achetée via l'UI. Tenues mythiques :
+        /// incluses Club/Lifetime (AllSkinsUnlocked, pas le Pass) ou
+        /// achetées en étoiles pendant un droit actif ; l'achat reste
+        /// acquis après expiration, seul le héros se reverrouille.</summary>
         public bool IsSkinOwned(CharacterId hero, int skinIndex)
         {
+            if (!CharacterCatalog.IsValid(hero)) return false;
             if (skinIndex < 0 || skinIndex >= SkinCount) return false;
             if (skinIndex == 0) return true;
             if (PremiumAccess.Entitlements.AllSkinsUnlocked) return true;
@@ -377,8 +388,14 @@ namespace PereNoelDash
         /// </summary>
         public bool TryBuySkin(CharacterId hero, int skinIndex)
         {
+            if (!CharacterCatalog.IsValid(hero)) return false;
+            // Anti-piège : pas d'achat de tenue pour un héros MYTHIQUE
+            // non jouable (sans abonnement actif). Aucun débit.
+            if (CharacterCatalog.RequiresSubscription(hero)
+                && !PremiumAccess.Entitlements.MythicHeroesUnlocked)
+                return false;
             int price = GetSkinPrice(
-                hero == CharacterId.Santa ? "santa" : null, skinIndex);
+                CharacterCatalog.IdString(hero), skinIndex);
             if (price < 0 || IsSkinOwned(hero, skinIndex)) return false;
             // Atomique : débit + possession + équipement avant l'écriture
             // finale (EquipSkin écrit aussi, mais l'état en mémoire est
@@ -408,10 +425,13 @@ namespace PereNoelDash
 
         public bool EquipSkin(CharacterId hero, int skinIndex)
         {
-            if (GetSkinPrice(hero == CharacterId.Santa ? "santa" : null,
+            if (!CharacterCatalog.IsValid(hero)) return false;
+            if (GetSkinPrice(CharacterCatalog.IdString(hero),
                     skinIndex) < 0 || !IsSkinOwned(hero, skinIndex))
                 return false;
-            if (hero == CharacterId.Santa)
+            // Non-legacy (Santa/Elaphe/Arsalan) : jamais d'index dans
+            // EquippedSkins[4] (crash id 5/6), clé frost: dédiée.
+            if (!CharacterCatalog.HasLegacyHero(hero))
             {
                 List<string> owned = SaveManager.Data.OwnedSkins;
                 string prefix = "frost:skin:" + (int)hero + ":";
@@ -430,8 +450,9 @@ namespace PereNoelDash
 
         public int EquippedSkin(CharacterId hero)
         {
+            if (!CharacterCatalog.IsValid(hero)) return 0;
             int skin;
-            if (hero == CharacterId.Santa)
+            if (!CharacterCatalog.HasLegacyHero(hero))
             {
                 skin = 0;
                 string prefix = "frost:skin:" + (int)hero + ":";
@@ -566,15 +587,20 @@ namespace PereNoelDash
             SaveData d = SaveManager.Data;
             bool clubLike = PremiumAccess.Entitlements.AllSkinsUnlocked;
 
-            // 1) Héros
+            // 1) Héros (vedettes MYTHIQUES d'abord, DisplayOrder)
             foreach (CharacterId id in CharacterCatalog.DisplayOrder)
             {
                 CharacterDefinition def = CharacterCatalog.Get(id);
                 int priceStars = def.UnlockCost(UnlockCurrency.Stars);
                 int priceGifts = def.UnlockCost(UnlockCurrency.Gifts);
-                bool owned = def.IsFree
-                    || d.OwnedSkins.Contains("frost:unlock:" + (int)id)
-                    || PremiumAccess.Entitlements.AllCharactersUnlocked;
+                bool mythic = def.RequiresSubscription;
+                // MYTHIQUE : possession = droit actif uniquement, une
+                // clé persistée ne compte jamais (expiration = relock).
+                bool owned = mythic
+                    ? PremiumAccess.Entitlements.MythicHeroesUnlocked
+                    : def.IsFree
+                        || d.OwnedSkins.Contains("frost:unlock:" + (int)id)
+                        || PremiumAccess.Entitlements.AllCharactersUnlocked;
                 cards.Add(new ShopCard
                 {
                     Id = "hero_" + def.DisplayName.ToLowerInvariant(),
@@ -585,18 +611,37 @@ namespace PereNoelDash
                     BenefitsFr = new[] { "Rareté " + def.RarityFr,
                         "Pouvoir : " + def.PowerNameFr + " — " + def.PowerDescriptionFr,
                         "Circuit : " + def.TrackNameFr,
-                        "Aussi déblocable gratuitement en jouant" },
+                        mythic
+                            ? "ABONNEMENT REQUIS : Club ELARUSH 3,49 €/mois ou ELARUSH à vie 19,99 € (TEST, aucun paiement réel). Le Pass de saison ne l'inclut pas. Non achetable en étoiles/cadeaux ; reverrouillé à l'expiration du Club."
+                            : "Aussi déblocable gratuitement en jouant" },
                     BenefitsEn = new[] { "Rarity " + def.RarityEn,
                         "Power: " + def.PowerNameEn + " — " + def.PowerDescriptionEn,
                         "Track: " + def.TrackNameEn,
-                        "Also unlockable for free by playing" },
+                        mythic
+                            ? "SUBSCRIPTION REQUIRED: ELARUSH Club €3.49/month or ELARUSH Lifetime €19.99 (TEST, no real payment). Season Pass does not include it. Not purchasable with stars/gifts; relocked when Club expires."
+                            : "Also unlockable for free by playing" },
                     PriceStars = priceStars, PriceGifts = priceGifts, PriceEurCents = 0,
-                    PriceLabelFr = priceStars <= 0 ? "Gratuit"
+                    PriceLabelFr = mythic
+                        ? priceStars + " ★ · ♛ ABONNEMENT REQUIS"
+                        : priceStars <= 0 ? "Gratuit"
                         : priceStars + " ★ ou " + priceGifts + " ◆",
-                    PriceLabelEn = priceStars <= 0 ? "Free"
+                    PriceLabelEn = mythic
+                        ? priceStars + " ★ · ♛ SUBSCRIPTION REQUIRED"
+                        : priceStars <= 0 ? "Free"
                         : priceStars + " ★ or " + priceGifts + " ◆",
-                    Status = owned ? ShopCardStatus.Owned : ShopCardStatus.Available,
-                    Affordable = owned || Stars >= priceStars || Gifts >= priceGifts,
+                    Status = owned ? ShopCardStatus.Owned
+                        : mythic ? ShopCardStatus.Locked
+                        : ShopCardStatus.Available,
+                    LockReasonFr = mythic && !owned
+                        ? "Héros MYTHIQUE ELARUSH : abonnement actif requis (Club, Season Pass ou Lifetime). Aucun achat sans confirmation ; simulation TEST, aucun paiement réel."
+                        : null,
+                    LockReasonEn = mythic && !owned
+                        ? "ELARUSH MYTHIC hero: active subscription required (Club, Season Pass or Lifetime). No purchase without confirmation; TEST simulation, no real payment."
+                        : null,
+                    IsTestSimulation = mythic,
+                    // Jamais "payable" en monnaie de jeu pour un MYTHIQUE.
+                    Affordable = owned
+                        || (!mythic && (Stars >= priceStars || Gifts >= priceGifts)),
                 });
             }
 
@@ -607,7 +652,7 @@ namespace PereNoelDash
                 for (int skin = 0; skin < SkinCount; skin++)
                 {
                     int price = GetSkinPrice(
-                        id == CharacterId.Santa ? "santa" : null, skin);
+                        CharacterCatalog.IdString(id), skin);
                     bool owned = IsSkinOwned(id, skin);
                     string tierFr = skin == 0 ? "Classique" : skin == 1 ? "Rare" : "Épique";
                     string tierEn = skin == 0 ? "Classic" : skin == 1 ? "Rare" : "Epic";
@@ -620,11 +665,11 @@ namespace PereNoelDash
                         DescFr = skin == 0
                             ? "Tenue de départ, offerte avec le héros."
                             : "Tenue cosmétique " + tierFr.ToLowerInvariant()
-                              + " pour " + def.DisplayName + ". Incluse dans Frost Club / Lifetime.",
+                              + " pour " + def.DisplayName + ". Incluse dans Club ELARUSH / À vie.",
                         DescEn = skin == 0
                             ? "Starter outfit, included with the hero."
                             : tierEn + " cosmetic outfit for " + def.DisplayName
-                              + ". Included in Frost Club / Lifetime.",
+                              + ". Included in ELARUSH Club / Lifetime.",
                         BenefitsFr = new[] { "Cosmétique, aucun avantage de gameplay",
                             "Aussi gagnable avec des étoiles de jeu" },
                         BenefitsEn = new[] { "Cosmetic, no gameplay advantage",
@@ -664,7 +709,7 @@ namespace PereNoelDash
             foreach (ShopCardDefinition def in MetaConfig.CurrencyCards)
             {
                 bool pack = def.PriceEurCents > 0;
-                bool owned = def.OneTimeOnly && def.Id == "frost_starter_pack"
+                bool owned = def.OneTimeOnly && def.Id == "elarush_starter_pack"
                     && MetaStore.Data.StarterPackOwnedSimulated;
                 int costStars = def.CostStars > 0 ? def.CostStars : -1;
                 cards.Add(new ShopCard
@@ -735,11 +780,11 @@ namespace PereNoelDash
                     DescEn = station.StyleEn + " · " + station.CircuitHintEn,
                     BenefitsFr = station.Access == RadioAccess.Free
                         ? new[] { "Station gratuite pour tous" }
-                        : new[] { "Incluse dans Frost Club / Lifetime",
+                        : new[] { "Incluse dans Club ELARUSH / À vie",
                                   "Aperçu gratuit unique de 12 s" },
                     BenefitsEn = station.Access == RadioAccess.Free
                         ? new[] { "Free station for everyone" }
-                        : new[] { "Included in Frost Club / Lifetime",
+                        : new[] { "Included in ELARUSH Club / Lifetime",
                                   "One free 12s preview" },
                     PriceStars = -1, PriceGifts = -1,
                     PriceEurCents = station.PriceCents,
@@ -749,10 +794,10 @@ namespace PereNoelDash
                         : EurLabel(station.PriceCents, false) + " (TEST)",
                     Status = unlocked ? ShopCardStatus.Owned : ShopCardStatus.Locked,
                     LockReasonFr = locked
-                        ? "Station premium : Frost Club, Lifetime ou achat unitaire (TEST)."
+                        ? "Station premium : Club ELARUSH, À vie ou achat unitaire (TEST)."
                         : null,
                     LockReasonEn = locked
-                        ? "Premium station: Frost Club, Lifetime or one-time purchase (TEST)."
+                        ? "Premium station: ELARUSH Club, Lifetime or one-time purchase (TEST)."
                         : null,
                     IsTestSimulation = station.PriceCents > 0,
                     Affordable = unlocked,
@@ -782,14 +827,14 @@ namespace PereNoelDash
                         ? ShopCardStatus.Owned
                         : ShopCardStatus.Available,
                     LockReasonFr = coveredByLifetime
-                        ? "Déjà couvert par Frost Lifetime (définitif)." : null,
+                        ? "Déjà couvert par ELARUSH à vie (définitif)." : null,
                     LockReasonEn = coveredByLifetime
-                        ? "Already covered by Frost Lifetime (permanent)." : null,
+                        ? "Already covered by ELARUSH Lifetime (permanent)." : null,
                     IsTestSimulation = true, // billing store non branché
                     Affordable = false,      // jamais "payable" en monnaie de jeu
                 });
             }
-            MetaProduct removeAds = MetaConfig.Product("frost_remove_ads");
+            MetaProduct removeAds = MetaConfig.Product("elarush_remove_ads");
             if (removeAds != null)
             {
                 bool ownedAds = MetaStore.Data.AdsRemovedSimulated
@@ -843,6 +888,12 @@ namespace PereNoelDash
         public InsufficientFundsOffer BeginInsufficientFunds(ShopCard card)
         {
             if (card == null || card.PriceStars <= 0) return null;
+            // Héros MYTHIQUE : pas de fenêtre solde insuffisant étoiles
+            // (pub/échange/packs ne le débloquent pas) — l'UI affiche
+            // l'écran abonnement requis. Aucune sélection préservée
+            // payable ne doit être créée pour Elaphe/Arsalan.
+            if (card.Id == "hero_elaphe" || card.Id == "hero_arsalan")
+                return null;
             int missing = Mathf.Max(0, card.PriceStars - Stars);
             var options = new List<InsufficientFundsOption>();
             if (card.PriceGifts > 0 && Gifts >= card.PriceGifts)

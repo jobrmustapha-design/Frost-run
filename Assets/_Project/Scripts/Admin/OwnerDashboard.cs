@@ -1232,7 +1232,7 @@ namespace PereNoelDash
                 }));
             }
             InfoCard("Accès",
-                "Free = gratuit · ClubOrPurchase = Club Frost ou achat ·\n"
+                "Free = gratuit · ClubOrPurchase = Club ELARUSH ou achat ·\n"
                 + "ClubOnly = Club uniquement · PurchaseOnly = achat uniquement.",
                 DesignSystem.PremiumGold);
         }

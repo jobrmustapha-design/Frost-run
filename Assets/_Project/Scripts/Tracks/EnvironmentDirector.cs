@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 namespace PereNoelDash
 {
     /// <summary>
-    /// Directeur d'environnement automatique (V2.0, 9 circuits) :
+    /// Directeur d'environnement automatique (11 circuits dont Paris/NY VIP) :
     ///  - circuits à zones internes (glace, village) : alternance de zones
     ///    DANS le circuit choisi, jamais d'alternance entre circuits ;
     ///  - autres circuits : décor du spawner (variantes signatures),

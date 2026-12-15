@@ -25,6 +25,13 @@ namespace PereNoelDash
         public float RewardMultiplier;
         public int UnlockTotalStars;  // étoiles cumulées OU distance record
         public float UnlockBestDistance;
+        /// <summary>Circuit VIP (Paris/NY) : abonnement Club/Lifetime
+        /// actif requis, jamais déblocable par progression/étoiles.
+        /// Droit lu en direct (PremiumAccess.IsClub) à chaque sélection
+        /// et départ, jamais figé en sauvegarde : expiration du Club =
+        /// reverrouillage immédiat, Lifetime = définitif. Le Season
+        /// Pass seul ne suffit pas (même règle que tenues/sans-pub).</summary>
+        public bool RequiresSubscription;
         public Color AccentColor;
         public Color SkyTopColor;     // illustration procédurale des cartes
         public Color SkyBottomColor;
@@ -32,11 +39,19 @@ namespace PereNoelDash
 
         public string NameFr { get { return GameCatalog.Track(Track).DisplayNameFr; } }
         public string NameEn { get { return GameCatalog.Track(Track).DisplayNameEn; } }
-        public bool IsFree { get { return UnlockTotalStars <= 0 && UnlockBestDistance <= 0f; } }
+        public bool IsFree
+        {
+            get
+            {
+                return !RequiresSubscription
+                    && UnlockTotalStars <= 0 && UnlockBestDistance <= 0f;
+            }
+        }
     }
 
     /// <summary>
-    /// Catalogue des 9 circuits + règles de sélection/déblocage/météo.
+    /// Catalogue des 11 circuits (9 progression + Paris/NY VIP
+    /// ELARUSH) + règles de sélection/déblocage/météo.
     ///
     /// RÈGLE MÉTÉO ABSOLUE (Mustapha, V2.0, durcie V4) : la neige
     /// n'existe que sur le Royaume de glace (permanente) et le Village
@@ -54,7 +69,7 @@ namespace PereNoelDash
     /// </summary>
     public static class CircuitCatalog
     {
-        public const int CircuitCount = 9;
+        public const int CircuitCount = 11;
 
         // ---- Branchement OWNER (admin) : null = comportement catalogue ----
         public static Func<bool> OwnerTestMode;
@@ -72,12 +87,15 @@ namespace PereNoelDash
             get { return OwnerTestMode != null && OwnerTestMode(); }
         }
 
-        // Ordre d'affichage = ordre de progression (du plus doux au plus dur).
+        // Ordre d'affichage = ordre de progression (du plus doux au plus
+        // dur), puis les 2 circuits VIP en vitrine finale (rangée basse
+        // de la grille, badge VIP doré).
         public static readonly TrackId[] DisplayOrder =
         {
             TrackId.IceKingdom, TrackId.ChristmasVillage, TrackId.EnchantedForest,
             TrackId.GoldenDesert, TrackId.Jungle, TrackId.NeonCity,
             TrackId.TropicalIsland, TrackId.FantasyMountains, TrackId.VolcanoKingdom,
+            TrackId.Paris, TrackId.NewYork,
         };
 
         private static readonly CircuitDefinition[] Definitions =
@@ -209,6 +227,36 @@ namespace PereNoelDash
                 SkyTopColor = DesignSystem.Hex(0x2A3E6E), SkyBottomColor = DesignSystem.Hex(0x8FB4D8),
                 GroundColor = DesignSystem.Hex(0x6E7F5E),
             },
+            new CircuitDefinition // 9 Paris VIP (ELAPHE)
+            {
+                Track = TrackId.Paris, Glyph = "♜", Difficulty = 4,
+                RewardMultiplier = 1.7f, UnlockTotalStars = 0, UnlockBestDistance = 0f,
+                RequiresSubscription = true,
+                TaglineFr = "Tour Eiffel, Seine et avenues dorées au crépuscule",
+                TaglineEn = "Eiffel Tower, the Seine and golden avenues at dusk",
+                SignatureFr = "Tour Eiffel illuminée, ponts sur la Seine, toits de zinc, réverbères",
+                SignatureEn = "Lit Eiffel Tower, Seine bridges, zinc roofs, street lamps",
+                WeatherFr = "Crépuscule doré · pétales", WeatherEn = "Golden dusk · petals",
+                RecommendedFr = "ELAPHE ★ VIP", RecommendedEn = "ELAPHE ★ VIP",
+                AccentColor = DesignSystem.PremiumGold,
+                SkyTopColor = DesignSystem.Hex(0x3A2A5E), SkyBottomColor = DesignSystem.Hex(0xE88A5A),
+                GroundColor = DesignSystem.Hex(0x6E5A52),
+            },
+            new CircuitDefinition // 10 New York VIP (ARSALAN)
+            {
+                Track = TrackId.NewYork, Glyph = "♞", Difficulty = 5,
+                RewardMultiplier = 1.8f, UnlockTotalStars = 0, UnlockBestDistance = 0f,
+                RequiresSubscription = true,
+                TaglineFr = "Gratte-ciel, taxis jaunes et pont suspendu",
+                TaglineEn = "Skyscrapers, yellow cabs and the suspension bridge",
+                SignatureFr = "Avenues, taxis jaunes, enseignes, pont suspendu, réservoirs d'eau",
+                SignatureEn = "Avenues, yellow cabs, signs, suspension bridge, water towers",
+                WeatherFr = "Jour bleuté · brise urbaine", WeatherEn = "Blue daylight · city breeze",
+                RecommendedFr = "ARSALAN ★ VIP", RecommendedEn = "ARSALAN ★ VIP",
+                AccentColor = DesignSystem.Hex(0xFFC61A),
+                SkyTopColor = DesignSystem.Hex(0x2E6FB8), SkyBottomColor = DesignSystem.Hex(0xBFE0F2),
+                GroundColor = DesignSystem.Hex(0x5A6470),
+            },
         };
 
         public static CircuitDefinition Get(TrackId track)
@@ -220,11 +268,32 @@ namespace PereNoelDash
 
         // ================= Déblocage / sélection =================
 
-        /// <summary>Règle pure de progression : étoiles cumulées OU distance record.</summary>
+        /// <summary>Circuit VIP (Paris/NY) : Club/Lifetime actif requis.</summary>
+        public static bool IsVip(TrackId track)
+        {
+            return Get(track).RequiresSubscription;
+        }
+
+        /// <summary>
+        /// Droit VIP effectif maintenant : Club mensuel ou Lifetime
+        /// actifs (PremiumAccess.IsClub, lu en direct via
+        /// SubscriptionService, jamais mis en cache). Le Season Pass
+        /// seul ne suffit pas, comme pour les tenues/sans-pub ; les
+        /// héros MYTHIQUES, eux, restent ouverts aux 3 formules.
+        /// </summary>
+        public static bool HasVipAccess
+        {
+            get { return PremiumAccess.IsClub; }
+        }
+
+        /// <summary>Règle pure de progression : étoiles cumulées OU distance
+        /// record. Les circuits VIP n'en relèvent jamais.</summary>
         public static bool IsUnlockedByProgression(CircuitDefinition def,
             int totalStars, float bestDistance)
         {
-            if (def == null || def.IsFree) return true;
+            if (def == null) return true;
+            if (def.RequiresSubscription) return false;
+            if (def.IsFree) return true;
             return totalStars >= def.UnlockTotalStars
                 || bestDistance >= def.UnlockBestDistance;
         }
@@ -240,10 +309,16 @@ namespace PereNoelDash
         {
             if (!IsEnabled(track)) return false;
             if (TestModeActive) return true; // OWNER TEST : tout débloqué
+            if (OwnerForceUnlocked != null && OwnerForceUnlocked(track)) return true;
+            // VIP Paris/NY : Club/Lifetime actif uniquement, relu en
+            // direct. Placé AVANT AllTracksUnlocked (le Pass ouvre les
+            // 9 circuits progression, pas les VIP) et avant la
+            // sauvegarde figée (un 9/10 présent dans UnlockedCircuits,
+            // ex. outil QA, ne doit jamais ouvrir un VIP durablement).
+            if (IsVip(track)) return HasVipAccess;
             // Club Frost / Pass actif : circuits ouverts temporairement
             // (RefreshUnlocks ne les fige pas : expiration = retour progression).
             if (PremiumAccess.Entitlements.AllTracksUnlocked) return true;
-            if (OwnerForceUnlocked != null && OwnerForceUnlocked(track)) return true;
             SaveData data = SaveManager.Data;
             if (data.UnlockedCircuits != null && data.UnlockedCircuits.Contains((int)track))
                 return true;
@@ -262,6 +337,9 @@ namespace PereNoelDash
             for (int i = 0; i < DisplayOrder.Length; i++)
             {
                 TrackId track = DisplayOrder[i];
+                // VIP : jamais figé en sauvegarde (droit d'abonnement relu
+                // en direct, expiration Club = reverrouillage).
+                if (IsVip(track)) continue;
                 if (data.UnlockedCircuits.Contains((int)track)) continue;
                 if (IsUnlockedByProgression(Get(track), data.TotalStars, data.BestDistance))
                 {
@@ -380,6 +458,8 @@ namespace PereNoelDash
                 case TrackId.TropicalIsland: return 10f;   // variante 0 : phare du port, grand soleil
                 case TrackId.VolcanoKingdom: return 10f;   // variante 0 : pont dangereux
                 case TrackId.FantasyMountains: return 10f; // variante 0 : grotte de cristal
+                case TrackId.Paris: return 10f;            // variante 0 : Tour Eiffel + Seine
+                case TrackId.NewYork: return 10f;          // variante 0 : pont suspendu + taxis
                 default: return 50f;                       // néon/jungle/désert : variante 2
             }
         }
@@ -436,6 +516,18 @@ namespace PereNoelDash
                     {
                         Precipitation = PrecipitationType.Mist,
                         Intensity = 0.85f, AccentIntensity = 0.45f,
+                    };
+                case TrackId.Paris: // crépuscule doré, pétales portés par la brise (jamais de neige)
+                    return new WeatherProfile
+                    {
+                        Precipitation = PrecipitationType.Pollen,
+                        Intensity = 0.55f, AccentIntensity = 0.85f,
+                    };
+                case TrackId.NewYork: // jour bleuté dégagé, scintillements urbains (jamais de neige)
+                    return new WeatherProfile
+                    {
+                        Precipitation = PrecipitationType.None,
+                        Intensity = 0f, AccentIntensity = 0.65f,
                     };
                 default: // Royaume de glace : neige permanente
                     return new WeatherProfile

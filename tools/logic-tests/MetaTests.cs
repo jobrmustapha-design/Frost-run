@@ -13,11 +13,11 @@ public static class MetaTests
 
         // Config prix : plafond 19,99 $, prix imposés respectés.
         check("plafond prix 19,99 $ respecté partout", MetaConfig.ValidatePriceCap());
-        check("suppression pubs 4,99 $", MetaConfig.Product("frost_remove_ads").PriceUsdCents == 499);
-        check("pass saison 30 j 5,99 $", MetaConfig.Product("frost_season_pass_30d").PriceUsdCents == 599
-            && MetaConfig.Product("frost_season_pass_30d").DurationDays == 30);
-        check("Club Frost 3,49 $/mois", MetaConfig.Product("frost_club_monthly").PriceUsdCents == 349);
-        check("pack démarrage 1,99 $", MetaConfig.Product("frost_starter_pack").PriceUsdCents == 199);
+        check("suppression pubs 4,99 $", MetaConfig.Product("elarush_remove_ads").PriceUsdCents == 499);
+        check("pass saison 30 j 5,99 $", MetaConfig.Product("elarush_season_pass_30d").PriceUsdCents == 599
+            && MetaConfig.Product("elarush_season_pass_30d").DurationDays == 30);
+        check("Club Frost 3,49 $/mois", MetaConfig.Product("elarush_club_monthly").PriceUsdCents == 349);
+        check("pack démarrage 1,99 $", MetaConfig.Product("elarush_starter_pack").PriceUsdCents == 199);
         check("pub récompensée +25 étoiles, limite 5/jour par défaut",
             MetaConfig.Placement("stars_25") != null
             && MetaConfig.Placement("stars_25").RewardStars == 25
@@ -114,23 +114,23 @@ public static class MetaTests
 
         // Achats SIMULÉS TEST.
         data = MetaLogic.Sanitize(new MetaData());
-        reward = MetaLogic.SimulatePurchase(data, "frost_starter_pack", day0, testGrantsAllowed: true);
+        reward = MetaLogic.SimulatePurchase(data, "elarush_starter_pack", day0, testGrantsAllowed: true);
         check("pack démarrage simulé (monnaies + traîneau)", reward.Granted
-            && reward.Stars == MetaConfig.Product("frost_starter_pack").GrantStars
+            && reward.Stars == MetaConfig.Product("elarush_starter_pack").GrantStars
             && reward.Stars >= 750 && MetaLogic.OwnsSled(data, "sled_elf"));
         check("pack démarrage une seule fois",
-            !MetaLogic.SimulatePurchase(data, "frost_starter_pack", day0, testGrantsAllowed: true).Granted);
+            !MetaLogic.SimulatePurchase(data, "elarush_starter_pack", day0, testGrantsAllowed: true).Granted);
         check("suppression pubs simulée",
-            MetaLogic.SimulatePurchase(data, "frost_remove_ads", day0, testGrantsAllowed: true).Granted
+            MetaLogic.SimulatePurchase(data, "elarush_remove_ads", day0, testGrantsAllowed: true).Granted
             && MetaLogic.AdsRemoved(data, day0));
         // FUSION 3.1 : MetaLogic refuse Club/Pass (boutique unique
         // UIManager + état unique PremiumAccess), aucun droit legacy créé.
         check("MetaHub ne vend plus le Pass (fusion)",
-            !MetaLogic.SimulatePurchase(data, "frost_season_pass_30d", day0, testGrantsAllowed: true).Granted
+            !MetaLogic.SimulatePurchase(data, "elarush_season_pass_30d", day0, testGrantsAllowed: true).Granted
             && data.SeasonPassEndUtcTicks == 0);
         check("MetaHub ne vend plus le Club (fusion)",
-            !MetaLogic.SimulatePurchase(data, "frost_club_monthly", day0, testGrantsAllowed: true).Granted
-            && !MetaLogic.SimulatePurchase(data, "frost_club_yearly", day0, testGrantsAllowed: true).Granted
+            !MetaLogic.SimulatePurchase(data, "elarush_club_monthly", day0, testGrantsAllowed: true).Granted
+            && !MetaLogic.SimulatePurchase(data, "elarush_club_yearly", day0, testGrantsAllowed: true).Granted
             && data.ClubEndUtcTicks == 0);
         check("produit inconnu refusé", !MetaLogic.SimulatePurchase(data, "nope", day0, testGrantsAllowed: true).Granted);
         check("journal des achats TEST", data.SimulatedPurchases.Count == 2);
@@ -177,7 +177,7 @@ public static class MetaTests
         // P0-2 : aucun grant TEST sans gate explicite (build store).
         check("grant TEST refusé sans gate dev/OWNER",
             !MetaLogic.SimulatePurchase(MetaLogic.Sanitize(new MetaData()),
-                "frost_starter_pack", day0, testGrantsAllowed: false).Granted);
+                "elarush_starter_pack", day0, testGrantsAllowed: false).Granted);
 
         // P0-3 : pub récompensée = service unique RewardedAdService
         // (+25, limite OWNER). MetaLogic ne crédite plus rien et les
@@ -221,6 +221,6 @@ public static class MetaTests
             && corrupt.EquippedSledId == "sled_classic" && corrupt.OwnedSleds.Count == 0);
 
         // Résumé admin lisible.
-        check("résumé admin généré", MetaConfig.AdminSummary(true).Contains("frost_remove_ads"));
+        check("résumé admin généré", MetaConfig.AdminSummary(true).Contains("elarush_remove_ads"));
     }
 }

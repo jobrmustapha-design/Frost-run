@@ -99,6 +99,7 @@ namespace PereNoelDash
             new Dictionary<BurstKind, BurstPool>();
         private ParticleSystem _snowFar, _snowMid, _snowNear, _speedLines, _groundSpray;
         private TrailRenderer _heroTrail;
+        private bool _wasMythicPowerActive; // front montant dash/bouclier mythique
         private float _trauma, _traumaDecay = 1.6f;
         private float _fovPunch, _fovPunchVelocity;
         private float _dangerPulse, _dangerStamp = -99f, _windPhase;
@@ -994,20 +995,70 @@ namespace PereNoelDash
                 if (_player != null && _player.IsSliding) spray = Mathf.Max(spray, 42f);
                 SetRate(_groundSpray, spray);
             }
+            // Pouvoirs MYTHIQUES ELARUSH : traînée signature + burst
+            // d'activation (front montant). Elaphe : étoilée rose <->
+            // turquoise pendant le dash ; Arsalan : comète bleue <->
+            // orange tant que le bouclier (1 ou 2 charges) est actif.
+            bool mythicPowerActive = false;
+            if (_player != null && state == GameState.Playing)
+            {
+                CharacterId hero = _player.SelectedCharacterId;
+                mythicPowerActive =
+                    (hero == CharacterId.Elaphe && _player.IsSprinting)
+                    || (hero == CharacterId.Arsalan && _player.HasShield);
+                if (mythicPowerActive && !_wasMythicPowerActive)
+                {
+                    Vector3 burstPos = PlayerPos(1f);
+                    if (hero == CharacterId.Elaphe)
+                    {
+                        Emit(BurstKind.Sparkle, burstPos,
+                            DesignSystem.Hex(0xF04E8C), 26);
+                        Emit(BurstKind.Sparkle, burstPos,
+                            DesignSystem.Hex(0x12B5C9), 20);
+                        Emit(BurstKind.Ring, burstPos,
+                            DesignSystem.PremiumGold, 22);
+                    }
+                    else
+                    {
+                        Emit(BurstKind.Ring, burstPos,
+                            DesignSystem.Hex(0x1E9BD7), 28);
+                        Emit(BurstKind.Embers, burstPos,
+                            DesignSystem.Hex(0xF97316), 20);
+                        Emit(BurstKind.Sparkle, burstPos,
+                            DesignSystem.PremiumGold, 14);
+                    }
+                    RequestFovPunch(2.6f, 0.4f);
+                }
+            }
+            _wasMythicPowerActive = mythicPowerActive;
+
             if (_heroTrail != null)
             {
                 bool show = state == GameState.Playing
-                    && (speed01 > 0.35f || (_player != null
-                        && (_player.IsSprinting || _player.IsRocketing)));
+                    && (speed01 > 0.35f || mythicPowerActive
+                        || (_player != null
+                            && (_player.IsSprinting || _player.IsRocketing)));
                 _heroTrail.emitting = show;
                 if (show)
                 {
                     float w = 0.20f + speed01 * 0.22f;
+                    if (mythicPowerActive) w += 0.10f;
                     _heroTrail.startWidth = w;
-                    _heroTrail.time = 0.22f + speed01 * 0.22f;
+                    _heroTrail.time = 0.22f + speed01 * 0.22f
+                        + (mythicPowerActive ? 0.12f : 0f);
                     Color c = _player != null && _player.IsRocketing
                         ? DesignSystem.PremiumGold : DesignSystem.ElectricCyan;
-                    _heroTrail.startColor = new Color(c.r, c.g, c.b, 0.55f);
+                    if (mythicPowerActive && _player != null)
+                    {
+                        float blend = HeroPowerLogic.TrailBlend01(Time.time);
+                        c = _player.SelectedCharacterId == CharacterId.Elaphe
+                            ? Color.Lerp(DesignSystem.Hex(0xF04E8C),
+                                DesignSystem.Hex(0x12B5C9), blend)
+                            : Color.Lerp(DesignSystem.Hex(0x1E9BD7),
+                                DesignSystem.Hex(0xF97316), blend);
+                    }
+                    _heroTrail.startColor = new Color(c.r, c.g, c.b,
+                        mythicPowerActive ? 0.75f : 0.55f);
                     _heroTrail.endColor = new Color(c.r, c.g, c.b, 0f);
                 }
             }

@@ -19,7 +19,7 @@ public static class Program
 
         // Catalogue : 4 héros, 4 circuits, Niko prioritaire sur la glace.
         Check("4 héros", GameCatalog.Heroes.Length == 4);
-        Check("9 circuits", GameCatalog.Tracks.Length == 9);
+        Check("11 circuits", GameCatalog.Tracks.Length == 11);
         Check("Niko -> Royaume de glace", GameCatalog.Hero(HeroId.Niko).Track == TrackId.IceKingdom);
         Check("Niko -> bouclier", GameCatalog.Hero(HeroId.Niko).Ability == AbilityType.IceShield);
 
@@ -72,6 +72,8 @@ public static class Program
         RadioTests.Run(Check);
         NonRegression401Tests.Run(Check);
         Economy401Tests.Run(Check);
+        ElapheArsalanTests.Run(Check); // ajout minimal Agent 4
+        VipHeroesTests.Run(Check);
         Console.WriteLine("----------------------------------------");
         Console.WriteLine("RÉSULTAT : " + _passed + " OK, " + _failed + " échec(s).");
         return _failed == 0 ? 0 : 1;

@@ -14,7 +14,7 @@
 // ÉCRANS : Boot (logo), Accueil (logo glace/or + ruban rouge, neige, héros
 // 3D, JOUER pulsant, monnaies pièces/cadeaux/étoiles, record, missions du
 // jour, nav Personnages/Boutique/Missions/Stats + Réglages/Aide), Sélection
-// 5 personnages (CharacterSelectionManager : panneaux diagonaux, rotation,
+// 7 personnages (CharacterSelectionManager : panneaux diagonaux, rotation,
 // jauges, phrase signature, déblocage), Boutique à onglets (Héros / Tenues
 // + accessoires / Bonus / Monnaies), Missions (timer de reset, résumé,
 // difficulté, récompenses XP+pièces, réclamer) + Statistiques, Réglages
@@ -136,6 +136,35 @@ namespace PereNoelDash
                 NameFr = "Père Noël doré", NameEn = "Golden Santa",
                 DescFr = "Or, velours et majesté de la tournée.", DescEn = "Gold, velvet and gift-run majesty.",
                 Primary = DesignSystem.PremiumGold, Secondary = DesignSystem.SoftWhite, Accent = DesignSystem.CoralRed },
+
+            // Elaphe / Arsalan MYTHIQUES : clé texte (pas de HeroId),
+            // grille mythique EconomyManager 800/2 000, achat refusé
+            // sans abonnement actif (héros non jouable).
+            new SkinDef { Id = "elaphe_classic", HeroKey = "elaphe", Index = 0,
+                NameFr = "Classique ELARUSH", NameEn = "ELARUSH Classic",
+                DescFr = "Hoodie cyan et rose du logo, tenue signature d'Elaphe.", DescEn = "Cyan and pink logo hoodie, Elaphe's signature outfit.",
+                Primary = DesignSystem.Hex(0x12B5C9), Secondary = DesignSystem.Hex(0xF04E8C), Accent = DesignSystem.PremiumGold },
+            new SkinDef { Id = "elaphe_stardust", HeroKey = "elaphe", Index = 1,
+                NameFr = "Poussière d'étoiles", NameEn = "Stardust",
+                DescFr = "Rose étoilé et reflets dorés du dash.", DescEn = "Starry pink with golden dash sparkles.",
+                Primary = DesignSystem.Hex(0xF04E8C), Secondary = DesignSystem.PremiumGold, Accent = DesignSystem.ElectricCyan },
+            new SkinDef { Id = "elaphe_mythic", HeroKey = "elaphe", Index = 2,
+                NameFr = "Étoile mythique", NameEn = "Mythic Star",
+                DescFr = "Violet royal, or et cyan : la tenue MYTHIQUE d'Elaphe.", DescEn = "Royal purple, gold and cyan: Elaphe's MYTHIC outfit.",
+                Primary = DesignSystem.Hex(0x7C5CD6), Secondary = DesignSystem.PremiumGold, Accent = DesignSystem.ElectricCyan },
+
+            new SkinDef { Id = "arsalan_classic", HeroKey = "arsalan", Index = 0,
+                NameFr = "Classique ELARUSH", NameEn = "ELARUSH Classic",
+                DescFr = "Hoodie bleu et orange du logo, tenue signature d'Arsalan.", DescEn = "Blue and orange logo hoodie, Arsalan's signature outfit.",
+                Primary = DesignSystem.Hex(0x1E9BD7), Secondary = DesignSystem.Hex(0xF97316), Accent = DesignSystem.PremiumGold },
+            new SkinDef { Id = "arsalan_comet", HeroKey = "arsalan", Index = 1,
+                NameFr = "Traînée de comète", NameEn = "Comet Trail",
+                DescFr = "Orange comète et bleu nuit du bouclier.", DescEn = "Comet orange and shield night-blue.",
+                Primary = DesignSystem.Hex(0xF97316), Secondary = DesignSystem.Hex(0x1E9BD7), Accent = DesignSystem.PremiumGold },
+            new SkinDef { Id = "arsalan_mythic", HeroKey = "arsalan", Index = 2,
+                NameFr = "Comète mythique", NameEn = "Mythic Comet",
+                DescFr = "Bleu royal, rose et cyan : la tenue MYTHIQUE d'Arsalan.", DescEn = "Royal blue, pink and cyan: Arsalan's MYTHIC outfit.",
+                Primary = DesignSystem.Hex(0x1456A0), Secondary = DesignSystem.Hex(0xF04E8C), Accent = DesignSystem.ElectricCyan },
         };
 
         // ------------------------------------------------------------------
@@ -525,7 +554,7 @@ namespace PereNoelDash
             _game = game;
             LoadLanguagePreference();
             EnsureBuilt();
-            // Héros sélectionné (5 personnages) : modèle de présentation aligné.
+            // Héros sélectionné (7 personnages) : modèle de présentation aligné.
             _characters = UiIntegration.GetCharacters();
             UiCharacterInfo selected = SelectedCharacter();
             _characterFocus = Mathf.Max(0, _characters.IndexOf(selected));
@@ -1464,7 +1493,7 @@ namespace PereNoelDash
                 UiFactory.ApplyDisplay(title, new Color(0.45f, 0.80f, 1f, 1f),
                     DesignSystem.WithAlpha(DesignSystem.Hex(0x0B2A5E), 0.95f), 5.5f);
                 UiFactory.FitText(title, 60);
-                UiFactory.RibbonBanner(screen, "BootRibbon", "ENDLESS ADVENTURE",
+                UiFactory.RibbonBanner(screen, "BootRibbon", "ENDLESS RUNNER",
                     0.5f, 0.5f, 0f, 80f, 760f, 96f, 48);
             }
             _bootGauge = UiFactory.ProgressBar(screen, "BootGauge", DesignSystem.PremiumGold,
@@ -1506,11 +1535,11 @@ namespace PereNoelDash
             // du décor 3D (barre Neon City) quel que soit le circuit.
             // Dimensionné/positionné par ApplyResponsiveLayouts, sous
             // la rangée profil/réglages et à gauche du badge Club.
-            _homeLogoBackdrop = UiFactory.Rect(screen, "LogoBackdrop",
-                0.5f, 1f, 0f, -396f, 576f, 472f);
-            UiFactory.OutlinePanel(_homeLogoBackdrop, "LogoBackdropBg",
-                DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.52f),
-                DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.38f), 56, 4f);
+            // ELARUSH 4.0.2 (agent 6 P1) : pas de panneau verre derrière
+            // la carte blanche du logo (double cadre « autocollant » et
+            // chevauchement du slogan) — logo seul + glow, marge slogan
+            // >= 15 unités au point bas du flottement (amplitude 5).
+            _homeLogoBackdrop = null;
             _homeLogoGlow = UiFactory.Glow(screen, "LogoGlow",
                 new Color(0.35f, 0.80f, 1f, 0.28f),
                 0.5f, 1f, 0f, -396f, 720f, 520f).rectTransform;
@@ -1518,7 +1547,7 @@ namespace PereNoelDash
             _homeLogo = logo;
             if (logo != null)
             {
-                logo.gameObject.AddComponent<UiFloaty>().Amplitude = 7f;
+                logo.gameObject.AddComponent<UiFloaty>().Amplitude = 5f;
             }
             else
             {
@@ -1536,7 +1565,7 @@ namespace PereNoelDash
                 UiFactory.ApplyDisplay(titleBottom, new Color(0.42f, 0.78f, 1f, 1f),
                     DesignSystem.WithAlpha(DesignSystem.Hex(0x6E3800), 0.95f), 6f);
                 UiFactory.FitText(titleBottom, 70);
-                UiFactory.RibbonBanner(_homeTitleFallback, "TitleRibbon", "ENDLESS ADVENTURE",
+                UiFactory.RibbonBanner(_homeTitleFallback, "TitleRibbon", "ENDLESS RUNNER",
                     0.5f, 1f, 0f, -372f, 460f, 84f, 46);
             }
             // Accès Club Frost depuis l'accueil (même prix qu'en boutique).
@@ -1691,8 +1720,10 @@ namespace PereNoelDash
             if (_homeBestScore != null)
                 _homeBestScore.text = "★ " + Localization.T("best_score", FormatNumber(BestScore()));
             if (_homeClubLabel != null)
-                _homeClubLabel.text = Localization.T(PremiumAccess.IsPremium
-                    ? "club_home_pill_active" : "club_home_pill");
+                _homeClubLabel.text = PremiumAccess.IsPremium
+                    ? PlanBadgeText() + (Localization.IsFrench
+                        ? " · TEST ACTIF" : " · TEST ACTIVE")
+                    : Localization.T("club_home_pill");
             if (_homeProfileName != null)
                 _homeProfileName.text = PlayerName();
             if (_homeProfileAvatarHost != null)
@@ -1767,7 +1798,7 @@ namespace PereNoelDash
             // même hauteur de bloc que l'ancien logo 520x437/410x345.
             float logoWidth = Mathf.Lerp(460f, 360f, t);
             float logoHeight = logoWidth;
-            Vector2 logoPos = new Vector2(0f, Mathf.Lerp(-396f, -356f, t));
+            Vector2 logoPos = new Vector2(0f, Mathf.Lerp(-380f, -342f, t));
             if (_homeLogo != null)
             {
                 _homeLogo.sizeDelta = new Vector2(logoWidth, logoHeight);
@@ -1900,7 +1931,7 @@ namespace PereNoelDash
         }
 
         // ==================================================================
-        // Écran : sélection des 5 personnages (héros 3D rotatif au centre)
+        // Écran : sélection des 7 personnages (héros 3D rotatif au centre)
         // ==================================================================
         private void BuildCharacterSelectScreen(RectTransform screen)
         {
@@ -2044,17 +2075,106 @@ namespace PereNoelDash
             // sélection (CharacterSelectionManager), pas en bulle flottante.
         }
 
+        /// <summary>État frais d'un héros (droit d'abonnement relu à
+        /// l'instant du tap : une expiration entre l'affichage et le
+        /// tap ne doit ni sélectionner ni lancer un MYTHIQUE).</summary>
+        private UiCharacterInfo FreshHero(UiCharacterInfo hero)
+        {
+            if (hero == null) return null;
+            _characters = UiIntegration.GetCharacters();
+            UiCharacterInfo fresh = UiIntegration.FindCharacter(
+                _characters, hero.Id);
+            return fresh != null && fresh.Id == hero.Id ? fresh : hero;
+        }
+
+        private static bool HeroRequiresSubscription(UiCharacterInfo hero)
+        {
+            return UiIntegration.RequiresSubscription(hero);
+        }
+
+        /// <summary>
+        /// Écran droits insuffisants MYTHIQUE : Elaphe/Arsalan ne
+        /// s'achètent pas en étoiles/cadeaux. Les 3 offres sont
+        /// proposées aux prix catalogue inchangés ; le tap mène à
+        /// l'écran abonnement existant où l'activation exige la
+        /// confirmation explicite (jeton à usage unique, simulation
+        /// TEST étiquetée, aucun débit sur simple tap ici).
+        /// </summary>
+        private void ShowSubscriptionRequired(UiCharacterInfo hero)
+        {
+            bool fr = Localization.IsFrench;
+            PlaySfx("error");
+            Haptics.Thud();
+            var options = new List<OfferOption>();
+            SubscriptionPlanId[] planIds =
+            {
+                SubscriptionPlanId.PremiumMonthly,
+                SubscriptionPlanId.SeasonPass,
+                SubscriptionPlanId.PremiumLifetime,
+            };
+            Color[] colors =
+            {
+                DesignSystem.Hex(0x7C3AED), DesignSystem.Hex(0xB45309),
+                DesignSystem.PremiumGold,
+            };
+            for (int i = 0; i < planIds.Length; i++)
+            {
+                SubscriptionPlan plan = SubscriptionCatalog.Get(planIds[i]);
+                if (plan == null) continue;
+                string label = (fr ? plan.DisplayNameFr : plan.DisplayNameEn)
+                    + " · " + (fr ? plan.PriceLabelFr : plan.PriceLabelEn);
+                string sub = (fr ? plan.DurationLabelFr : plan.DurationLabelEn)
+                    + " · " + (fr
+                        ? "débloque Elaphe + Arsalan"
+                        : "unlocks Elaphe + Arsalan");
+                SubscriptionPlan capturedPlan = plan;
+                options.Add(Option(label, sub, colors[i],
+                    () => RequestSubscription(capturedPlan, withTrial: false)));
+                if (planIds[i] != SubscriptionPlanId.PremiumLifetime)
+                    options[options.Count - 1].Fg = DesignSystem.SoftWhite;
+            }
+            options.Add(Option(Localization.T("offer_cancel"), null,
+                DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.8f), null));
+            options[options.Count - 1].Fg = DesignSystem.SoftWhite;
+            string body = fr
+                ? hero.DisplayName + " est un héros MYTHIQUE ELARUSH (valeur catalogue ★ "
+                    + FormatNumber(hero.PriceStars) + ", la plus élevée du jeu).\n"
+                    + "Il n'est pas achetable en étoiles ni en cadeaux : un abonnement actif est requis.\n"
+                    + "À l'expiration du Club ou du Season Pass, Elaphe et Arsalan se reverrouillent ; le Lifetime les garde pour toujours.\n"
+                    + "Aucun achat sans confirmation explicite."
+                : hero.DisplayName + " is an ELARUSH MYTHIC hero (catalogue value ★ "
+                    + FormatNumber(hero.PriceStars) + ", the highest in the game).\n"
+                    + "It cannot be bought with stars or gifts: an active subscription is required.\n"
+                    + "When Club or Season Pass expires, Elaphe and Arsalan relock; Lifetime keeps them forever.\n"
+                    + "No purchase without explicit confirmation.";
+            ShowOfferModal(
+                fr ? "♛ ABONNEMENT REQUIS" : "♛ SUBSCRIPTION REQUIRED",
+                body, -1f, null, options,
+                Localization.T("offer_test_note"));
+        }
+
         private void OnCharacterActionPressed()
         {
-            UiCharacterInfo hero = FocusedCharacter();
+            UiCharacterInfo hero = FreshHero(FocusedCharacter());
             if (!hero.IsOwned)
             {
+                if (HeroRequiresSubscription(hero))
+                {
+                    if (_characterSelect != null) _characterSelect.ShakeAction();
+                    ShowSubscriptionRequired(hero);
+                    RefreshCharacterSelect();
+                    return;
+                }
                 if (_characterSelect != null && StarBalance() < hero.PriceStars)
                     _characterSelect.ShakeAction();
                 RequestHeroPurchase(hero);
                 return;
             }
-            SelectCharacter(hero, celebrate: true);
+            if (!SelectCharacter(hero, celebrate: true))
+            {
+                RefreshCharacterSelect();
+                return;
+            }
             PlaySfx("equip");
             ShowToast(Localization.T("toast_hero_chosen", hero.DisplayName));
             RefreshCharacterSelect();
@@ -2063,15 +2183,23 @@ namespace PereNoelDash
 
         private void OnCharacterPlayPressed()
         {
-            UiCharacterInfo hero = FocusedCharacter();
+            UiCharacterInfo hero = FreshHero(FocusedCharacter());
             if (!hero.IsOwned)
             {
                 if (_characterSelect != null) _characterSelect.ShakePlay();
                 // Héros verrouillé : proposition commerciale claire, pas un refus sec.
-                RequestHeroPurchase(hero);
+                if (HeroRequiresSubscription(hero))
+                    ShowSubscriptionRequired(hero);
+                else
+                    RequestHeroPurchase(hero);
+                RefreshCharacterSelect();
                 return;
             }
-            SelectCharacter(hero, celebrate: false);
+            if (!SelectCharacter(hero, celebrate: false))
+            {
+                RefreshCharacterSelect();
+                return;
+            }
             StartRun();
         }
 
@@ -2081,6 +2209,9 @@ namespace PereNoelDash
         /// </summary>
         private bool TryUnlockCharacter(UiCharacterInfo hero, bool withGifts = false)
         {
+            // MYTHIQUE : aucun débit étoiles/cadeaux, aucun repli
+            // PlayerPrefs. Seul un droit d'abonnement actif débloque.
+            if (HeroRequiresSubscription(hero)) return false;
             if (UiIntegration.Characters != null)
             {
                 try
@@ -2120,13 +2251,30 @@ namespace PereNoelDash
             return true;
         }
 
-        /// <summary>Sélection persistée + modèle de course aligné.</summary>
-        private void SelectCharacter(UiCharacterInfo hero, bool celebrate)
+        /// <summary>Sélection persistée + modèle de course aligné.
+        /// False sans rien persister si le héros n'est pas jouable
+        /// maintenant (MYTHIQUE sans abonnement actif, droit expiré
+        /// entre affichage et tap, refus du provider).</summary>
+        private bool SelectCharacter(UiCharacterInfo hero, bool celebrate)
         {
+            hero = FreshHero(hero);
+            if (hero == null || !hero.IsOwned)
+            {
+                if (hero != null && HeroRequiresSubscription(hero))
+                    ShowSubscriptionRequired(hero);
+                return false;
+            }
             if (UiIntegration.Characters != null)
             {
-                try { UiIntegration.Characters.TrySelect(hero.Id); }
-                catch { /* repli ci-dessous */ }
+                bool selected = false;
+                try { selected = UiIntegration.Characters.TrySelect(hero.Id); }
+                catch { selected = false; }
+                if (!selected)
+                {
+                    if (HeroRequiresSubscription(hero))
+                        ShowSubscriptionRequired(hero);
+                    return false;
+                }
             }
             UiIntegration.SelectedCharacterId = hero.Id;
             foreach (UiCharacterInfo info in _characters)
@@ -2138,11 +2286,15 @@ namespace PereNoelDash
                 PersistSave();
                 PreviewHeroModel(hero.Hero, celebrate);
             }
-            else if (celebrate)
+            else
             {
-                // Santa sans modèle 3D branché : phrase signature en attendant.
-                ShowPhrase("« " + hero.Signature + " »");
+                // Non-legacy (Santa/Elaphe/Arsalan) : proxy gameplay
+                // aligné, modèle géré par CharacterManager.
+                _lastGameplayHero = hero.Hero;
+                if (celebrate)
+                    ShowPhrase("« " + hero.Signature + " »");
             }
+            return true;
         }
 
         /// <summary>Affiche le modèle 3D d'un héros en présentation menu.</summary>
@@ -2285,15 +2437,20 @@ namespace PereNoelDash
                 0f, 0f, 1000f, 1370f, contentHeight, out scroll);
         }
 
-        // --- Onglet Héros : débloquer / sélectionner les 5 personnages ---
+        // --- Onglet Héros : 7 personnages défilants, MYTHIQUES en vedette ---
         private void BuildShopHeroes()
         {
             _characters = UiIntegration.GetCharacters();
-            float y = 536f;
+            // 7 cartes : contenu défilant (à 5 cartes fixes, Elaphe/
+            // Arsalan repoussaient les dernières hors écran).
+            RectTransform content = ShopScroll(
+                _characters.Count * 248f + 40f);
+            float y = -16f;
             foreach (UiCharacterInfo hero in _characters)
             {
                 UiCharacterInfo captured = hero;
-                RectTransform card = ShopCard("ShopHero_" + hero.Id, y, 224f,
+                RectTransform card = ShopScrollCard(content,
+                    "ShopHero_" + hero.Id, y, 224f,
                     hero.IsSelected ? DesignSystem.SuccessGreen
                         : DesignSystem.WithAlpha(hero.PrimaryColor, 0.8f));
                 UiFactory.HeroPortrait(card, "Avatar", hero.Id, hero.PrimaryColor, hero.SecondaryColor,
@@ -2313,11 +2470,20 @@ namespace PereNoelDash
                 Text power = UiFactory.LabelAt(card, "Power", hero.PowerGlyph + " " + hero.PowerName,
                     36, DesignSystem.PremiumGold, 0f, 1f, 228f, -128f, 360f, 46f, TextAnchor.MiddleLeft);
                 UiFactory.FitText(power, 24);
-                // Rareté + prix alternatif en cadeaux : mêmes chiffres en
-                // boutique, sélection et proposition commerciale.
+                // Rareté + prix : mêmes chiffres en boutique, sélection
+                // et proposition commerciale. MYTHIQUE : valeur catalogue
+                // + badge abonnement, jamais un prix payable.
+                bool mythic = HeroRequiresSubscription(hero);
                 string rarityLine = hero.IsOwned
-                    ? "◆ " + hero.TrackName
-                    : hero.Rarity + "  ·  ◆ " + FormatNumber(hero.PriceGifts);
+                    ? "◆ " + hero.TrackName + (mythic
+                        ? "  ·  ♛ " + (Localization.IsFrench
+                            ? "ABONNEMENT ACTIF" : "SUBSCRIPTION ACTIVE")
+                        : string.Empty)
+                    : mythic
+                        ? hero.Rarity + "  ·  ★ " + FormatNumber(hero.PriceStars)
+                            + "  ·  ♛ " + (Localization.IsFrench
+                                ? "ABONNEMENT REQUIS" : "SUBSCRIPTION REQUIRED")
+                        : hero.Rarity + "  ·  ◆ " + FormatNumber(hero.PriceGifts);
                 Text track = UiFactory.LabelAt(card, "Track", rarityLine,
                     34, hero.IsOwned ? DesignSystem.ElectricCyan : DesignSystem.PremiumGold,
                     0f, 1f, 228f, -172f, 360f, 42f, TextAnchor.MiddleLeft);
@@ -2337,6 +2503,13 @@ namespace PereNoelDash
                 {
                     label = Localization.T("select_hero");
                     bg = DesignSystem.ElectricCyan;
+                }
+                else if (mythic)
+                {
+                    label = "♛ " + (Localization.IsFrench
+                        ? "ABONNEMENT" : "SUBSCRIPTION");
+                    bg = DesignSystem.Hex(0x7C3AED);
+                    fg = DesignSystem.SoftWhite;
                 }
                 else
                 {
@@ -2358,13 +2531,17 @@ namespace PereNoelDash
 
         private void OnShopHeroAction(UiCharacterInfo hero)
         {
+            hero = FreshHero(hero);
             if (!hero.IsOwned)
             {
-                RequestHeroPurchase(hero);
+                if (HeroRequiresSubscription(hero))
+                    ShowSubscriptionRequired(hero);
+                else
+                    RequestHeroPurchase(hero);
                 return;
             }
+            if (!SelectCharacter(hero, celebrate: false)) return;
             PlaySfx("equip");
-            SelectCharacter(hero, celebrate: false);
             _shopHeroKey = hero.Id;
             RefreshShop();
             RefreshHome();
@@ -2375,6 +2552,14 @@ namespace PereNoelDash
         /// proposition (cadeaux / échange / pub +25 / Club / Pass / gratuit).</summary>
         private void RequestHeroPurchase(UiCharacterInfo hero)
         {
+            // Défense en profondeur : aucun chemin étoiles/cadeaux
+            // (confirmation, solde insuffisant, échange, pub) pour un
+            // MYTHIQUE, quel que soit l'appelant.
+            if (HeroRequiresSubscription(hero))
+            {
+                ShowSubscriptionRequired(FreshHero(hero));
+                return;
+            }
             RequestStarPurchase(
                 hero.DisplayName + " · " + hero.Rarity,
                 hero.PriceStars, hero.PriceGifts,
@@ -2412,24 +2597,29 @@ namespace PereNoelDash
                 || _characters.TrueForAll(c => c.Id != _shopHeroKey))
                 _shopHeroKey = SelectedCharacter().Id;
 
-            // Chips héros (aperçu modèle pour les héros HeroId).
+            // Chips héros (aperçu modèle pour les héros HeroId) :
+            // 7 chips entièrement visibles, taille dynamique.
+            float chipSpacing = _characters.Count > 1
+                ? Mathf.Min(192f, 1000f / _characters.Count) : 192f;
+            float chipWidth = Mathf.Min(176f, chipSpacing - 10f);
             for (int i = 0; i < _characters.Count; i++)
             {
                 UiCharacterInfo hero = _characters[i];
                 bool active = hero.Id == _shopHeroKey;
-                float posX = (i - (_characters.Count - 1) * 0.5f) * 192f;
+                float posX = (i - (_characters.Count - 1) * 0.5f) * chipSpacing;
                 RectTransform chip = UiFactory.Rect(_shopContent, "ShopHeroChip_" + hero.Id,
-                    0.5f, 0.5f, posX, 560f, 176f, 176f);
+                    0.5f, 0.5f, posX, 560f, chipWidth, 176f);
                 UiFactory.OutlinePanel(chip, "ChipBg",
                     DesignSystem.WithAlpha(DesignSystem.DeepBlue, active ? 0.96f : 0.80f),
                     active ? DesignSystem.PremiumGold
                         : DesignSystem.WithAlpha(hero.PrimaryColor, 0.7f), 36, active ? 7f : 4f);
                 UiFactory.HeroPortrait(chip, "ChipAvatar", hero.Id, hero.PrimaryColor, hero.SecondaryColor,
-                    hero.AccentColor, 0.5f, 1f, 0f, -54f, 96f,
+                    hero.AccentColor, 0.5f, 1f, 0f, -54f,
+                    Mathf.Min(96f, chipWidth - 28f),
                     santaBeard: hero.Id == UiIntegration.SantaId);
                 Text chipName = UiFactory.LabelAt(chip, "ChipName", hero.DisplayName, 36,
                     active ? DesignSystem.SoftWhite : DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.8f),
-                    0.5f, 0f, 0f, 30f, 168f, 40f);
+                    0.5f, 0f, 0f, 30f, chipWidth - 8f, 40f);
                 UiFactory.FitText(chipName, 24);
                 UiCharacterInfo captured = hero;
                 UiFactory.TapArea(chip, () =>
@@ -2513,6 +2703,10 @@ namespace PereNoelDash
                 else if (block == WardrobeBlock.SeasonClosed)
                     detail += fr ? "\nHors saison (15 nov. – 6 jan.)"
                         : "\nOut of season (Nov 15 – Jan 6)";
+                else if (block == WardrobeBlock.SubscriptionRequired)
+                    detail += fr
+                        ? "\n♛ Héros MYTHIQUE : abonnement actif requis (tenue conservée après expiration)."
+                        : "\n♛ MYTHIC hero: active subscription required (outfit kept after expiry).";
                 Text desc = UiFactory.LabelAt(card, "Desc", detail, 30,
                     DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.88f),
                     0f, 1f, 64f, -84f, 520f, 104f, TextAnchor.UpperLeft,
@@ -2521,6 +2715,8 @@ namespace PereNoelDash
                 string mainLabel = equipped
                     ? "✓ " + Localization.T("equipped")
                     : owned ? Localization.T("equip")
+                    : block == WardrobeBlock.SubscriptionRequired
+                        ? (fr ? "♛ ABONNEMENT" : "♛ SUBSCRIPTION")
                     : block == WardrobeBlock.MissionIncomplete
                         || block == WardrobeBlock.SeasonClosed
                         ? (fr ? "VERROUILLÉ" : "LOCKED")
@@ -2629,6 +2825,18 @@ namespace PereNoelDash
         {
             bool fr = Localization.IsFrench;
             string name = fr ? outfit.NameFr : outfit.NameEn;
+            // Tenue d'un héros MYTHIQUE non jouable : pas d'achat
+            // étoiles/cadeaux en piège, écran abonnement requis.
+            if (!WardrobeCatalog.IsOwned(outfit)
+                && CharacterCatalog.RequiresSubscription(outfit.Character)
+                && !PremiumAccess.Entitlements.MythicHeroesUnlocked)
+            {
+                _characters = UiIntegration.GetCharacters();
+                UiCharacterInfo hero = UiIntegration.FindCharacter(
+                    _characters, CharacterCatalog.IdString(outfit.Character));
+                if (hero != null) ShowSubscriptionRequired(hero);
+                return;
+            }
             if (WardrobeCatalog.IsOwned(outfit))
             {
                 if (WardrobeCatalog.TryEquipOutfit(outfit.Id))
@@ -3167,10 +3375,16 @@ namespace PereNoelDash
 
         private Coroutine _adRoutine;
 
-        private void CloseOfferModal()
+        private void CloseOfferModal(bool cancelPending = true)
         {
             if (_adRoutine != null) { StopCoroutine(_adRoutine); _adRoutine = null; }
             if (_offerModal != null) _offerModal.gameObject.SetActive(false);
+            // Fermeture ✕/retour/changement d'écran = abandon : le jeton
+            // de confirmation en attente est purgé (agent 5). Le tap sur
+            // une option passe cancelPending:false car l'action enchaîne
+            // (confirmation abonnement, achat) juste après la fermeture.
+            if (cancelPending)
+                AdminStore.Subscriptions.CancelPendingPurchase();
         }
 
         private void ShowOfferModal(string title, string body, float progress01,
@@ -3238,7 +3452,7 @@ namespace PereNoelDash
                         foreach (Button b in modalButtons)
                             if (b != null) b.interactable = false;
                         PlaySfx("ui_click");
-                        CloseOfferModal();
+                        CloseOfferModal(cancelPending: false);
                         if (captured.OnTap != null) captured.OnTap();
                     }, radius: 44);
                 modalButtons.Add(optionButton);
@@ -3399,7 +3613,7 @@ namespace PereNoelDash
                     (lifetime != null
                         ? (Localization.IsFrench ? lifetime.DisplayNameFr
                             : lifetime.DisplayNameEn)
-                        : "Frost Lifetime")
+                        : (Localization.IsFrench ? "ELARUSH à vie" : "ELARUSH Lifetime"))
                     + " · " + (lifetime != null
                         ? (Localization.IsFrench ? lifetime.PriceLabelFr
                             : lifetime.PriceLabelEn) : ""),
@@ -3885,6 +4099,24 @@ namespace PereNoelDash
         /// <summary>Carte d'offre unique boutique + Mon abonnement :
         /// nom, prix, type/durée, avantages, renouvellement, CTA prix.
         /// Compris en moins de 10 s, prix avant toute confirmation.</summary>
+        /// <summary>Badge premium par offre RÉELLE (agent 5) : un abonné
+        /// Pass ou À vie ne porte plus un badge « Club ».</summary>
+        private static string PlanBadgeText()
+        {
+            bool fr = Localization.IsFrench;
+            string suffix = PremiumAccess.IsTestPremium ? " · TEST" : "";
+            switch (AdminStore.Subscriptions.State.Plan)
+            {
+                case SubscriptionPlanId.SeasonPass:
+                    return "♛ PASS ELARUSH" + suffix;
+                case SubscriptionPlanId.PremiumLifetime:
+                case SubscriptionPlanId.PremiumLifetimeTest:
+                    return (fr ? "♛ ELARUSH À VIE" : "♛ ELARUSH LIFETIME") + suffix;
+                default:
+                    return (fr ? "♛ CLUB ELARUSH" : "♛ ELARUSH CLUB") + suffix;
+            }
+        }
+
         private void BuildPlanCard(RectTransform card, SubscriptionPlan plan,
             bool activePlan)
         {
@@ -3922,6 +4154,25 @@ namespace PereNoelDash
                 0f, 1f, 44f, -196f, 520f, 96f, TextAnchor.UpperLeft,
                 bold: false);
             UiFactory.FitTextMultiline(perksLabel, 20);
+            // Portraits des héros MYTHIQUES inclus (agent 5) : présence
+            // visuelle sur les 3 cartes, pas seulement du texte.
+            foreach (UiCharacterInfo mythic in UiIntegration.GetCharacters())
+            {
+                if (mythic.Id != UiIntegration.ElapheId
+                    && mythic.Id != UiIntegration.ArsalanId) continue;
+                float px = mythic.Id == UiIntegration.ElapheId ? 84f : 172f;
+                UiFactory.HeroPortrait(card, "Mythic_" + mythic.Id, mythic.Id,
+                    mythic.PrimaryColor, mythic.SecondaryColor,
+                    mythic.AccentColor, 0f, 1f, px, -332f, 76f);
+            }
+            Text mythicBadge = UiFactory.LabelAt(card, "MythicBadge",
+                Localization.IsFrench
+                    ? "♛ ELAPHE + ARSALAN INCLUS"
+                    : "♛ ELAPHE + ARSALAN INCLUDED",
+                30, DesignSystem.Hex(0xA78BFA), 0f, 1f, 228f, -332f,
+                336f, 44f, TextAnchor.MiddleLeft);
+            UiFactory.ApplyButtonFont(mythicBadge);
+            UiFactory.FitText(mythicBadge, 22);
             SubscriptionPlan capturedPlan = plan;
             Button button = UiFactory.ButtonAt(card, "PlanAction",
                 activePlan
@@ -3954,7 +4205,7 @@ namespace PereNoelDash
             SubscriptionState state = AdminStore.Subscriptions.State;
             PremiumEntitlements ent = PremiumAccess.Entitlements;
             // Contenu défilant : statut + 3 offres + comparateur + gestion.
-            RectTransform content = ShopScroll(3000f);
+            RectTransform content = ShopScroll(4200f); // hauteur recalculée en fin de BuildShopClub (agent 5)
             float y = -16f;
             RectTransform status = ShopScrollCard(content, "ClubStatus", y, 132f, DesignSystem.PremiumGold);
             string statusText;
@@ -3962,7 +4213,7 @@ namespace PereNoelDash
             {
                 SubscriptionPlan current = SubscriptionCatalog.Get(state.Plan);
                 statusText = Localization.T("club_status_active",
-                    current != null ? (Localization.IsFrench ? current.DisplayNameFr : current.DisplayNameEn) : "Club Frost",
+                    current != null ? (Localization.IsFrench ? current.DisplayNameFr : current.DisplayNameEn) : (Localization.IsFrench ? "Club ELARUSH" : "ELARUSH Club"),
                     new DateTime(state.CurrentPeriodEndUtcTicks, DateTimeKind.Utc)
                         .ToLocalTime().ToString("dd/MM/yyyy"));
             }
@@ -3970,7 +4221,7 @@ namespace PereNoelDash
             {
                 SubscriptionPlan current = SubscriptionCatalog.Get(state.Plan);
                 statusText = Localization.T("club_status_lifetime",
-                    current != null ? (Localization.IsFrench ? current.DisplayNameFr : current.DisplayNameEn) : "Club Frost");
+                    current != null ? (Localization.IsFrench ? current.DisplayNameFr : current.DisplayNameEn) : (Localization.IsFrench ? "Club ELARUSH" : "ELARUSH Club"));
             }
             else
             {
@@ -4004,10 +4255,10 @@ namespace PereNoelDash
                 SubscriptionPlan plan = SubscriptionCatalog.Get(planId);
                 if (plan == null) continue;
                 bool activePlan = ent.IsPremium && state.Plan == planId;
-                RectTransform card = ShopScrollCard(content, "ClubPlan_" + planId, y, 320f,
+                RectTransform card = ShopScrollCard(content, "ClubPlan_" + planId, y, 380f,
                     activePlan ? DesignSystem.SuccessGreen : DesignSystem.Hex(0x7C3AED));
                 BuildPlanCard(card, plan, activePlan);
-                y -= 340f;
+                y -= 400f;
             }
 
             // Pub récompensée quotidienne + gestion TEST (annuler/restaurer).
@@ -4029,6 +4280,10 @@ namespace PereNoelDash
             UiFactory.ButtonAt(manage, "ClubRestore", Localization.T("club_restore_test"),
                 DesignSystem.DeepBlue, DesignSystem.SoftWhite,
                 1f, 0.5f, -240f, 0f, 430f, 104f, 34, RestoreSubscriptionTest, radius: 44);
+            y -= 148f;
+            // Hauteur défilante exacte : statut + 3 cartes + comparateur
+            // + pub + gestion, jamais de carte coupée hors zone (agent 5).
+            content.sizeDelta = new Vector2(content.sizeDelta.x, -y + 30f);
         }
 
         /// <summary>Abonnement : confirmation explicite TEST avant activation.</summary>
@@ -4051,8 +4306,6 @@ namespace PereNoelDash
                 ShowToast(Localization.T("dev_only_toast"));
                 return;
             }
-            string summary = Localization.IsFrench
-                ? pending.SummaryFr : pending.SummaryEn;
             // Prix, type, renouvellement et résiliation AVANT
             // confirmation (4.0.1) : Lifetime = unique, jamais mensuel.
             string body = Localization.T("club_confirm_body", planName, price)
@@ -4064,8 +4317,9 @@ namespace PereNoelDash
                     ? plan.RenewalFr : plan.RenewalEn)
                 + "\n" + (Localization.IsFrench
                     ? plan.CancellationFr : plan.CancellationEn)
-                + "\n" + summary
-                + "\n✓ " + string.Join("\n✓ ", perks);
+                + "\n✓ " + string.Join("\n✓ ",
+                    System.Array.FindAll(perks,
+                        p => System.Array.IndexOf(perks, p) < 3));
             // Changement de formule averti (revue économie P1) : si un
             // autre plan est actif, dire explicitement qu'il est remplacé
             // et ce qui est perdu (ex. Club -> Pass : tenues retirées).
@@ -4075,7 +4329,7 @@ namespace PereNoelDash
             {
                 SubscriptionPlan currentPlan =
                     SubscriptionCatalog.Get(currentState.Plan);
-                string currentName = currentPlan == null ? "Club Frost"
+                string currentName = currentPlan == null ? (Localization.IsFrench ? "Club ELARUSH" : "ELARUSH Club")
                     : (Localization.IsFrench
                         ? currentPlan.DisplayNameFr
                         : currentPlan.DisplayNameEn);
@@ -4506,8 +4760,7 @@ namespace PereNoelDash
                 0f, 1f, 398f, -126f, 196f, 60f, 38);
             if (premium)
                 UiFactory.Badge(identity, "ClubBadge",
-                    Localization.T(PremiumAccess.IsTestPremium
-                        ? "profile_club_badge_test" : "profile_club_badge"),
+                    PlanBadgeText(),
                     DesignSystem.Hex(0x7C3AED), DesignSystem.SoftWhite,
                     0f, 1f, 660f, -126f, 312f, 60f, 34);
             Text xpLabel = UiFactory.LabelAt(identity, "XpLabel",
@@ -4556,13 +4809,16 @@ namespace PereNoelDash
             ScrollCardTitle(avatarCard, "☺  " + Localization.T("profile_avatar"),
                 DesignSystem.SoftWhite);
             _characters = UiIntegration.GetCharacters();
+            float avatarSpacing = _characters.Count > 1
+                ? Mathf.Min(184f, 940f / _characters.Count) : 184f;
+            float avatarWidth = Mathf.Min(172f, avatarSpacing - 10f);
             for (int i = 0; i < _characters.Count; i++)
             {
                 UiCharacterInfo hero = _characters[i];
                 bool active = avatar != null && hero.Id == avatar.Id;
-                float posX = (i - (_characters.Count - 1) * 0.5f) * 184f;
+                float posX = (i - (_characters.Count - 1) * 0.5f) * avatarSpacing;
                 RectTransform chip = UiFactory.Rect(avatarCard, "Avatar_" + hero.Id,
-                    0.5f, 0f, posX, 112f, 172f, 196f);
+                    0.5f, 0f, posX, 112f, avatarWidth, 196f);
                 UiFactory.OutlinePanel(chip, "ChipBg",
                     DesignSystem.WithAlpha(DesignSystem.DeepBlue, active ? 0.98f : 0.82f),
                     active ? DesignSystem.PremiumGold
@@ -4570,11 +4826,12 @@ namespace PereNoelDash
                     34, active ? 7f : 4f);
                 UiFactory.HeroPortrait(chip, "ChipAvatar", hero.Id,
                     hero.PrimaryColor, hero.SecondaryColor, hero.AccentColor,
-                    0.5f, 1f, 0f, -62f, 104f,
+                    0.5f, 1f, 0f, -62f, Mathf.Min(104f, avatarWidth - 24f),
                     santaBeard: hero.Id == UiIntegration.SantaId);
                 Text chipName = UiFactory.LabelAt(chip, "ChipName",
                     hero.IsOwned ? hero.DisplayName : "🔒 " + hero.DisplayName,
-                    34, DesignSystem.SoftWhite, 0.5f, 0f, 0f, 34f, 164f, 42f);
+                    34, DesignSystem.SoftWhite, 0.5f, 0f, 0f, 34f,
+                    avatarWidth - 8f, 42f);
                 UiFactory.ApplyButtonFont(chipName);
                 UiFactory.FitText(chipName, 22);
                 UiCharacterInfo captured = hero;
@@ -4736,7 +4993,7 @@ namespace PereNoelDash
                 || !PremiumAccess.IsPremium)
                 return Localization.T("profile_free_offer");
             SubscriptionPlan plan = SubscriptionCatalog.Get(state.Plan);
-            if (plan == null) return "Club Frost";
+            if (plan == null) return Localization.IsFrench ? "Club ELARUSH" : "ELARUSH Club";
             return Localization.IsFrench ? plan.DisplayNameFr : plan.DisplayNameEn;
         }
 
@@ -4893,7 +5150,7 @@ namespace PereNoelDash
                 if (plan == null) continue;
                 bool activePlan = premium && state.Plan == planId;
                 RectTransform card = ScrollCard(_subscriptionContent,
-                    "Plan_" + planId, ref cursor, 320f,
+                    "Plan_" + planId, ref cursor, 380f,
                     activePlan ? DesignSystem.SuccessGreen
                         : DesignSystem.Hex(0x7C3AED));
                 BuildPlanCard(card, plan, activePlan);
@@ -6188,7 +6445,7 @@ namespace PereNoelDash
             // après un détour boutique/missions/abonnement.
             _goSelectionLabel = UiFactory.LabelAt(card, "SelectionLabel",
                 string.Empty, 36, DesignSystem.ElectricCyan,
-                0f, 1f, 36f, -52f, 380f, 110f, TextAnchor.UpperLeft);
+                0f, 1f, 36f, -52f, 300f, 110f, TextAnchor.UpperLeft);
             UiFactory.ApplyButtonFont(_goSelectionLabel);
             UiFactory.FitTextMultiline(_goSelectionLabel, 24);
             UiFactory.AddShadow(_goSelectionLabel, 0f, -3f, 0.45f);
@@ -6692,7 +6949,15 @@ namespace PereNoelDash
             _stumbleFlashUntil = 0f;
             if (_characterSelect != null && _characterSelect.DragRotate != null)
                 _characterSelect.DragRotate.ResetRotation();
-            UiCharacterInfo selected = SelectedCharacter();
+            UiCharacterInfo selected = FreshHero(SelectedCharacter());
+            // Droit relu à chaque départ (accueil, sélection, rejouer) :
+            // MYTHIQUE sans abonnement actif = écran offres, pas de course.
+            if (selected != null && !selected.IsOwned
+                && HeroRequiresSubscription(selected))
+            {
+                ShowSubscriptionRequired(selected);
+                return;
+            }
             if (selected != null && selected.HasHeroId)
             {
                 _lastGameplayHero = selected.Hero;
@@ -6702,12 +6967,14 @@ namespace PereNoelDash
             }
             else if (UiIntegration.Characters != null && _game != null)
             {
-                // Santa (1.2.0) : modèle 3D branché via l'adaptateur.
-                // StartRun() sans argument utilise le personnage sélectionné
-                // (proxy legacy Niko) et CharacterManager conserve le
-                // modèle Santa. Ne pas appeler PreviewHeroModel ici :
-                // SelectHero(dernier héros) écraserait la sélection Santa.
-                _lastGameplayHero = HeroId.Niko;
+                // Non-legacy (Santa/Elaphe/Arsalan) : modèle 3D via
+                // l'adaptateur. StartRun() sans argument utilise le
+                // personnage sélectionné (proxy legacy) et
+                // CharacterManager conserve le modèle, après re-contrôle
+                // du droit d'abonnement au départ. Ne pas appeler
+                // PreviewHeroModel ici : SelectHero écraserait la sélection.
+                _lastGameplayHero = selected != null
+                    ? selected.Hero : HeroId.Niko;
                 _game.StartRun();
             }
             else
@@ -7148,8 +7415,14 @@ namespace PereNoelDash
             if (skin.Index == 0) return true;
             if (PremiumAccess.Entitlements.AllSkinsUnlocked) return true; // Club Frost
             if (skin.HeroKey != null)
+            {
+                CharacterId character;
+                if (CharacterCatalog.TryParseId(skin.HeroKey, out character)
+                    && EconomyManager.Instance.IsSkinOwned(character, skin.Index))
+                    return true;
                 return UiIntegration.IsStringItemOwned(skin.Id)
                     || PlayerPrefs.GetInt("pnd_skin_" + skin.Id, 0) == 1;
+            }
             object economy = ServiceObject("Economy");
             object result;
             if (economy != null && TryCallMethod(economy, "IsSkinOwned", out result, skin.Hero, skin.Index)
@@ -7219,13 +7492,17 @@ namespace PereNoelDash
 
         private bool TryBuySkin(SkinDef skin)
         {
-            // Santa (3.1) : achat via EconomyManager.TryBuySkin(CharacterId)
-            // — prix Santa (600/1 500 ou surcharge OWNER), possession
-            // "4:<skin>" et équipement "frost:skin:4:<skin>" gérés là.
-            // Avant : débit UI hors EconomyManager (double passe boutique).
-            if (skin.HeroKey == UiIntegration.SantaId)
+            // Non-legacy (Santa/Elaphe/Arsalan) : achat via
+            // EconomyManager.TryBuySkin(CharacterId) — grille du héros
+            // (Santa 600/1 500, MYTHIQUE 800/2 000), possession
+            // "<id>:<skin>" et équipement "frost:skin:<id>:<skin>".
+            // MYTHIQUE sans abonnement actif : refus sans débit là-bas.
+            CharacterId character;
+            if (skin.HeroKey != null
+                && CharacterCatalog.TryParseId(skin.HeroKey, out character)
+                && !CharacterCatalog.HasLegacyHero(character))
             {
-                if (!EconomyManager.Instance.TryBuySkin(CharacterId.Santa, skin.Index))
+                if (!EconomyManager.Instance.TryBuySkin(character, skin.Index))
                     return false;
                 MarkSkinOwned(skin);
                 PersistSave();
@@ -7271,6 +7548,14 @@ namespace PereNoelDash
         {
             PlayerPrefs.SetString("pnd_equipped_" + skin.Key, skin.Id);
             PlayerPrefs.Save();
+            CharacterId character;
+            if (skin.HeroKey != null
+                && CharacterCatalog.TryParseId(skin.HeroKey, out character)
+                && !CharacterCatalog.HasLegacyHero(character))
+            {
+                // Équipement réel lu par CharacterManager (clé frost:).
+                EconomyManager.Instance.EquipSkin(character, skin.Index);
+            }
             if (skin.HeroKey == null)
             {
                 object economy = ServiceObject("Economy");

@@ -4,12 +4,13 @@ using UnityEngine;
 namespace PereNoelDash
 {
     /// <summary>
-    /// Portraits fidèles des 5 héros, rendus depuis les modèles 3D refaits
+    /// Portraits fidèles des héros, rendus depuis les modèles 3D refaits
     /// (HeroFactory) — remplace l'ancien avatar générique « Père Noël
     /// recoloré » de l'UI. Chaque portrait montre le vrai personnage :
     /// Niko parka turquoise/écharpe rouge, Santa barbe/bonnet, Zia
     /// couettes lilas/lunettes cyan, Kai safari/jumelles, Amira rousse/
-    /// lunettes sur la tête.
+    /// lunettes sur la tête, Elaphe queue de cheval/bandeau étoile rose,
+    /// Arsalan pointes ébouriffées/bandeau étoile orange (logo ELARUSH).
     ///
     /// Usage UI (sélection, boutique, HUD, game over, dashboard) :
     ///   image.sprite = HeroPortraitProvider.GetPortraitSprite("zia", skin);
@@ -28,7 +29,9 @@ namespace PereNoelDash
         private static readonly Dictionary<string, Sprite> SpriteCache =
             new Dictionary<string, Sprite>();
 
-        /// <summary>Convertit l'id texte UI ("niko", "zia", "kai", "amira", "santa").</summary>
+        /// <summary>Convertit l'id texte UI ("niko", "zia", "kai", "amira",
+        /// "santa", "elaphe", "arsalan"). Elaphe/Arsalan en cast défensif
+        /// (5/6) : compile avant/après l'ajout au catalogue.</summary>
         public static bool TryParseId(string id, out CharacterId character)
         {
             character = CharacterId.Niko;
@@ -40,6 +43,8 @@ namespace PereNoelDash
                 case "kai": character = CharacterId.Kai; return true;
                 case "amira": character = CharacterId.Amira; return true;
                 case "santa": character = CharacterId.Santa; return true;
+                case "elaphe": character = (CharacterId)5; return true;
+                case "arsalan": character = (CharacterId)6; return true;
                 default: return false;
             }
         }
@@ -112,7 +117,8 @@ namespace PereNoelDash
             // V4 : le portrait montre la tenue/accessoires effectifs
             // (HeroFactory.Create les applique) — la clé les inclut,
             // sinon un équipement laisserait un portrait périmé en cache.
-            string wardrobe = WardrobeCatalog.EffectiveOutfit(character).Id;
+            OutfitDefinition effective = WardrobeCatalog.EffectiveOutfit(character);
+            string wardrobe = effective != null ? effective.Id : "classic";
             foreach (AccessoryDefinition acc in
                      WardrobeCatalog.EffectiveAccessories(character))
                 wardrobe += "+" + acc.Id;
@@ -175,7 +181,14 @@ namespace PereNoelDash
                 // bras coupés sur les côtés), encore aggravé par le masque
                 // circulaire UI. Marge franche autour de la tête désormais
                 // (Zia, la plus haute avec son accessoire, comprise).
-                camObject.transform.localPosition = new Vector3(0.45f, 1.62f, 2.95f);
+                // ELARUSH : caméra un peu plus loin/décalée — la queue de
+                // cheval haute centrée d'Elaphe (et les pointes d'Arsalan)
+                // doivent tenir dans le cadre avec marge, masque circulaire
+                // UI compris.
+                bool elarush = (int)character == 5 || (int)character == 6;
+                camObject.transform.localPosition = elarush
+                    ? new Vector3(0.38f, 1.66f, 3.20f)
+                    : new Vector3(0.45f, 1.62f, 2.95f);
                 Camera camera = camObject.AddComponent<Camera>();
                 camera.cullingMask = 1 << PortraitLayer;
                 camera.clearFlags = CameraClearFlags.SolidColor;

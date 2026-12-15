@@ -6,7 +6,8 @@ using UnityEngine.UI;
 namespace PereNoelDash
 {
     /// <summary>
-    /// Écran de sélection des 9 circuits (V2.0) : grille 3x3 de cartes
+    /// Écran de sélection des 11 circuits (9 V2.0 + Paris/NY VIP) :
+    /// grille 3x4 de cartes compactes (rangée basse = 2 VIP + vide)
     /// illustrées (illustration procédurale fidèle à chaque circuit),
     /// panneau détail (difficulté, récompenses, météo, héros recommandés,
     /// record, condition de déblocage), choix libre persisté et aperçu 3D
@@ -18,6 +19,10 @@ namespace PereNoelDash
     {
         public Action<TrackId> OnCircuitFocused; // aperçu 3D + sélection si débloqué
         public Action OnPlayPressed;
+        /// <summary>Tentative de jouer un circuit VIP sans Club/Lifetime
+        /// actif : l'hôte (UIManager) doit ouvrir l'écran abonnement
+        /// (ShowSubscription). Non branché = toast explicite en repli.</summary>
+        public Action<TrackId> OnSubscriptionRequested;
         public Action<string> PlaySfx;
         public Action<string> ShowToast;
 
@@ -48,6 +53,7 @@ namespace PereNoelDash
             public int Row;
             public Image Outline;
             public GameObject LockOverlay;
+            public GameObject VipBadge;
             public GameObject SelectedBadge;
             public GameObject FocusBadge;
             public Text LockText;
@@ -166,9 +172,9 @@ namespace PereNoelDash
         private void BuildGrid(RectTransform screen)
         {
             const float cardWidth = 316f;
-            const float cardHeight = 288f;
+            const float cardHeight = 234f; // 11 cartes = 4 rangées (VIP en bas)
             const float gapX = 22f;
-            const float gapY = 22f;
+            const float gapY = 14f;
             for (int i = 0; i < CircuitCatalog.DisplayOrder.Length; i++)
             {
                 TrackId track = CircuitCatalog.DisplayOrder[i];
@@ -176,7 +182,7 @@ namespace PereNoelDash
                 int col = i % 3;
                 int row = i / 3;
                 float x = (col - 1) * (cardWidth + gapX);
-                float y = -712f - row * (cardHeight + gapY);
+                float y = -664f - row * (cardHeight + gapY);
 
                 RectTransform card = UiFactory.Rect(screen, "CircuitCard_" + track,
                     0.5f, 1f, x, y, cardWidth, cardHeight);
@@ -188,7 +194,7 @@ namespace PereNoelDash
                     ? card.Find("CardBg/Outline").GetComponent<Image>() : outline;
 
                 RectTransform illustrationHost = UiFactory.Rect(card, "Illustration",
-                    0.5f, 1f, 0f, -92f, 292f, 164f);
+                    0.5f, 1f, 0f, -60f, 292f, 104f);
                 Image illustration = illustrationHost.gameObject.AddComponent<Image>();
                 illustration.sprite = CircuitIllustration.SpriteFor(track);
                 illustration.raycastTarget = false;
@@ -196,13 +202,13 @@ namespace PereNoelDash
 
                 Text name = UiFactory.LabelAt(card, "CardName",
                     def.Glyph + " " + (Localization.IsFrench ? def.NameFr : def.NameEn),
-                    36, DesignSystem.SoftWhite, 0.5f, 1f, 0f, -182f, 296f, 52f);
+                    36, DesignSystem.SoftWhite, 0.5f, 1f, 0f, -118f, 296f, 46f);
                 UiFactory.ApplyDisplay(name, new Color(0.65f, 0.85f, 1f),
                     DesignSystem.MidnightNavy, 2.2f);
                 UiFactory.FitText(name, 20);
 
                 Text meta = UiFactory.LabelAt(card, "CardMeta", string.Empty, 31,
-                    DesignSystem.PremiumGold, 0.5f, 1f, 0f, -238f, 296f, 46f);
+                    DesignSystem.PremiumGold, 0.5f, 1f, 0f, -168f, 296f, 40f);
                 UiFactory.FitText(meta, 20);
 
                 // Voile verrouillé + condition chiffrée sur la carte même
@@ -233,6 +239,12 @@ namespace PereNoelDash
                     Localization.T("circuit_preview_badge"),
                     DesignSystem.ElectricCyan, DesignSystem.MidnightNavy,
                     0f, 1f, 86f, -34f, 156f, 48f, 27);
+                // Badge VIP doré permanent (Paris/NY), bas-droit, visible
+                // verrouillé comme débloqué : prestige + condition lisible.
+                RectTransform vipBadge = UiFactory.Badge(card, "VipBadge", "★ VIP",
+                    DesignSystem.PremiumGold, DesignSystem.MidnightNavy,
+                    1f, 0f, -72f, 27f, 132f, 42f, 30);
+                vipBadge.gameObject.SetActive(def.RequiresSubscription);
 
                 TrackId captured = track;
                 UiFactory.TapArea(card, () => OnCardPressed(captured));
@@ -245,6 +257,7 @@ namespace PereNoelDash
                     Row = row,
                     Outline = outlineImage,
                     LockOverlay = lockHost.gameObject,
+                    VipBadge = vipBadge.gameObject,
                     SelectedBadge = badge.gameObject,
                     FocusBadge = focusBadge.gameObject,
                     LockText = lockText,
@@ -294,6 +307,14 @@ namespace PereNoelDash
                     ? _playButton.GetComponent<UiShake>() : null;
                 if (shake != null) shake.Shake();
                 if (PlaySfx != null) PlaySfx("error");
+                // VIP sans Club/Lifetime actif : direction l'abonnement
+                // (jamais de course, jamais de sélection silencieuse).
+                if (CircuitCatalog.IsVip(_focused)
+                    && OnSubscriptionRequested != null)
+                {
+                    OnSubscriptionRequested(_focused);
+                    return;
+                }
                 if (ShowToast != null) ShowToast(UnlockHintText(_focused));
                 return;
             }
@@ -365,15 +386,21 @@ namespace PereNoelDash
                 if (card.FocusBadge != null)
                     card.FocusBadge.SetActive(isFocused && !isSelected);
                 if (card.LockText != null && !unlocked)
-                    card.LockText.text = Localization.T("circuit_unlock_card",
-                        def.UnlockTotalStars,
-                        Mathf.FloorToInt(def.UnlockBestDistance));
+                    card.LockText.text = def.RequiresSubscription
+                        ? "★ CLUB / LIFETIME"
+                        : Localization.T("circuit_unlock_card",
+                            def.UnlockTotalStars,
+                            Mathf.FloorToInt(def.UnlockBestDistance));
                 if (card.Outline != null)
                     card.Outline.color = isSelected
                         ? DesignSystem.PremiumGold
                         : isFocused
-                            ? DesignSystem.ElectricCyan
-                            : DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.35f);
+                            ? (def.RequiresSubscription
+                                ? DesignSystem.PremiumGold
+                                : DesignSystem.ElectricCyan)
+                            : def.RequiresSubscription
+                                ? DesignSystem.WithAlpha(DesignSystem.PremiumGold, 0.65f)
+                                : DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.35f);
                 if (card.Meta != null)
                     card.Meta.text = DifficultyStars(def.Difficulty)
                         + "  ·  ×" + def.RewardMultiplier.ToString("0.##",
@@ -392,7 +419,8 @@ namespace PereNoelDash
             }
             if (_detailName != null)
                 _detailName.text = focused.Glyph + " "
-                    + (french ? focused.NameFr : focused.NameEn);
+                    + (french ? focused.NameFr : focused.NameEn)
+                    + (focused.RequiresSubscription ? "  ★ VIP" : string.Empty);
             if (_detailTagline != null)
                 _detailTagline.text = french ? focused.TaglineFr : focused.TaglineEn;
             if (_detailMeta != null)
@@ -416,35 +444,46 @@ namespace PereNoelDash
             if (_detailHint != null)
                 _detailHint.text = focusedUnlocked
                     ? (french ? focused.SignatureFr : focused.SignatureEn)
-                    : UnlockHintText(_focused) + "\n"
-                        + Localization.T("circuit_unlock_progress",
-                            SaveManager.Data.TotalStars,
-                            Mathf.FloorToInt(SaveManager.Data.BestDistance));
+                    : focused.RequiresSubscription
+                        ? UnlockHintText(_focused) + "\n"
+                            + (french
+                                ? "Aperçu libre · touche le bouton VIP pour voir les offres"
+                                : "Free preview · tap the VIP button to see plans")
+                        : UnlockHintText(_focused) + "\n"
+                            + Localization.T("circuit_unlock_progress",
+                                SaveManager.Data.TotalStars,
+                                Mathf.FloorToInt(SaveManager.Data.BestDistance));
             if (_detailBadge != null)
             {
                 // État toujours identifié sur le détail : choisi (vert),
                 // aperçu 3D d'un autre circuit (cyan), verrouillé (corail).
                 _detailBadge.gameObject.SetActive(true);
                 Image badgeBg = _detailBadge.GetComponent<Image>();
+                bool vipLocked = !focusedUnlocked && focused.RequiresSubscription;
                 if (badgeBg != null)
-                    badgeBg.color = !focusedUnlocked ? DesignSystem.CoralRed
+                    badgeBg.color = vipLocked ? DesignSystem.PremiumGold
+                        : !focusedUnlocked ? DesignSystem.CoralRed
                         : _focused == selected ? DesignSystem.SuccessGreen
                         : DesignSystem.ElectricCyan;
                 if (_detailBadgeText != null)
                 {
-                    _detailBadgeText.text = !focusedUnlocked
-                        ? Localization.T("circuit_locked_badge")
-                        : _focused == selected
-                            ? Localization.T("circuit_selected")
-                            : Localization.T("circuit_preview_badge");
-                    _detailBadgeText.color = !focusedUnlocked
+                    _detailBadgeText.text = vipLocked
+                        ? "★ VIP"
+                        : !focusedUnlocked
+                            ? Localization.T("circuit_locked_badge")
+                            : _focused == selected
+                                ? Localization.T("circuit_selected")
+                                : Localization.T("circuit_preview_badge");
+                    _detailBadgeText.color = !focusedUnlocked && !vipLocked
                         ? DesignSystem.SoftWhite : DesignSystem.MidnightNavy;
                 }
             }
             if (_playButtonLabel != null)
                 _playButtonLabel.text = focusedUnlocked
                     ? "▶  " + Localization.T("circuit_play")
-                    : "🔒  " + Localization.T("circuit_locked");
+                    : focused.RequiresSubscription
+                        ? "★ VIP · CLUB/LIFETIME"
+                        : "🔒  " + Localization.T("circuit_locked");
             if (_testModeLabel != null)
                 _testModeLabel.gameObject.SetActive(CircuitCatalog.TestModeActive);
             if (_testModeBackdrop != null)
@@ -453,15 +492,15 @@ namespace PereNoelDash
 
         /// <summary>
         /// Layout écran court (t : 0 long 2400 -> 1 court 1920).
-        /// Détail/indice/grille resserrés : en 1080x1920 la grille
-        /// finit à 587 du bas (avant 444 : elle recouvrait le badge
-        /// MODE TEST 380..436 et frôlait JOUER), le détail reste sous
-        /// le titre (haut à -173) et l'indice entre les deux.
+        /// Grille 11 cartes (4 rangées, VIP en bas) : en 1080x1920 la
+        /// rangée basse finit à ~450 du bas, au-dessus du badge MODE
+        /// TEST (380..436) et de JOUER (haut à 366 du bas), sans
+        /// recouvrement ; le détail reste sous le titre.
         /// </summary>
         public void ApplyResponsive(float t)
         {
             t = Mathf.Clamp01(t);
-            float scale = Mathf.Lerp(1f, 0.92f, t);
+            float scale = Mathf.Lerp(1f, 0.94f, t);
             if (_detailPanel != null)
             {
                 _detailPanel.anchoredPosition =
@@ -481,8 +520,8 @@ namespace PereNoelDash
             {
                 if (card.Card == null) continue;
                 float x = (card.Col - 1) * Mathf.Lerp(338f, 311f, t);
-                float y = Mathf.Lerp(-712f - card.Row * 310f,
-                    -663f - card.Row * 272f, t);
+                float y = Mathf.Lerp(-664f - card.Row * 248f,
+                    -640f - card.Row * 240f, t);
                 card.Card.anchoredPosition = new Vector2(x, y);
                 card.Card.localScale = Vector3.one * scale;
                 UiButtonFx fx = card.Card.GetComponent<UiButtonFx>();
@@ -501,6 +540,14 @@ namespace PereNoelDash
         private static string UnlockHintText(TrackId track)
         {
             CircuitDefinition def = CircuitCatalog.Get(track);
+            if (def.RequiresSubscription)
+            {
+                string hero = track == TrackId.Paris ? "ELAPHE" : "ARSALAN";
+                return Localization.IsFrench
+                    ? "Circuit VIP d'" + hero
+                        + " : abonnement Club ou Lifetime actif requis"
+                    : hero + "'s VIP track: active Club or Lifetime required";
+            }
             return Localization.T("circuit_unlock_hint",
                 def.UnlockTotalStars, Mathf.FloorToInt(def.UnlockBestDistance));
         }
@@ -632,6 +679,32 @@ namespace PereNoelDash
                     canvas.FillRect(234, 40, 86, 18, DesignSystem.Hex(0xFF5A1E));
                     Embers(canvas, 30);
                     break;
+                case TrackId.Paris:
+                    canvas.FillCircle(262, 158, 24, DesignSystem.Hex(0xFFB36B)); // soleil couchant
+                    canvas.FillRect(0, 34, 96, 24, DesignSystem.Hex(0x2E4A72)); // Seine
+                    canvas.FillRect(224, 34, 96, 24, DesignSystem.Hex(0x2E4A72));
+                    EiffelSilhouette(canvas, 160, 52);
+                    HaussmannSilhouette(canvas, 8, 56);
+                    HaussmannSilhouette(canvas, 252, 56);
+                    canvas.FillRect(96, 52, 128, 7, DesignSystem.Hex(0xC4B096)); // pont
+                    for (int i = 0; i < 5; i++)
+                        canvas.FillCircle(104 + i * 28, 66, 3, DesignSystem.PremiumGold);
+                    break;
+                case TrackId.NewYork:
+                    canvas.FillCircle(266, 168, 20, DesignSystem.Hex(0xFFF6E0)); // soleil jour
+                    NyBuilding(canvas, 6, 56, 44, 128, DesignSystem.Hex(0x6E7A8E));
+                    NyBuilding(canvas, 56, 56, 36, 96, DesignSystem.Hex(0x8A94A6));
+                    NyBuilding(canvas, 228, 56, 40, 138, DesignSystem.Hex(0x7E8CA0));
+                    NyBuilding(canvas, 274, 56, 40, 104, DesignSystem.Hex(0xA68B6E));
+                    // Câbles du pont suspendu en arrière-plan.
+                    for (int i = 0; i < 9; i++)
+                    {
+                        int x = 96 + i * 16;
+                        int y = 150 - (int)(System.Math.Sin(i / 8.0 * System.Math.PI) * 34);
+                        canvas.FillCircle(x, y, 2, DesignSystem.Hex(0x35586E));
+                    }
+                    TaxiSilhouette(canvas, 128, 40);
+                    break;
                 case TrackId.FantasyMountains:
                     Peak(canvas, 6, 56, 120, 168, DesignSystem.Hex(0x55647A));
                     Peak(canvas, 196, 56, 118, 152, DesignSystem.Hex(0x42557E));
@@ -682,6 +755,68 @@ namespace PereNoelDash
         private static Color Darken(Color color, float factor)
         {
             return new Color(color.r * factor, color.g * factor, color.b * factor, 1f);
+        }
+
+        private static void EiffelSilhouette(Canvas canvas, int centerX, int baseY)
+        {
+            Color iron = DesignSystem.Hex(0x54371F);
+            // Piliers courbes (triangles évidés par le ciel au centre).
+            canvas.FillTriangle(centerX - 44, baseY, centerX - 12, baseY,
+                centerX - 7, baseY + 62, iron);
+            canvas.FillTriangle(centerX + 12, baseY, centerX + 44, baseY,
+                centerX + 7, baseY + 62, iron);
+            canvas.FillTriangle(centerX - 20, baseY + 58, centerX + 20, baseY + 58,
+                centerX, baseY + 118, iron);
+            canvas.FillRect(centerX - 24, baseY + 54, 48, 7, iron);
+            canvas.FillRect(centerX - 13, baseY + 92, 26, 6, iron);
+            canvas.FillTriangle(centerX - 4, baseY + 112, centerX + 4, baseY + 112,
+                centerX, baseY + 138, iron);
+            canvas.FillCircle(centerX, baseY + 140, 4, DesignSystem.PremiumGold);
+            var rng = new System.Random(99);
+            for (int i = 0; i < 12; i++)
+                canvas.FillCircle(centerX + rng.Next(-16, 17),
+                    baseY + 12 + rng.Next(0, 104), 2, DesignSystem.Hex(0xFFD98A));
+        }
+
+        private static void HaussmannSilhouette(Canvas canvas, int x, int baseY)
+        {
+            canvas.FillRect(x, baseY, 60, 62, DesignSystem.Hex(0xE8D9B8));
+            canvas.FillTriangle(x - 3, baseY + 62, x + 63, baseY + 62,
+                x + 30, baseY + 88, DesignSystem.Hex(0x5A6B7E));
+            var rng = new System.Random(x * 3 + 7);
+            for (int wy = baseY + 10; wy < baseY + 54; wy += 15)
+                for (int wx = x + 7; wx < x + 52; wx += 14)
+                    canvas.FillRect(wx, wy, 7, 9,
+                        rng.NextDouble() < 0.6
+                            ? DesignSystem.Hex(0xFFD9A0) : DesignSystem.Hex(0x2E3A52));
+        }
+
+        private static void NyBuilding(Canvas canvas, int x, int baseY,
+            int width, int height, Color body)
+        {
+            canvas.FillRect(x, baseY, width, height, body);
+            canvas.FillRect(x + width / 4, baseY + height, width / 2, 12, body);
+            var rng = new System.Random(x * 5 + height);
+            for (int wy = baseY + 9; wy < baseY + height - 8; wy += 13)
+                for (int wx = x + 5; wx < x + width - 6; wx += 11)
+                    if (rng.NextDouble() < 0.75)
+                        canvas.FillRect(wx, wy, 6, 7, DesignSystem.Hex(0xBFE0F2));
+        }
+
+        private static void TaxiSilhouette(Canvas canvas, int x, int baseY)
+        {
+            Color yellow = DesignSystem.Hex(0xFFC61A);
+            canvas.FillRect(x, baseY + 8, 64, 20, yellow);
+            canvas.FillRect(x + 12, baseY + 26, 38, 16, DesignSystem.Hex(0x2E4A66));
+            canvas.FillRect(x + 10, baseY + 40, 42, 6, yellow);
+            canvas.FillRect(x + 24, baseY + 46, 16, 8, DesignSystem.Hex(0xFFF3C4));
+            for (int i = 0; i < 6; i++)
+                canvas.FillRect(x + 4 + i * 10, baseY + 14, 9, 6,
+                    i % 2 == 0 ? DesignSystem.Hex(0x1E1E24) : DesignSystem.SoftWhite);
+            canvas.FillCircle(x + 14, baseY + 8, 8, DesignSystem.Hex(0x1E1E24));
+            canvas.FillCircle(x + 50, baseY + 8, 8, DesignSystem.Hex(0x1E1E24));
+            canvas.FillCircle(x + 14, baseY + 8, 3, DesignSystem.Hex(0xC9D2DE));
+            canvas.FillCircle(x + 50, baseY + 8, 3, DesignSystem.Hex(0xC9D2DE));
         }
 
         private static void Peak(Canvas canvas, int x, int baseY, int width, int height, Color color)

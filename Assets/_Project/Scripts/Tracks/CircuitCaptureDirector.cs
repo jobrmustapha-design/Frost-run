@@ -1,6 +1,6 @@
 // =============================================================================
 // FROST RUN — CircuitCaptureDirector.cs (équipe circuits, V2.0)
-// Playtest automatisé des 9 circuits : écran de sélection (verrouillés
+// Playtest automatisé des 11 circuits (dont Paris/NY VIP, mode TEST) : écran de sélection (verrouillés
 // visibles, puis badge TEST), course réelle sur chaque circuit, capture
 // par circuit, journal météo + systèmes de neige actifs (preuve « aucun
 // flocon hors circuits neige ») et nombre de renderers par circuit.

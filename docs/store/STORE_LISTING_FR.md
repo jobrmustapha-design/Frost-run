@@ -1,4 +1,4 @@
-# Fiche store FR — Frost Run: Endless Adventure
+# Fiche store FR — ELARUSH: Endless Runner
 
 > ⚠️ **Condition de publication** : les prix/achats ci-dessous ne
 > s'annoncent que si les achats réels sont branchés au jour de la
@@ -9,8 +9,8 @@
 > App Store nom 30 / sous-titre 30 / mots-clés 100 / description 4 000.
 
 ## Titre (Play + App Store, ≤ 30 car.)
-`Frost Run: Endless Adventure` (28 car.)
-Variante si décision nom sécurisée : `Niko's Frost Run` (16 car.)
+`ELARUSH: Endless Runner` (28 car.)
+Variante si décision nom sécurisée : `ELARUSH` (7 car.)
 
 ## Sous-titre App Store (≤ 30 car.)
 `9 circuits, 5 héros, le Givre` (29 car.)
@@ -22,7 +22,7 @@ Variante si décision nom sécurisée : `Niko's Frost Run` (16 car.)
 
 Le Givre est juste derrière toi. Cours !
 
-Frost Run: Endless Adventure est un runner 3D familial où un
+ELARUSH: Endless Runner est un runner 3D familial où un
 antagoniste bien visible — le Givre — se rapproche à chaque
 trébuchement et se sème à chaque frôlement audacieux. Tension lisible,
 frissons garantis, aucun pay-to-win : tout le gameplay se débloque en
@@ -50,7 +50,7 @@ volcanique, chill aurores et funk doré. Change de station en course,
 avec fondu musical et volumes musique/effets/voix séparés.
 
 🎄 NOËL 12 MOIS
-Le village de Noël est un circuit parmi neuf : Frost Run se découvre
+Le village de Noël est un circuit parmi neuf : ELARUSH se découvre
 en décembre et se joue en juillet. Chaque semaine, un circuit est à
 l'honneur avec un thème rotatif et des bonus à réclamer.
 
@@ -75,7 +75,7 @@ Prêt à semer le Givre ? La course commence maintenant.
 `runner,noel,glace,course,3d,arcade,famille,hiver,traineau,heros,circuits,esquive,cadeaux,neige` (94 car.)
 
 ## Nouveautés V3 (≤ 4 000 car. Play / 4 000 App Store)
-Version 3.0 — Frost Run devient Endless Adventure !
+Version 4.0.2 — FROST RUN devient ELARUSH !
 • 9 circuits à météo propre, du royaume de glace au royaume volcanique
 • 5 héros à pouvoirs réels et poursuite du Givre retravaillée
 • Hoverboard turbo, mini-avion jetpack et radio musicale à 6 stations
@@ -91,16 +91,15 @@ Version 3.0 — Frost Run devient Endless Adventure !
 | Pack de démarrage | 1,99 $ |
 | Suppression des pubs | 4,99 $ (permanent) |
 | Pass de saison (30 jours) | 5,99 $ |
-| Club Frost mensuel | 3,49 $/mois |
-| Club Frost annuel | 24,99 $/an ⚠️ à confirmer (plafond code actuel 19,99 $) |
+| Club ELARUSH mensuel | 3,49 €/mois |
+| ELARUSH à vie (achat unique) | 19,99 € |
 | Skins / traîneaux | 2,99–6,99 $ (aussi déblocables en jouant) |
 
-Texte abonnement obligatoire (fiche + écran d'achat) : « Club Frost
+Texte abonnement obligatoire (fiche + écran d'achat) : « Club ELARUSH
 est un abonnement à renouvellement automatique. Le paiement est débité
 sur ton compte store à la confirmation. Il se renouvelle sauf annulation
 au moins 24 h avant la fin de la période, gérable dans les réglages de
-ton compte store. Tout le contenu de gameplay reste déblocable
-gratuitement en jouant. »
+ton compte store. Les 5 héros classiques restent déblocables gratuitement en jouant ; Elaphe et Arsalan (MYTHIQUES) exigent un abonnement actif, les circuits VIP Paris et New York le Club ou À vie. »
 
 ## Catégorie / classification visées
 Catégorie : Jeux > Arcade (Play) / Games > Arcade + Family (Apple).

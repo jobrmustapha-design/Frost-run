@@ -111,6 +111,7 @@ namespace PereNoelDash
         private Text _fallbackGlyph;
         private Image _bubble;
         private Text _title;
+        private RectTransform _vipBadge;
 
         private GameManager _game;
         private bool _wired;
@@ -217,6 +218,15 @@ namespace PereNoelDash
                 222f, 0f, 236f, 64f,
                 DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.92f), 32);
             _bubble.raycastTarget = false;
+
+            // Badge VIP des héros MYTHIQUES (Elaphe/Arsalan) : pastille or
+            // centrée sous le portrait (x 6..90, bas à -59 du centre,
+            // soit y<=563 du haut même pop 1,02 + balancement) — dans la
+            // bande libre, sans toucher la bulle (x>=104) ni la bannière
+            // (y>=602). Masqué pour les autres héros (voir Present).
+            _vipBadge = UiFactory.VipBadge(_root, "VipBadge",
+                Localization.T("badge_vip"), 0f, 0.5f, 48f, -44f, 84f, 30f, 24);
+            _vipBadge.gameObject.SetActive(false);
 
             _title = MakeLabel(_bubble.rectTransform, "ReactionTitle",
                 36, UiFactory.FontButton, DesignSystem.CoralRed,
@@ -459,7 +469,7 @@ namespace PereNoelDash
         private void Present(HeroReactionKind kind, int comboMultiplier)
         {
             CharacterId hero = CurrentHero();
-            bool french = _game == null || _game.Language != "en";
+            bool mythic = (int)hero == 5 || (int)hero == 6; // Elaphe / Arsalan
 
             HeroExpression expression;
             Color accent;
@@ -469,27 +479,27 @@ namespace PereNoelDash
                 case HeroReactionKind.PowerUp:
                     expression = HeroExpression.Determined;
                     accent = DesignSystem.ElectricCyan;
-                    title = french ? "POUVOIR !" : "POWER!";
+                    title = Localization.T("reaction_power");
                     break;
                 case HeroReactionKind.Combo:
                     expression = HeroExpression.Joy;
                     accent = DesignSystem.Hex(0xFF4FD8);
-                    title = "COMBO x" + Mathf.Max(2, comboMultiplier) + " !";
+                    title = Localization.T("reaction_combo", Mathf.Max(2, comboMultiplier));
                     break;
                 case HeroReactionKind.Record:
                     expression = HeroExpression.Joy;
                     accent = DesignSystem.PremiumGold;
-                    title = "RECORD !";
+                    title = Localization.T("reaction_record");
                     break;
                 case HeroReactionKind.Danger:
                     expression = HeroExpression.Fear;
                     accent = DesignSystem.CoralRed;
-                    title = french ? "DANGER !" : "DANGER!";
+                    title = Localization.T("reaction_danger");
                     break;
                 default: // Victory
                     expression = HeroExpression.Joy;
                     accent = DesignSystem.SuccessGreen;
-                    title = french ? "VICTOIRE !" : "VICTORY!";
+                    title = Localization.T("reaction_victory");
                     break;
             }
 
@@ -532,6 +542,16 @@ namespace PereNoelDash
             _fallbackGlyph.color = accent;
             _fallbackGlyph.enabled = portrait == null;
             _ring.color = accent;
+            // Identité MYTHIQUE lisible même en petit : disque teinté aux
+            // couleurs du design validé (Elaphe rose profond/hoodie
+            // turquoise-rose, Arsalan bleu profond/hoodie bleu-orange,
+            // portrait fidèle inchangé par-dessus) + badge VIP or.
+            _disc.color = (int)hero == 5
+                ? DesignSystem.WithAlpha(DesignSystem.Hex(0x7A1440), 0.94f)
+                : (int)hero == 6
+                    ? DesignSystem.WithAlpha(DesignSystem.Hex(0x0E3A6E), 0.94f)
+                    : DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.92f);
+            if (_vipBadge != null) _vipBadge.gameObject.SetActive(mythic);
             _title.text = title;
             _title.color = accent == DesignSystem.PremiumGold
                 ? DesignSystem.Hex(0xB97A0B) : accent;
@@ -556,7 +576,12 @@ namespace PereNoelDash
                 case CharacterId.Kai: return "kai";
                 case CharacterId.Amira: return "amira";
                 case CharacterId.Santa: return "santa";
-                default: return "niko";
+                default:
+                    // Elaphe (5) / Arsalan (6) en cast défensif : le repli
+                    // portrait doit rester LEUR portrait, jamais Niko.
+                    if ((int)hero == 5) return "elaphe";
+                    if ((int)hero == 6) return "arsalan";
+                    return "niko";
             }
         }
 
@@ -576,6 +601,23 @@ namespace PereNoelDash
                 if (data != null && data.EquippedSkins != null &&
                     index >= 0 && index < data.EquippedSkins.Length)
                     return data.EquippedSkins[index];
+                // Non-legacy (Santa/Elaphe/Arsalan) : EquippedSkins[4]
+                // ne les couvre pas, le skin équipé vit en clé
+                // "frost:skin:<id>:<skin>" (CharacterManager) — sans
+                // cette lecture, le portrait HUD restait en tenue
+                // classique malgré un skin équipé.
+                if (data != null && data.OwnedSkins != null)
+                {
+                    string prefix = "frost:skin:" + index + ":";
+                    for (int i = 0; i < data.OwnedSkins.Count; i++)
+                    {
+                        string key = data.OwnedSkins[i];
+                        int skin;
+                        if (key != null && key.StartsWith(prefix) &&
+                            int.TryParse(key.Substring(prefix.Length), out skin))
+                            return Mathf.Max(0, skin);
+                    }
+                }
             }
             catch { /* sauvegarde pas encore chargée : skin 0 */ }
             return 0;

@@ -85,7 +85,7 @@ namespace PereNoelDash
         {
             new RadioStation
             {
-                Id = "frost-fm", NameFr = "Frost FM", NameEn = "Frost FM",
+                Id = "frost-fm", NameFr = "ELARUSH FM", NameEn = "ELARUSH FM",
                 StyleFr = "Pop hivernale lumineuse", StyleEn = "Bright winter pop",
                 CircuitHintFr = "Glace · Village · Forêt", CircuitHintEn = "Ice · Village · Forest",
                 Glyph = "❄", CoverColorA = 0x0E7490, CoverColorB = 0x43C8FF,

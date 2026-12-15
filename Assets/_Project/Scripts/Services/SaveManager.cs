@@ -33,7 +33,7 @@ namespace PereNoelDash
         // valeurs par défaut = Royaume de glace, aucun déblocage forcé).
         public int SelectedCircuit = 0;       // (int)TrackId
         public List<int> UnlockedCircuits = new List<int>(); // (int)TrackId débloqués par progression
-        public float[] CircuitBestDistances = new float[9];  // index = (int)TrackId
+        public float[] CircuitBestDistances = new float[11]; // index = (int)TrackId (9 + Paris/NY VIP)
         public string Language = "fr";        // "fr" ou "en"
         public float MusicVolume = 0.8f;      // 0..1
         public float SfxVolume = 1f;          // 0..1
@@ -319,20 +319,20 @@ namespace PereNoelDash
             d.BestScore = Mathf.Max(0, d.BestScore);
             d.BestDistance = Mathf.Max(0f, d.BestDistance);
             d.SelectedHero = Mathf.Clamp(d.SelectedHero, 0, 3);
-            d.SelectedCircuit = Mathf.Clamp(d.SelectedCircuit, 0, 8);
+            d.SelectedCircuit = Mathf.Clamp(d.SelectedCircuit, 0, 10); // 11 circuits (Paris/NY VIP inclus)
             if (d.UnlockedCircuits == null) d.UnlockedCircuits = new List<int>();
             for (int i = d.UnlockedCircuits.Count - 1; i >= 0; i--)
-                if (d.UnlockedCircuits[i] < 0 || d.UnlockedCircuits[i] > 8)
+                if (d.UnlockedCircuits[i] < 0 || d.UnlockedCircuits[i] > 10)
                     d.UnlockedCircuits.RemoveAt(i);
-            if (d.CircuitBestDistances == null || d.CircuitBestDistances.Length != 9)
+            if (d.CircuitBestDistances == null || d.CircuitBestDistances.Length != 11)
             {
-                float[] fixedDistances = new float[9];
+                float[] fixedDistances = new float[11];
                 if (d.CircuitBestDistances != null)
                     Array.Copy(d.CircuitBestDistances, fixedDistances,
-                        Mathf.Min(9, d.CircuitBestDistances.Length));
+                        Mathf.Min(11, d.CircuitBestDistances.Length));
                 d.CircuitBestDistances = fixedDistances;
             }
-            for (int i = 0; i < 9; i++)
+            for (int i = 0; i < 11; i++)
                 d.CircuitBestDistances[i] = Mathf.Max(0f, d.CircuitBestDistances[i]);
             if (d.Language != "fr" && d.Language != "en") d.Language = "fr";
             d.MusicVolume = Mathf.Clamp01(d.MusicVolume);

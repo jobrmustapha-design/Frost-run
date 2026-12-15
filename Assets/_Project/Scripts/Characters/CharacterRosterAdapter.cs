@@ -64,6 +64,7 @@ namespace PereNoelDash
                     PriceGifts = def.UnlockCost(UnlockCurrency.Gifts),
                     RarityFr = def.RarityFr,
                     RarityEn = def.RarityEn,
+                    RequiresSubscription = def.RequiresSubscription,
                     IsOwned = _characters.IsUnlocked(def.Id),
                     IsSelected = _characters.IsSelected(def.Id),
                     Speed01 = def.SpeedStat,
@@ -121,6 +122,8 @@ namespace PereNoelDash
                 case CharacterPower.Grapple: return "↗";
                 case CharacterPower.GoldenSprint: return "»";
                 case CharacterPower.MysteryGift: return "◆";
+                case CharacterPower.StarDash: return "★";
+                case CharacterPower.CometShield: return "◉";
                 default: return "★";
             }
         }

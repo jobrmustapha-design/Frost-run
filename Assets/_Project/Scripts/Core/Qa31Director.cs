@@ -175,7 +175,7 @@ namespace PereNoelDash
             yield return CaptureNamed("qa-shop-offer");
             string options = AllButtonTexts();
             Check("proposition-options-completes",
-                options.Contains("+25") && options.Contains("Club Frost") &&
+                options.Contains("+25") && options.Contains("Club ELARUSH") &&
                 options.Contains("Pass"),
                 "options=" + options.Replace("\n", " / "));
             Check("proposition-sans-debit", EconomyManager.Instance.Stars == 100,
@@ -246,7 +246,7 @@ namespace PereNoelDash
                 MetaHub.Instance.ShowHub(2);
                 yield return WaitGame(0.8f);
                 yield return CaptureNamed("qa-metahub-shop");
-                bool clicked = ClickButtonIn("Product_frost_club_monthly", "Buy");
+                bool clicked = ClickButtonIn("Product_elarush_club_monthly", "Buy");
                 yield return WaitGame(0.8f);
                 Check("metahub-club-redirige-boutique-unique",
                     clicked && game.State == GameState.Shop &&
@@ -408,7 +408,7 @@ namespace PereNoelDash
             string options = AllButtonTexts();
             Check("gameover-continuer-proposition-complete",
                 over && continueClicked && options.Contains("Pass") &&
-                options.Contains("Club Frost") && options.Contains("◆ 50"),
+                options.Contains("Club ELARUSH") && options.Contains("◆ 50"),
                 "options=" + options.Replace("\n", " / "));
             yield return CaptureNamed("qa-gameover-continue-offer");
             ClickButtonContaining(Localization.IsFrench ? "Retour" : "Back");

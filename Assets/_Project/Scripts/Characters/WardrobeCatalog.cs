@@ -28,7 +28,7 @@ namespace PereNoelDash
     public enum WardrobeBlock
     {
         None, UnknownItem, AlreadyOwned, NotOwned, SeasonClosed,
-        MissionIncomplete, InsufficientFunds
+        MissionIncomplete, InsufficientFunds, SubscriptionRequired
     }
 
     /// <summary>Une tenue d'un personnage précis. Id stable persistant :
@@ -164,8 +164,8 @@ namespace PereNoelDash
             {
                 Theme = OutfitTheme.Tropical, Rarity = WardrobeRarity.Premium, PriceStars = 600,
                 NameFr = "Tropical", NameEn = "Tropical",
-                DescFr = "Chapeau de paille, collier de fleurs et chemise ouverte. Inclus Club Frost ou 600 étoiles.",
-                DescEn = "Straw hat, flower lei and open shirt. Included with Club Frost or 600 stars.",
+                DescFr = "Chapeau de paille, collier de fleurs et chemise ouverte. Inclus Club ELARUSH ou 600 étoiles.",
+                DescEn = "Straw hat, flower lei and open shirt. Included with ELARUSH Club or 600 stars.",
                 PiecesFr = "Chapeau de paille, collier de fleurs, pans de chemise, bracelets de cheville",
                 PiecesEn = "Straw hat, flower lei, open shirt panels, ankle bands",
                 Primary = 0xFF7A59, Secondary = 0x14B8A6, Accent = 0xFFD93D,
@@ -203,19 +203,23 @@ namespace PereNoelDash
         };
 
         // Mission réelle par héros pour la tenue Futuriste (ids MissionManager).
+        // Indexé par (int)CharacterId (7 héros, Elaphe/Arsalan inclus).
         private static readonly string[] HeroMissionIds =
-            { "run_500", "nearmiss_75", "jumps_100", "ability_25", "gifts_400" };
+            { "run_500", "nearmiss_75", "jumps_100", "ability_25", "gifts_400",
+              "ability_25", "nearmiss_75" };
         private static readonly string[] HeroMissionFr =
         {
             "Courir 500 m sans crash", "Réussir 75 frôlements",
             "Sauter 100 fois", "Utiliser le pouvoir 25 fois",
             "Ramasser 400 cadeaux",
+            "Utiliser le dash étoilé 25 fois", "Réussir 75 frôlements",
         };
         private static readonly string[] HeroMissionEn =
         {
             "Run 500 m without crashing", "Pull off 75 near misses",
             "Jump 100 times", "Use your ability 25 times",
             "Collect 400 gifts",
+            "Use the Star Dash 25 times", "Pull off 75 near misses",
         };
 
         private static readonly AccessoryDefinition[] Accessories =
@@ -235,8 +239,8 @@ namespace PereNoelDash
                 Id = "acc:neon-visor", Slot = AccessorySlot.Face,
                 Rarity = WardrobeRarity.Premium, PriceStars = 450, PriceGifts = 115,
                 NameFr = "Visière néon", NameEn = "Neon Visor",
-                DescriptionFr = "Bandeau lumineux cyan sur le front. Inclus Club Frost ou 450 étoiles.",
-                DescriptionEn = "Glowing cyan forehead band. Included with Club Frost or 450 stars.",
+                DescriptionFr = "Bandeau lumineux cyan sur le front. Inclus Club ELARUSH ou 450 étoiles.",
+                DescriptionEn = "Glowing cyan forehead band. Included with ELARUSH Club or 450 stars.",
                 PrimaryColor = DesignSystem.Hex(0x232946),
                 AccentColor = DesignSystem.Hex(0x43C8FF),
             },
@@ -309,7 +313,7 @@ namespace PereNoelDash
 
         private static List<OutfitDefinition> _outfits;
 
-        /// <summary>Toutes les tenues (5 héros x 7 thèmes = 35), ordre héros
+        /// <summary>Toutes les tenues (7 héros x 7 thèmes = 49), ordre héros
         /// d'affichage puis ordre des thèmes. Généré depuis les gabarits :
         /// un nouveau héros/thème étend la bibliothèque sans code d'état.</summary>
         public static IReadOnlyList<OutfitDefinition> AllOutfits
@@ -546,6 +550,12 @@ namespace PereNoelDash
         {
             if (def == null) return WardrobeBlock.UnknownItem;
             if (IsOwned(def)) return WardrobeBlock.AlreadyOwned;
+            // Tenue d'un héros MYTHIQUE (Elaphe/Arsalan) : achetable
+            // seulement pendant un droit d'abonnement actif, conservée
+            // après expiration (même règle qu'EconomyManager.TryBuySkin).
+            if (CharacterCatalog.RequiresSubscription(def.Character)
+                && !PremiumAccess.HasMythicHeroes)
+                return WardrobeBlock.SubscriptionRequired;
             if (def.Rarity == WardrobeRarity.Mission)
                 return WardrobeBlock.MissionIncomplete;
             if (def.Rarity == WardrobeRarity.Seasonal && !IsSeasonOpen(

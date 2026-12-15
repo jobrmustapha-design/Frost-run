@@ -312,7 +312,7 @@ public static class NonRegression401Tests
             && club.PeriodDays == 30 && club.PriceEurCents == 349
             && club.PriceLabelFr == "3,49 €/mois"
             && club.PriceLabelEn == "€3.49/month"
-            && club.DisplayNameFr == "Frost Club");
+            && club.DisplayNameFr == "Club ELARUSH");
         check("boutique : Season Pass 5,99 €/30 jours non récurrent",
             pass != null && pass.Sellable && !pass.Recurring
             && pass.PeriodDays == 30 && pass.PriceEurCents == 599
@@ -368,9 +368,9 @@ public static class NonRegression401Tests
     {
         // Le portrait/icône est rendu depuis le modèle 3D par
         // HeroPortraitProvider (Unity) ; ici la source de vérité des
-        // 5 héros que l'UI doit pouvoir illustrer, ids aller-retour.
+        // 7 héros que l'UI doit pouvoir illustrer, ids aller-retour.
         CharacterId[] order = CharacterCatalog.DisplayOrder;
-        bool ok = order.Length == 5;
+        bool ok = order.Length == 7;
         var seen = new HashSet<CharacterId>();
         foreach (CharacterId id in order)
         {
@@ -383,6 +383,6 @@ public static class NonRegression401Tests
                 || roundTrip != id)
                 ok = false;
         }
-        check("héros : 5 héros distincts, noms présents, ids aller-retour", ok);
+        check("héros : 7 héros distincts, noms présents, ids aller-retour", ok);
     }
 }

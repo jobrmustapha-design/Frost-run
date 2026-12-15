@@ -5,8 +5,11 @@ using UnityEngine;
 namespace PereNoelDash
 {
     /// <summary>
-    /// Sélection, déblocage, instanciation et phrases des 5 personnages
-    /// FROST RUN (Niko, Santa, Zia, Kai, Amira — voir CharacterCatalog).
+    /// Sélection, déblocage, instanciation et phrases des 7 personnages
+    /// ELARUSH (Elaphe, Arsalan, Niko, Santa, Zia, Kai, Amira — voir
+    /// CharacterCatalog). Elaphe/Arsalan (MYTHIQUES) : abonnement actif
+    /// obligatoire, jamais achetables en étoiles/cadeaux, reverrouillés
+    /// à l'expiration Club/Pass (Lifetime = définitif).
     ///
     /// API POUR L'UI DE SÉLECTION (panneaux diagonaux) :
     ///   CharacterDefinition[] defs = characters.AllCharacters;   // ordre panneaux
@@ -26,16 +29,23 @@ namespace PereNoelDash
     ///
     /// COMPATIBILITÉ LEGACY : SelectedHero / SelectHero(HeroId,...) /
     /// OnHeroChanged sont conservés pour GameManager/UIManager actuels.
-    /// Santa n'existe pas dans HeroId : SelectedHero vaut alors HeroId.Niko
-    /// (même circuit glace) et SelectHero(HeroId.Niko) ne désélectionne PAS
-    /// Santa (sinon GameManager.StartRun écraserait le modèle au départ) —
-    /// pour revenir à Niko, appeler TrySelectCharacter(CharacterId.Niko).
+    /// Santa/Elaphe/Arsalan n'existent pas dans HeroId : SelectedHero vaut
+    /// leur proxy (Niko/Amira/Niko) et SelectHero(proxy) ne les
+    /// désélectionne PAS tant qu'ils sont débloqués (sinon
+    /// GameManager.Initialize/StartRun écraserait le modèle) — pour
+    /// revenir à un héros legacy, appeler TrySelectCharacter. Si le
+    /// droit d'abonnement a expiré, SelectHero(proxy) et le départ de
+    /// course replient au contraire sur Niko : jamais de course avec un
+    /// héros MYTHIQUE sans droit actif.
     ///
     /// PERSISTANCE sans modifier SaveManager (hors périmètre) :
     /// SaveData.SelectedHero (clampé 0..3) + EquippedSkins[4] portent les
-    /// 4 héros legacy ; Santa et les déblocages sont encodés dans
-    /// SaveData.OwnedSkins avec des clés préfixées "frost:" qui ne
-    /// collisionnent pas avec les clés skins "hero:skin" d'EconomyManager.
+    /// 4 héros legacy ; Santa/Elaphe/Arsalan et les déblocages sont
+    /// encodés dans SaveData.OwnedSkins avec des clés préfixées "frost:"
+    /// qui ne collisionnent pas avec les clés skins "hero:skin"
+    /// d'EconomyManager. La sélection d'un MYTHIQUE est persistée
+    /// (frost:selected:5/6) mais son DÉBLOCAGE ne l'est jamais : seule
+    /// la sélection survit, le droit est relu à chaque restauration.
     /// Migration future conseillée : ajouter SelectedCharacter (int) et
     /// UnlockedCharacters (List&lt;int&gt;) à SaveData, puis relire ces clés.
     /// </summary>
@@ -63,7 +73,7 @@ namespace PereNoelDash
             get { return CurrentDefinition.Modifiers; }
         }
 
-        /// <summary>Les 5 définitions dans l'ordre des panneaux de sélection.</summary>
+        /// <summary>Les 7 définitions dans l'ordre d'affichage (vedettes d'abord).</summary>
         public CharacterDefinition[] AllCharacters { get { return CharacterCatalog.All; } }
 
         /// <summary>Jauge de pouvoir 0..1 pour le HUD (pont TryActivatePower).</summary>
@@ -84,6 +94,11 @@ namespace PereNoelDash
         private GameManager _wiredManager;
         private float _powerCharge;
         private float _powerCooldownRemaining;
+        // Suivi d'activation du pouvoir legacy (proxy) pour l'effet
+        // compagnon MYTHIQUE : charge pleine -> cooldown = activation.
+        private float _prevAbilityCharge;
+        private float _prevAbilityCooldown;
+        private float _entitlementCheckTimer;
 
         private GameManager GM { get { return GameManager.Instance; } }
         private void Awake()
@@ -104,6 +119,69 @@ namespace PereNoelDash
             EnsureModelParentedToPlayer();
             if (_powerCooldownRemaining > 0f)
                 _powerCooldownRemaining = Mathf.Max(0f, _powerCooldownRemaining - Time.deltaTime);
+            TickMythicCompanionPower();
+            // Droit d'abonnement relu en continu hors course : une
+            // expiration (Club/Pass) reverrouille Elaphe/Arsalan et
+            // replie la sélection sur Niko sans attendre un redémarrage.
+            // En course on ne yank pas le héros : le contrôle a lieu à
+            // la sélection et au départ (HandleRunStarted).
+            _entitlementCheckTimer -= Time.deltaTime;
+            if (_entitlementCheckTimer <= 0f)
+            {
+                _entitlementCheckTimer = 1f;
+                bool inRun = GM != null && (GM.State == GameState.Playing
+                    || GM.State == GameState.Countdown);
+                if (!inRun) EnforceSelectionEntitlement();
+            }
+        }
+
+        /// <summary>Si le héros sélectionné n'est plus débloqué
+        /// (abonnement expiré), repli immédiat sur Niko (gratuit).
+        /// L'aperçu d'un héros verrouillé reste possible.</summary>
+        public void EnforceSelectionEntitlement()
+        {
+            if (SelectedCharacter == CharacterId.Niko) return;
+            if (IsUnlocked(SelectedCharacter)) return;
+            Debug.Log("[CharacterManager] Droit expiré pour "
+                + SelectedCharacter + " : sélection repliée sur Niko.");
+            TrySelectCharacter(CharacterId.Niko, -1, false);
+        }
+
+        /// <summary>
+        /// Effet compagnon des pouvoirs MYTHIQUES, branché sur la vraie
+        /// activation PlayerController (proxy legacy) : quand la jauge
+        /// pleine se vide et le cooldown démarre en course, Elaphe reçoit
+        /// l'aimant (power-up Magnet) en plus de son dash-sprint, et
+        /// Arsalan une 2e source de bouclier (power-up IceShield) en plus
+        /// du bouclier de capacité — ConsumeShield ne consommant qu'une
+        /// source par choc, ce sont 2 charges réelles.
+        /// </summary>
+        private void TickMythicCompanionPower()
+        {
+            if (GM == null || GM.Player == null || GM.State != GameState.Playing)
+            {
+                _prevAbilityCharge = 0f;
+                _prevAbilityCooldown = 0f;
+                return;
+            }
+            float charge = GM.Player.AbilityCharge;
+            float cooldown = GM.Player.AbilityCooldownRemaining;
+            bool justActivated = _prevAbilityCharge >= 0.999f
+                && _prevAbilityCooldown <= 0f
+                && cooldown > 0f && charge < _prevAbilityCharge;
+            _prevAbilityCharge = charge;
+            _prevAbilityCooldown = cooldown;
+            if (!justActivated) return;
+            if (SelectedCharacter == CharacterId.Elaphe)
+            {
+                GM.Player.ApplyPowerUp(PowerUpType.Magnet);
+                if (Animator != null) Animator.PlayCollectBurst();
+            }
+            else if (SelectedCharacter == CharacterId.Arsalan)
+            {
+                GM.Player.ApplyPowerUp(PowerUpType.Shield);
+                if (Animator != null) Animator.PlayShieldPulse();
+            }
         }
 
         private void OnDestroy()
@@ -143,16 +221,29 @@ namespace PereNoelDash
             return CharacterCatalog.Get(id).Modifiers;
         }
 
-        /// <summary>True si le personnage est jouable (gratuit ou acheté).</summary>
+        /// <summary>True si le personnage est jouable MAINTENANT.
+        /// Héros MYTHIQUE (Elaphe/Arsalan) : uniquement si le droit
+        /// d'abonnement est actif à cet instant — une clé de sauvegarde,
+        /// un grant OWNER ou un ancien achat ne comptent JAMAIS, donc
+        /// l'expiration Club/Pass reverrouille immédiatement (Lifetime
+        /// et octroi OWNER TEST restent actifs, sans expiration).
+        /// Autres héros : gratuit, acheté/gagné (clé persistée) ou accès
+        /// temporaire Club/Pass/Lifetime lu en direct.</summary>
         public bool IsUnlocked(CharacterId id)
         {
             if (!CharacterCatalog.IsValid(id)) return false;
+            if (CharacterCatalog.RequiresSubscription(id))
+                return PremiumAccess.Entitlements.MythicHeroesUnlocked;
             if (CharacterCatalog.Get(id).IsFree) return true;
-            // Club Frost / Pass de saison actif : accès rapide temporaire à
-            // tous les héros (droit lu en direct, jamais persisté : à
-            // l'expiration seuls les déblocages gagnés/achetés restent).
             if (PremiumAccess.Entitlements.AllCharactersUnlocked) return true;
             return SaveManager.Data.OwnedSkins.Contains(UnlockKey(id));
+        }
+
+        /// <summary>True si le héros exige un abonnement actif
+        /// (badge UI / écran droits insuffisants).</summary>
+        public bool RequiresSubscription(CharacterId id)
+        {
+            return CharacterCatalog.RequiresSubscription(id);
         }
 
         public bool IsSelected(CharacterId id)
@@ -167,6 +258,9 @@ namespace PereNoelDash
 
         public bool CanAfford(CharacterId id, UnlockCurrency currency)
         {
+            // MYTHIQUE : jamais payable en monnaie de jeu, quel que
+            // soit le solde (le prix affiché est une valeur catalogue).
+            if (CharacterCatalog.RequiresSubscription(id)) return false;
             int cost = UnlockCost(id, currency);
             if (cost <= 0) return true;
             EconomyManager economy = EconomyManager.Instance;
@@ -183,15 +277,25 @@ namespace PereNoelDash
         public bool TryUnlock(CharacterId id, UnlockCurrency currency, bool selectAfter = true)
         {
             if (!CharacterCatalog.IsValid(id) || IsUnlocked(id)) return false;
+            // MYTHIQUE : aucun débit, jamais. L'UI doit proposer les
+            // offres d'abonnement (confirmation explicite, TEST étiqueté
+            // tant que le billing store n'est pas branché).
+            if (CharacterCatalog.RequiresSubscription(id)) return false;
             int cost = UnlockCost(id, currency);
             EconomyManager economy = EconomyManager.Instance;
-            bool paid = currency == UnlockCurrency.Gifts
-                ? economy.SpendGifts(cost)
-                : economy.SpendStars(cost);
+            // Atomique + anti double-débit : débit et clé de possession
+            // dans la même écriture ; un double tap voit IsUnlocked
+            // dès le premier appel et ne redébite pas.
+            bool paid = economy.ExecutePurchase(
+                currency == UnlockCurrency.Gifts ? 0 : cost,
+                currency == UnlockCurrency.Gifts ? cost : 0, 0,
+                () =>
+                {
+                    if (!SaveManager.Data.OwnedSkins.Contains(UnlockKey(id)))
+                        SaveManager.Data.OwnedSkins.Add(UnlockKey(id));
+                    return true;
+                });
             if (!paid) return false;
-
-            SaveManager.Data.OwnedSkins.Add(UnlockKey(id));
-            SaveManager.Save();
             Debug.Log("[CharacterManager] Personnage débloqué : " + id
                 + " (" + cost + " " + (currency == UnlockCurrency.Gifts ? "cadeaux" : "étoiles") + ").");
             if (OnCharacterUnlocked != null) OnCharacterUnlocked.Invoke(id);
@@ -199,10 +303,14 @@ namespace PereNoelDash
             return true;
         }
 
-        /// <summary>Déblocage gratuit (récompense mission/événement, debug).</summary>
+        /// <summary>Déblocage gratuit (récompense mission/événement, debug).
+        /// Refusé pour les MYTHIQUES : seul un droit d'abonnement actif
+        /// (ou l'octroi OWNER TEST Premium, qui est un droit) les ouvre,
+        /// sinon une clé persistée survivrait à l'expiration.</summary>
         public bool GrantCharacter(CharacterId id, bool selectAfter = false)
         {
             if (!CharacterCatalog.IsValid(id) || IsUnlocked(id)) return false;
+            if (CharacterCatalog.RequiresSubscription(id)) return false;
             SaveManager.Data.OwnedSkins.Add(UnlockKey(id));
             SaveManager.Save();
             if (OnCharacterUnlocked != null) OnCharacterUnlocked.Invoke(id);
@@ -284,16 +392,25 @@ namespace PereNoelDash
         }
 
         /// <summary>
-        /// Sélection legacy. Garde Santa : HeroId.Niko est le proxy legacy
-        /// de Santa, donc cet appel (GameManager.Initialize/StartRun, ancienne
-        /// UI) ne doit pas écraser Santa. Voir résumé de classe.
+        /// Sélection legacy. Garde proxy : Santa/Arsalan empruntent
+        /// HeroId.Niko, Elaphe emprunte HeroId.Amira ; cet appel
+        /// (GameManager.Initialize/StartRun, ancienne UI) ne doit pas
+        /// écraser le héros non-legacy sélectionné TANT QU'IL EST
+        /// DÉBLOQUÉ. Droit expiré (MYTHIQUE) : repli Niko, jamais de
+        /// course sans abonnement actif. Voir résumé de classe.
         /// </summary>
         public void SelectHero(HeroId hero, int skinIndex, bool celebrate = true)
         {
-            if (SelectedCharacter == CharacterId.Santa && hero == HeroId.Niko)
+            if (!CharacterCatalog.HasLegacyHero(SelectedCharacter)
+                && hero == SelectedHero)
             {
-                // Synchronisation proxy uniquement : modèle Santa conservé.
-                if (GM != null && GM.Player != null) GM.Player.SetHero(HeroId.Niko);
+                if (!IsUnlocked(SelectedCharacter))
+                {
+                    TrySelectCharacter(CharacterId.Niko, -1, false);
+                    return;
+                }
+                // Synchronisation proxy uniquement : modèle conservé.
+                if (GM != null && GM.Player != null) GM.Player.SetHero(hero);
                 if (CurrentModel == null) RefreshModel();
                 return;
             }
@@ -348,7 +465,7 @@ namespace PereNoelDash
                     return Mathf.Max(0, skins[index]);
                 return 0;
             }
-            // Santa : clé "frost:skin:4:<skin>" dans OwnedSkins.
+            // Non-legacy (Santa/Elaphe/Arsalan) : clé "frost:skin:<id>:<skin>".
             string prefix = KeyPrefix + "skin:" + (int)id + ":";
             List<string> owned = SaveManager.Data.OwnedSkins;
             for (int i = 0; i < owned.Count; i++)
@@ -482,6 +599,19 @@ namespace PereNoelDash
                     EconomyManager.Instance.AddGifts(Mathf.Max(1, mods.MysteryGiftValue));
                     if (Animator != null) Animator.PlayCollect();
                     break;
+                case CharacterPower.StarDash:
+                    // Miroir du chemin réel (proxy Amira + compagnon) :
+                    // boost de vitesse + aimant simultané.
+                    GM.ApplyNeonBoost();
+                    if (GM.Player != null) GM.Player.ApplyPowerUp(PowerUpType.Magnet);
+                    if (Animator != null) Animator.PlayFastRun();
+                    break;
+                case CharacterPower.CometShield:
+                    // Pont seul : une source bouclier. Le chemin réel
+                    // (proxy Niko + compagnon) en donne deux.
+                    if (GM.Player != null) GM.Player.ApplyPowerUp(PowerUpType.Shield);
+                    if (Animator != null) Animator.PlayShieldPulse();
+                    break;
             }
             return true;
         }
@@ -498,7 +628,7 @@ namespace PereNoelDash
             SaveData data = SaveManager.Data;
             CharacterId restored = CharacterId.Niko;
 
-            // 1) Sélection 5 personnages (clé frost:selected:<id>).
+            // 1) Sélection 7 personnages (clé frost:selected:<id>).
             string prefix = KeyPrefix + "selected:";
             for (int i = 0; i < data.OwnedSkins.Count; i++)
             {
@@ -517,7 +647,10 @@ namespace PereNoelDash
                 int legacy = Mathf.Clamp(data.SelectedHero, 0, 3);
                 restored = CharacterCatalog.FromLegacyHero((HeroId)legacy);
             }
-            // 3) Un personnage verrouillé ne peut pas être restauré.
+            // 3) Un personnage verrouillé ne peut pas être restauré :
+            // MYTHIQUE sélectionné avant expiration Club/Pass -> Niko.
+            // (PremiumAccess est lié avant la création du manager par
+            // GameBootstrap ; Lifetime restaure Elaphe/Arsalan.)
             if (!IsUnlocked(restored)) restored = CharacterId.Niko;
 
             SelectedCharacter = restored;
@@ -536,7 +669,8 @@ namespace PereNoelDash
         private void PersistSelection()
         {
             SaveData data = SaveManager.Data;
-            // Legacy : Santa emprunte l'emplacement Niko (clamp 0..3).
+            // Legacy : le proxy emprunte l'emplacement 0..3 (Santa/Arsalan
+            // -> Niko, Elaphe -> Amira) ; l'id exact vit en clé frost:.
             data.SelectedHero = (int)SelectedHero;
             if (CharacterCatalog.HasLegacyHero(SelectedCharacter)
                 && data.EquippedSkins != null
@@ -544,7 +678,7 @@ namespace PereNoelDash
             {
                 data.EquippedSkins[(int)SelectedCharacter] = SelectedSkin;
             }
-            // Clés frost : sélection exacte + skin Santa.
+            // Clés frost : sélection exacte + skin non-legacy.
             RemoveKeysWithPrefix(data, KeyPrefix + "selected:");
             data.OwnedSkins.Add(KeyPrefix + "selected:" + (int)SelectedCharacter);
             if (!CharacterCatalog.HasLegacyHero(SelectedCharacter))
@@ -571,7 +705,13 @@ namespace PereNoelDash
             _giftsThisRun = 0;
             _powerCharge = 0f;
             _powerCooldownRemaining = 0f;
+            _prevAbilityCharge = 0f;
+            _prevAbilityCooldown = 0f;
             PreviewCharacterId = -1;
+            // Droit vérifié à CHAQUE départ de course : abonnement
+            // expiré entre sélection et départ = repli Niko avant le
+            // compte à rebours, jamais de course MYTHIQUE sans droit.
+            EnforceSelectionEntitlement();
         }
 
         private void HandleCollect(CollectibleType type, PowerUpType powerUp)

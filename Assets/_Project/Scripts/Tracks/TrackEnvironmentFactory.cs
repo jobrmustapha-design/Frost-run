@@ -75,6 +75,8 @@ namespace PereNoelDash
                 case TrackId.TropicalIsland: BuildTropicalIslandProps(t, variant, rng); break;
                 case TrackId.VolcanoKingdom: BuildVolcanoProps(t, variant, rng); break;
                 case TrackId.FantasyMountains: BuildFantasyMountainProps(t, variant, rng); break;
+                case TrackId.Paris: BuildParisProps(t, variant, rng); break;
+                case TrackId.NewYork: BuildNewYorkProps(t, variant, rng); break;
             }
             BuildAmbientParticles(t, track, EnvironmentZone.Village, variant);
             LogMergeStats(root.name,
@@ -137,6 +139,8 @@ namespace PereNoelDash
                 case TrackId.TropicalIsland:
                     return MaterialLibrary.GetSand(color);
                 case TrackId.VolcanoKingdom:
+                case TrackId.Paris:   // pavés / trottoirs pierre
+                case TrackId.NewYork: // trottoirs béton
                     return MaterialLibrary.GetStone(color);
                 default:
                     return PrimitiveBuilder.Mat(color);
@@ -158,6 +162,10 @@ namespace PereNoelDash
                 case TrackId.FantasyMountains:
                 case TrackId.VolcanoKingdom:
                     return MaterialLibrary.GetStone(color, 0f, 0.42f);
+                case TrackId.Paris:   // pavés polis par le crépuscule
+                    return MaterialLibrary.GetStone(color, 0f, 0.62f);
+                case TrackId.NewYork: // asphalte d'avenue
+                    return MaterialLibrary.GetStone(color, 0f, 0.48f);
                 case TrackId.GoldenDesert:
                 case TrackId.TropicalIsland:
                     return MaterialLibrary.GetSand(color, 0f, 0.38f);
@@ -189,6 +197,8 @@ namespace PereNoelDash
                 case TrackId.TropicalIsland: bedColor = PrimitiveBuilder.Hex(0xE8CF96); curbColor = PrimitiveBuilder.Hex(0xC98F5A); break;
                 case TrackId.VolcanoKingdom: bedColor = PrimitiveBuilder.Hex(0x453038); curbColor = PrimitiveBuilder.Hex(0x241A20); break;
                 case TrackId.FantasyMountains: bedColor = PrimitiveBuilder.Hex(0x46525E); curbColor = PrimitiveBuilder.Hex(0x2E3942); break;
+                case TrackId.Paris: bedColor = PrimitiveBuilder.Hex(0x7A6A62); curbColor = PrimitiveBuilder.Hex(0xC9A86A); break;
+                case TrackId.NewYork: bedColor = PrimitiveBuilder.Hex(0x3E4652); curbColor = PrimitiveBuilder.Hex(0xFFC61A); break;
                 default: bedColor = PrimitiveBuilder.Hex(0x8FC9F0); curbColor = DesignSystem.SoftWhite; break;
             }
 
@@ -1950,6 +1960,12 @@ namespace PereNoelDash
                     case TrackId.TropicalIsland:
                         accentColor = new Color(1f, 0.90f, 0.55f, 0.85f);
                         accentName = "AccentSunSparkles"; break;
+                    case TrackId.Paris: // poussière dorée du crépuscule
+                        accentColor = new Color(1f, 0.72f, 0.42f, 0.90f);
+                        accentName = "AccentParisGold"; break;
+                    case TrackId.NewYork: // scintillements bleutés du jour
+                        accentColor = new Color(0.72f, 0.88f, 1f, 0.85f);
+                        accentName = "AccentNyDaylight"; break;
                     default:
                         accentColor = new Color(1f, 0.78f, 0.35f, 0.88f);
                         accentName = "AccentSparkles"; break;

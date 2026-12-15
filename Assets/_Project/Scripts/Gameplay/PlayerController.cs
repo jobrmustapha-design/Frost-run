@@ -25,6 +25,14 @@ namespace PereNoelDash
     /// POUVOIRS HÉROS : Niko bouclier de glace, Zia aimant, Kai grappin
     /// courte distance (TrackManager.CollectAllVisible), Amira sprint qui
     /// détruit les obstacles CASSABLES seulement (jamais mur/train/wagon).
+    /// MYTHIQUES ELARUSH (abonnement, CharacterCatalog = source unique,
+    /// valeurs traduites/bornées par HeroPowerLogic) : Elaphe dash étoilé
+    /// 4 s (proxy sprint Amira : cassables détruits, solides toujours
+    /// réels) + aimant compagnon 9 s / rayon 9 ; Arsalan bouclier comète
+    /// 2 charges réelles (capacité 14 s + source compagnon 14 s, une
+    /// source consommée par choc) + double saut passif. Le grant
+    /// compagnon est déclenché par CharacterManager à l'activation et
+    /// routé ici en activation silencieuse aux durées catalogue.
     ///
     /// COLLISIONS + POURSUITE (CollisionLogic / ChaseRule, logique pure) :
     ///   event Action&lt;int&gt; OnStumble        // 1 = Givre proche (fenêtre ouverte)
@@ -53,6 +61,52 @@ namespace PereNoelDash
         public bool IsOnRoof { get { return _grounded && _supportHeight > 1.2f; } }
         public bool IsSliding { get { return _slideRemaining > 0f; } }
         public bool HasShield { get { return _shieldRemaining > 0f || PowerUps.IsActive(FrostPowerUpType.IceShield); } }
+        /// <summary>Charges de bouclier actives (1 par source : capacité
+        /// + power-up/compagnon). Arsalan = 2 après activation, Niko = 1.
+        /// Pour HUD/effets ; ConsumeShield n'en retire qu'une par choc.</summary>
+        public int ShieldCharges
+        {
+            get
+            {
+                return HeroPowerLogic.ActiveShieldCharges(
+                    _shieldRemaining > 0f,
+                    PowerUps.IsActive(FrostPowerUpType.IceShield));
+            }
+        }
+        /// <summary>Personnage réel sélectionné (Elaphe/Arsalan inclus),
+        /// pas le proxy legacy Hero. Repli legacy si pas de manager.</summary>
+        public CharacterId SelectedCharacterId
+        {
+            get
+            {
+                return GM != null && GM.Characters != null
+                    ? GM.Characters.SelectedCharacter
+                    : CharacterCatalog.FromLegacyHero(Hero);
+            }
+        }
+        /// <summary>Facteur de vitesse de base du personnage
+        /// (catalogue : Elaphe 1,08, Arsalan 1,03). À appliquer par
+        /// GameManager sur la vitesse de progression.</summary>
+        public float CharacterBaseSpeedFactor
+        {
+            get { return HeroPowerLogic.BaseSpeedFactor(PowerModifiers); }
+        }
+        /// <summary>Ratio sprint héros vs facteur historique 1,4 de
+        /// GameManager (Elaphe 1,45/1,4, Amira 1). 1 hors dash/sprint.</summary>
+        public float HeroSprintRatio
+        {
+            get
+            {
+                return HeroPowerLogic.HeroSprintRatio(
+                    PowerModifiers, IsSprinting, 1.4f);
+            }
+        }
+        /// <summary>Facteur de score du personnage (Elaphe 1,15,
+        /// Arsalan 1,10). À appliquer par GameManager/ScoreManager.</summary>
+        public float CharacterScoreFactor
+        {
+            get { return HeroPowerLogic.ScoreFactor(PowerModifiers); }
+        }
         public bool IsSprinting { get { return _sprintRemaining > 0f; } }       // Amira
         public bool IsRocketing { get { return _rocketRemaining > 0f; } }       // fusée de Noël
         public bool HasInvincibility { get { return _invincibleRemaining > 0f; } }
@@ -110,7 +164,10 @@ namespace PereNoelDash
             get
             {
                 if (AbilityCooldownRemaining <= 0f) return 1f;
-                float total = Definition.AbilityCooldown;
+                float total = _abilityCooldownTotal > 0f
+                    ? _abilityCooldownTotal
+                    : HeroPowerLogic.AbilityCooldown(
+                        PowerModifiers, Definition.AbilityCooldown);
                 if (total <= 0f) return 1f;
                 return Mathf.Clamp01(
                     1f - AbilityCooldownRemaining / total);
@@ -212,6 +269,8 @@ namespace PereNoelDash
         private float _rocketRemaining;
         private float _invincibleRemaining;
         private float _abilityActiveRemaining;
+        private float _abilityCooldownTotal;   // cooldown catalogue de la dernière activation (HUD)
+        private float _abilityActivatedAt = -99f; // routage du grant compagnon mythique
         private float _boostKickRemaining;
         private float _hoverRemaining;
         private float _jetRemaining;
@@ -239,7 +298,9 @@ namespace PereNoelDash
 
         private Camera _camera;
         private GameObject _shieldBubble;
+        private Renderer _shieldBubbleRenderer;
         private GameObject _magnetRing;
+        private Renderer[] _magnetBeadRenderers;
         private GameObject _rocketFlames;
         private GameObject _hoverboard;
         private GameObject _jetPlane;
@@ -256,6 +317,22 @@ namespace PereNoelDash
         private GameManager GM { get { return GameManager.Instance; } }
         private PowerUpManager PowerUps { get { return PowerUpManager.Ensure(transform.parent); } }
         private HeroDefinition Definition { get { return GameCatalog.Hero(Hero); } }
+
+        /// <summary>Modificateurs du personnage RÉEL sélectionné
+        /// (CharacterCatalog via CharacterManager : Elaphe/Arsalan ont
+        /// leurs propres valeurs, pas celles du proxy Amira/Niko).
+        /// Repli : fiche catalogue du proxy legacy, jamais un struct
+        /// à zéro (HeroPowerLogic traite l'absent comme neutre).</summary>
+        private CharacterPowerModifiers PowerModifiers
+        {
+            get
+            {
+                if (GM != null && GM.Characters != null)
+                    return GM.Characters.CurrentModifiers;
+                return CharacterCatalog.Get(
+                    CharacterCatalog.FromLegacyHero(Hero)).Modifiers;
+            }
+        }
 
         // ================= Branchement =================
 
@@ -370,6 +447,11 @@ namespace PereNoelDash
             _continueTracker.BeginRun();
             AbilityCharge = 0f;
             AbilityCooldownRemaining = 0f;
+            _abilityCooldownTotal = 0f;
+            _abilityActivatedAt = -99f;
+            // Double saut passif (Kai/Arsalan) : repartir plein, même
+            // si la course précédente s'est finie en l'air après usage.
+            _extraJumpsUsed = 0;
             _slideOnLand = false;
             _bufferedJumpUntil = -1f;
             _bufferedSlideUntil = -1f;
@@ -418,6 +500,7 @@ namespace PereNoelDash
             _groundVehicleRemaining = 0f;
             _vehicleCharges = 0;
             _graceRemaining = GraceAfterReviveSeconds;
+            _extraJumpsUsed = 0;
             _chase.Revive();
             transform.position = new Vector3(
                 TrackLayout.LaneX(CurrentLane), 0f, 0f);
@@ -529,6 +612,7 @@ namespace PereNoelDash
                 : 0f;
             if (_jetRemaining > 0f) _grounded = false;
 
+            _extraJumpsUsed = 0;
             _graceRemaining = Mathf.Max(_graceRemaining,
                 ContinuePolicy.ResumeGraceSeconds);
             _chase.Revive();
@@ -670,14 +754,12 @@ namespace PereNoelDash
 
         private int ExtraJumpsAvailable()
         {
-            int extra = 0;
-            if (GM != null && GM.Characters != null)
-                extra += GM.Characters.CurrentModifiers.ExtraJumps;
-            // V4 : pouvoir double saut + skate (double saut en ride).
-            if (_doubleJumpRemaining > 0f) extra += 1;
-            if (IsGroundVehicleActive &&
-                _groundVehicle == FrostPowerUpType.Skate) extra += 1;
-            return extra;
+            // Passif personnage (Kai/Arsalan : ExtraJumps catalogue = 1)
+            // + V4 : pouvoir double saut + skate (double saut en ride).
+            return HeroPowerLogic.ExtraJumps(PowerModifiers,
+                _doubleJumpRemaining > 0f,
+                IsGroundVehicleActive &&
+                    _groundVehicle == FrostPowerUpType.Skate);
         }
 
         private void DoJump()
@@ -687,7 +769,11 @@ namespace PereNoelDash
             _bufferedJumpUntil = -1f;
             _grounded = false;
             _coyoteUntil = -1f;
-            _verticalVelocity = BootsRemaining > 0f ? BootsJumpVelocity : JumpVelocity;
+            // Vélocité catalogue du personnage réel (Elaphe x1,04,
+            // Arsalan x1,08) appliquée au saut et au super saut bottes.
+            _verticalVelocity = HeroPowerLogic.JumpVelocity(
+                BootsRemaining > 0f ? BootsJumpVelocity : JumpVelocity,
+                PowerModifiers);
             _peakHeight = transform.position.y;
             if (!IsHoverboarding) PlayAnim("jump", true);
             PlaySfx("jump");
@@ -726,7 +812,8 @@ namespace PereNoelDash
             if (_dead) return;
             _slideRemaining = 0f;
             _grounded = false;
-            _verticalVelocity = JumpVelocity * 1.18f;
+            _verticalVelocity = HeroPowerLogic.JumpVelocity(
+                JumpVelocity * 1.18f, PowerModifiers);
             _peakHeight = transform.position.y;
             PlayAnim("jump", true);
             PlaySfx("jump", 1.25f);
@@ -1061,20 +1148,34 @@ namespace PereNoelDash
             if (!CanAct || !IsAbilityReady) return;
 
             HeroDefinition def = Definition;
+            // Valeurs du personnage RÉEL (CharacterCatalog), pas du
+            // proxy legacy : Elaphe dash 4 s / cooldown 4 s, Arsalan
+            // bouclier 8 s d'activation (timer charge 14 s) / cd 4 s.
+            // Repli legacy + bornes anti-abus : HeroPowerLogic.
+            CharacterPowerModifiers mods = PowerModifiers;
+            float duration = HeroPowerLogic.AbilityDuration(
+                mods, def.AbilityDuration);
             AbilityCharge = 0f;
-            AbilityCooldownRemaining = def.AbilityCooldown;
+            _abilityCooldownTotal = HeroPowerLogic.AbilityCooldown(
+                mods, def.AbilityCooldown);
+            AbilityCooldownRemaining = _abilityCooldownTotal;
+            _abilityActivatedAt = Time.time;
 
             switch (def.Ability)
             {
-                case AbilityType.IceShield: // Niko
-                    _shieldRemaining = Mathf.Max(_shieldRemaining, def.AbilityDuration);
-                    _abilityActiveRemaining = def.AbilityDuration;
+                case AbilityType.IceShield: // Niko / Arsalan (comète)
+                    // Timer de charge = ShieldDuration catalogue
+                    // (Arsalan 14 s, Niko 8 s) ; la jauge ne recharge
+                    // qu'après la durée d'activation (anti-abus).
+                    _shieldRemaining = Mathf.Max(_shieldRemaining,
+                        HeroPowerLogic.ShieldTimer(mods, def.AbilityDuration));
+                    _abilityActiveRemaining = duration;
                     if (_animator != null) _animator.PlayShieldPulse();
                     break;
                 case AbilityType.Magnet: // Zia
-                    _magnetRemaining = Mathf.Max(_magnetRemaining, def.AbilityDuration);
-                    _magnetRadius = 10.5f;
-                    _abilityActiveRemaining = def.AbilityDuration;
+                    _magnetRemaining = Mathf.Max(_magnetRemaining, duration);
+                    _magnetRadius = HeroPowerLogic.MagnetRadius(mods, 9f);
+                    _abilityActiveRemaining = duration;
                     break;
                 case AbilityType.Grapple: // Kai : récompenses à courte distance
                     _abilityActiveRemaining = 0f;
@@ -1083,9 +1184,11 @@ namespace PereNoelDash
                         collected = GM.Track.CollectAllVisible();
                     PlaySfx("powerup", collected > 0 ? 1.2f : 0.9f);
                     break;
-                case AbilityType.Sprint: // Amira : détruit les cassables (pas les solides)
-                    _sprintRemaining = def.AbilityDuration;
-                    _abilityActiveRemaining = def.AbilityDuration;
+                case AbilityType.Sprint: // Amira / Elaphe dash étoilé :
+                    // détruit les cassables (jamais mur/train/wagon,
+                    // CollisionLogic.Decide garde les solides réels).
+                    _sprintRemaining = duration;
+                    _abilityActiveRemaining = duration;
                     if (GM != null) GM.SetSprintBoost(true);
                     PlaySfx("combo", 1.1f);
                     break;
@@ -1099,11 +1202,30 @@ namespace PereNoelDash
 
         // ================= Power-ups ramassés =================
 
-        /// <summary>Ancien API (GameManager.CollectItem) : délègue au PowerUpManager.</summary>
+        /// <summary>Ancien API (GameManager.CollectItem) : délègue au PowerUpManager.
+        /// Exception MYTHIQUE : le grant compagnon déclenché par
+        /// CharacterManager dans la foulée de l'activation (aimant
+        /// d'Elaphe, 2e charge d'Arsalan) n'est pas un ramassage : il
+        /// part en activation silencieuse (pas de phrase/son de
+        /// power-up) aux durées catalogue (9 s / 14 s), sans les
+        /// bonus d'amélioration boutique. Un vrai ramassage du même
+        /// type hors de cette fenêtre garde le chemin normal.</summary>
         public void ApplyPowerUp(PowerUpType type)
         {
             FrostPowerUpType frost = PowerUpManager.FromLegacy(type);
-            if (frost != FrostPowerUpType.None) PowerUps.Activate(frost);
+            if (frost == FrostPowerUpType.None) return;
+            MythicCompanion grant = frost == FrostPowerUpType.Magnet
+                ? MythicCompanion.Magnet
+                : frost == FrostPowerUpType.IceShield
+                    ? MythicCompanion.Shield : MythicCompanion.None;
+            if (HeroPowerLogic.IsCompanionGrant(SelectedCharacterId, grant)
+                && Time.time - _abilityActivatedAt <= 0.5f)
+            {
+                PowerUps.ActivateSilent(frost,
+                    HeroPowerLogic.CompanionDuration(PowerModifiers, grant));
+                return;
+            }
+            PowerUps.Activate(frost);
         }
 
         /// <summary>Effet physique d'un power-up (appelé par PowerUpManager).</summary>
@@ -1113,7 +1235,11 @@ namespace PereNoelDash
             {
                 case FrostPowerUpType.Magnet:
                     _magnetRemaining = Mathf.Max(_magnetRemaining, duration);
-                    if (_abilityActiveRemaining <= 0f) _magnetRadius = 9f;
+                    // Rayon catalogue du héros réel, y compris pendant
+                    // le dash d'Elaphe (9) : avant, le rayon restait
+                    // celui d'un effet précédent pendant l'activation.
+                    _magnetRadius = HeroPowerLogic.MagnetRadius(
+                        PowerModifiers, 9f);
                     break;
                 case FrostPowerUpType.IceShield:
                     // Le timer vit dans PowerUpManager (consommation notifiée).
@@ -1684,6 +1810,24 @@ namespace PereNoelDash
             {
                 if (_shieldBubble == null) _shieldBubble = BuildShieldBubble();
                 _shieldBubble.SetActive(true);
+                // Bulle comète d'Arsalan : bleu <-> orange ELARUSH
+                // (blend quantifié : le cache matériaux reste borné).
+                // Autres héros : cyan glace historique.
+                if (_shieldBubbleRenderer != null)
+                {
+                    Color bubbleColor = DesignSystem.ElectricCyan;
+                    if (SelectedCharacterId == CharacterId.Arsalan)
+                    {
+                        float blend = Mathf.Round(
+                            HeroPowerLogic.TrailBlend01(_visualTime) * 8f) / 8f;
+                        bubbleColor = Color.Lerp(
+                            DesignSystem.Hex(0x1E9BD7),
+                            DesignSystem.Hex(0xF97316), blend);
+                    }
+                    _shieldBubbleRenderer.sharedMaterial =
+                        TrackManager.UrpMaterial(
+                            bubbleColor, 0.22f, bubbleColor, 0.6f);
+                }
                 float pulse = 1.55f + Mathf.Sin(_visualTime * 5f) * 0.06f;
                 _shieldBubble.transform.localScale = new Vector3(pulse, pulse, pulse);
                 _shieldBubble.transform.localPosition = new Vector3(0f, 1.0f, 0f);
@@ -1697,6 +1841,25 @@ namespace PereNoelDash
             {
                 if (_magnetRing == null) _magnetRing = BuildMagnetRing();
                 _magnetRing.SetActive(true);
+                // Anneau aimant d'Elaphe : perles rose <-> turquoise
+                // ELARUSH pendant le dash étoilé ; or pour les autres.
+                if (_magnetBeadRenderers != null)
+                {
+                    Color beadColor = DesignSystem.PremiumGold;
+                    if (SelectedCharacterId == CharacterId.Elaphe)
+                    {
+                        float blend = Mathf.Round(
+                            HeroPowerLogic.TrailBlend01(_visualTime) * 8f) / 8f;
+                        beadColor = Color.Lerp(
+                            DesignSystem.Hex(0xF04E8C),
+                            DesignSystem.Hex(0x12B5C9), blend);
+                    }
+                    Material beadMaterial = TrackManager.UrpMaterial(
+                        beadColor, 0.9f, beadColor, 0.8f);
+                    for (int i = 0; i < _magnetBeadRenderers.Length; i++)
+                        if (_magnetBeadRenderers[i] != null)
+                            _magnetBeadRenderers[i].sharedMaterial = beadMaterial;
+                }
                 _magnetRing.transform.localPosition = new Vector3(0f, 0.9f, 0f);
                 _magnetRing.transform.Rotate(0f, 150f * dt, 0f, Space.Self);
             }
@@ -1972,6 +2135,7 @@ namespace PereNoelDash
             Destroy(bubble.GetComponent<Collider>());
             bubble.transform.SetParent(transform, false);
             Renderer renderer = bubble.GetComponent<Renderer>();
+            _shieldBubbleRenderer = renderer;
             renderer.sharedMaterial = TrackManager.UrpMaterial(
                 DesignSystem.ElectricCyan, 0.22f, DesignSystem.ElectricCyan, 0.6f);
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -1984,6 +2148,7 @@ namespace PereNoelDash
             ring.transform.SetParent(transform, false);
             Material material = TrackManager.UrpMaterial(
                 DesignSystem.PremiumGold, 0.9f, DesignSystem.PremiumGold, 0.8f);
+            _magnetBeadRenderers = new Renderer[8];
             for (int i = 0; i < 8; i++)
             {
                 GameObject bead = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -1995,6 +2160,7 @@ namespace PereNoelDash
                     new Vector3(Mathf.Cos(angle) * 1.0f, 0f, Mathf.Sin(angle) * 1.0f);
                 bead.transform.localScale = new Vector3(0.15f, 0.15f, 0.15f);
                 Renderer renderer = bead.GetComponent<Renderer>();
+                _magnetBeadRenderers[i] = renderer;
                 renderer.sharedMaterial = material;
                 renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }

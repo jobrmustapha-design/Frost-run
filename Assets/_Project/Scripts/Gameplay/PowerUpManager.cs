@@ -440,8 +440,12 @@ namespace PereNoelDash
         }
 
         /// <summary>
-        /// Activation silencieuse (événements : tempête x2) : même effet et
-        /// même événement HUD que Activate, sans phrase ni son doublonnés.
+        /// Activation silencieuse (événements : tempête x2 ; grants
+        /// compagnons MYTHIQUES routés par PlayerController.ApplyPowerUp :
+        /// aimant d'Elaphe 9 s, 2e charge bouclier d'Arsalan 14 s, aux
+        /// durées CharacterCatalog) : même effet et même événement HUD
+        /// que Activate, sans phrase ni son de ramassage, et sans les
+        /// bonus de durée des améliorations boutique.
         /// </summary>
         public void ActivateSilent(FrostPowerUpType type, float duration)
         {

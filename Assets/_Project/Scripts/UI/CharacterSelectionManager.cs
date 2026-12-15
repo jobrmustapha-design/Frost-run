@@ -1,6 +1,8 @@
 // =============================================================================
 // FROST RUN — CharacterSelectionManager.cs  (agent UI/UX)
-// Écran de sélection des 5 personnages (Niko, Zia, Kai, Amira, Santa) :
+// Écran de sélection des 7 personnages (Elaphe, Arsalan en vedette,
+// puis Niko, Santa, Zia, Kai, Amira) : Elaphe/Arsalan MYTHIQUES
+// portent le badge ABONNEMENT REQUIS et ne s'achètent pas en étoiles.
 //   - héros 3D ENTIÈREMENT visible au centre, rotation tactile + inertie
 //     puis retour doux de face (le modèle est celui du jeu, affiché
 //     derrière l'UI par le bootstrap ; Santa sans modèle 3D = grand
@@ -206,7 +208,7 @@ namespace PereNoelDash
             UiFactory.FitText(hint, 24);
             UiFactory.AddShadow(hint, 0f, -3f, 0.45f);
 
-            // Vignettes des 5 héros.
+            // Vignettes des 7 héros (taille dynamique, toutes visibles).
             _thumbsHost = UiFactory.Rect(screen, "HeroThumbs", 0.5f, 0f, 0f, 598f, 1000f, 208f);
 
             // Panneau d'informations : pouvoir + jauges.
@@ -381,13 +383,22 @@ namespace PereNoelDash
             if (_nameLabel != null) _nameLabel.text = hero.DisplayName.ToUpperInvariant();
             if (_archetypeLabel != null)
             {
-                // Cohérence boutique/sélection : rareté + prix cadeaux
-                // identiques partout pour un héros verrouillé.
+                // Cohérence boutique/sélection : rareté + prix identiques
+                // partout. MYTHIQUE verrouillé : valeur catalogue la plus
+                // élevée + badge abonnement (jamais un prix payable).
+                bool mythic = UiIntegration.RequiresSubscription(hero);
+                bool fr = Localization.IsFrench;
                 _archetypeLabel.text = hero.IsOwned
                     ? hero.Archetype + "  ·  ◆ " + hero.TrackName
-                    : hero.Archetype + "  ·  " + hero.Rarity
-                        + "  ·  ★ " + Format(hero.PriceStars)
-                        + " / ◆ " + Format(hero.PriceGifts);
+                        + (mythic
+                            ? "  ·  ♛ " + (fr ? "ABONNEMENT ACTIF" : "SUBSCRIPTION ACTIVE")
+                            : string.Empty)
+                    : mythic
+                        ? hero.Rarity + "  ·  ★ " + Format(hero.PriceStars)
+                            + "  ·  ♛ " + (fr ? "ABONNEMENT REQUIS" : "SUBSCRIPTION REQUIRED")
+                        : hero.Archetype + "  ·  " + hero.Rarity
+                            + "  ·  ★ " + Format(hero.PriceStars)
+                            + " / ◆ " + Format(hero.PriceGifts);
                 // Accent éclairci vers le blanc : lisible sur la pastille
                 // sombre quelle que soit la couleur du héros.
                 _archetypeLabel.color = Color.Lerp(hero.AccentColor, DesignSystem.SoftWhite, 0.38f);
@@ -406,9 +417,10 @@ namespace PereNoelDash
                 {
                     for (int i = _fallbackAvatarHost.childCount - 1; i >= 0; i--)
                         UnityEngine.Object.Destroy(_fallbackAvatarHost.GetChild(i).gameObject);
-                    RectTransform avatar = UiFactory.HeroPortrait(_fallbackAvatarHost, "SantaAvatar", hero.Id,
+                    RectTransform avatar = UiFactory.HeroPortrait(_fallbackAvatarHost, "FallbackAvatar", hero.Id,
                         hero.PrimaryColor, hero.SecondaryColor, hero.AccentColor,
-                        0.5f, 0.5f, 0f, 0f, 500f, santaBeard: true);
+                        0.5f, 0.5f, 0f, 0f, 500f,
+                        santaBeard: hero.Id == UiIntegration.SantaId);
                     avatar.gameObject.AddComponent<UiFloaty>().Amplitude = 12f;
                 }
             }
@@ -456,7 +468,20 @@ namespace PereNoelDash
                 ? Color.white
                 : new Color(0.55f, 0.55f, 0.6f, 0.75f);
             _actionButton.colors = colors;
-            if (!hero.IsOwned)
+            if (!hero.IsOwned && UiIntegration.RequiresSubscription(hero))
+            {
+                // MYTHIQUE : pas de bouton d'achat étoiles, direction
+                // offres d'abonnement (écran droits insuffisants).
+                if (label != null)
+                {
+                    label.text = "♛ " + (Localization.IsFrench
+                        ? "ABONNEMENT" : "SUBSCRIPTION");
+                    label.fontSize = 44;
+                    label.color = DesignSystem.SoftWhite;
+                }
+                if (bg != null) bg.color = DesignSystem.Hex(0x7C3AED);
+            }
+            else if (!hero.IsOwned)
             {
                 bool affordable = starBalance >= hero.PriceStars;
                 if (label != null)
@@ -498,13 +523,20 @@ namespace PereNoelDash
             for (int i = _thumbsHost.childCount - 1; i >= 0; i--)
                 UnityEngine.Object.Destroy(_thumbsHost.GetChild(i).gameObject);
 
+            // 7 héros entièrement visibles dans les 1000 unités du
+            // bandeau : pas et carte réduits dynamiquement (avant :
+            // 5 x 192, les extrêmes sortaient de l'écran à 7).
+            float spacing = characters.Count > 1
+                ? Mathf.Min(192f, 1000f / characters.Count) : 192f;
+            float cardWidth = Mathf.Min(176f, spacing - 10f);
+            float portraitSize = Mathf.Min(112f, cardWidth - 24f);
             for (int i = 0; i < characters.Count; i++)
             {
                 UiCharacterInfo hero = characters[i];
                 bool focused = i == FocusIndex;
-                float posX = (i - (characters.Count - 1) * 0.5f) * 192f;
+                float posX = (i - (characters.Count - 1) * 0.5f) * spacing;
                 RectTransform card = UiFactory.Rect(_thumbsHost, "Thumb_" + hero.Id,
-                    0.5f, 0.5f, posX, 0f, 176f, 208f);
+                    0.5f, 0.5f, posX, 0f, cardWidth, 208f);
                 UiFactory.OutlinePanel(card, "ThumbBg",
                     DesignSystem.WithAlpha(DesignSystem.DeepBlue, focused ? 0.96f : 0.82f),
                     focused ? DesignSystem.PremiumGold
@@ -512,10 +544,10 @@ namespace PereNoelDash
                     36, focused ? 7f : 4f);
                 UiFactory.HeroPortrait(card, "ThumbAvatar", hero.Id,
                     hero.PrimaryColor, hero.SecondaryColor, hero.AccentColor,
-                    0.5f, 1f, 0f, -62f, 112f, santaBeard: hero.Id == UiIntegration.SantaId);
+                    0.5f, 1f, 0f, -62f, portraitSize, santaBeard: hero.Id == UiIntegration.SantaId);
                 Text name = UiFactory.LabelAt(card, "ThumbName", hero.DisplayName, 38,
                     focused ? DesignSystem.SoftWhite : DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.8f),
-                    0.5f, 0f, 0f, 48f, 168f, 44f);
+                    0.5f, 0f, 0f, 48f, cardWidth - 8f, 44f);
                 UiFactory.ApplyButtonFont(name);
                 UiFactory.FitText(name, 24);
                 UiFactory.AddShadow(name, 0f, -3f, 0.45f);
@@ -526,6 +558,12 @@ namespace PereNoelDash
                 {
                     badgeText = "✓";
                     badgeColor = DesignSystem.SuccessGreen;
+                }
+                else if (!hero.IsOwned
+                    && UiIntegration.RequiresSubscription(hero))
+                {
+                    badgeText = "♛ " + (Localization.IsFrench ? "ABO" : "SUB");
+                    badgeColor = DesignSystem.Hex(0xA78BFA);
                 }
                 else if (!hero.IsOwned)
                 {
@@ -538,7 +576,8 @@ namespace PereNoelDash
                     badgeColor = DesignSystem.ElectricCyan;
                 }
                 UiFactory.Badge(card, "ThumbBadge", badgeText, badgeColor,
-                    DesignSystem.MidnightNavy, 0.5f, 0f, 0f, 26f, 132f, 42f, 30);
+                    DesignSystem.MidnightNavy, 0.5f, 0f, 0f, 26f,
+                    Mathf.Min(132f, cardWidth - 12f), 42f, 30);
 
                 int captured = i;
                 UiFactory.TapArea(card, () =>

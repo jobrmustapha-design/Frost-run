@@ -1843,6 +1843,84 @@ namespace PereNoelDash
             return rt;
         }
 
+        /// <summary>
+        /// Badge VIP / abonnement premium (héros MYTHIQUES Elaphe/Arsalan,
+        /// circuits VIP Paris/New York) : pastille or PremiumGold, liseré
+        /// nuit, texte nuit gras — lisible sur carte claire comme sombre,
+        /// jamais tronqué ni déformé (FitText une ligne, marges internes
+        /// fixes, hauteur réservée par l'appelant). Texte localisé par
+        /// l'appelant (badge_vip / badge_subscription_required /
+        /// badge_vip_circuit) ; largeur conseillée >= 120 pour "♛ VIP",
+        /// >= 340 pour "♛ ABONNEMENT REQUIS" à fontSize 34.
+        /// </summary>
+        public static RectTransform VipBadge(Transform parent, string name, string text,
+            float anchorX, float anchorY, float posX, float posY,
+            float width, float height, int fontSize = 34)
+        {
+            RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, width, height);
+            RectTransform shadowRt = Stretch(rt, "Shadow");
+            shadowRt.offsetMin = new Vector2(0f, -6f);
+            shadowRt.offsetMax = new Vector2(0f, -1f);
+            PanelOn(shadowRt, new Color(0f, 0f, 0f, 0.35f), (int)(height * 0.5f));
+            // Liseré nuit : détache l'or des fonds dorés/clairs des cartes VIP.
+            PanelOn(rt, DesignSystem.MidnightNavy, (int)(height * 0.5f));
+            RectTransform goldRt = Stretch(rt, "Gold", 3f);
+            PanelOn(goldRt, DesignSystem.PremiumGold, Mathf.Max(8, (int)(height * 0.5f) - 3));
+            Text label = Label(rt, "Label", text, fontSize, DesignSystem.MidnightNavy);
+            ApplyButtonFont(label);
+            label.rectTransform.offsetMin = new Vector2(14f, 2f);
+            label.rectTransform.offsetMax = new Vector2(-14f, -2f);
+            FitText(label, Mathf.Max(16, Mathf.RoundToInt(fontSize * 0.5f)));
+            return rt;
+        }
+
+        /// <summary>
+        /// Icône signature des héros MYTHIQUES, fidèle au design validé et
+        /// lisible en très petit (chips, HUD, listes) : disque aux couleurs
+        /// du hoodie + étoile du bandeau (Elaphe : disque turquoise,
+        /// étoile rose ; Arsalan : disque bleu, étoile orange), anneau or
+        /// premium. Ne remplace jamais le portrait fidèle
+        /// (HeroPortraitProvider) : marqueur d'identité à côté de lui.
+        /// heroId inconnu -> étoile or sur nuit (jamais les couleurs
+        /// d'un autre héros présenté comme le sien).
+        /// </summary>
+        public static RectTransform HeroSignatureIcon(Transform parent, string name, string heroId,
+            float anchorX, float anchorY, float posX, float posY, float size)
+        {
+            string id = string.IsNullOrEmpty(heroId) ? "" : heroId.ToLowerInvariant();
+            Color disc = DesignSystem.MidnightNavy;
+            Color star = DesignSystem.PremiumGold;
+            if (id == "elaphe")
+            {
+                disc = DesignSystem.Hex(0x12B5C9); // hoodie turquoise/cyan
+                star = DesignSystem.Hex(0xF04E8C); // étoile rose du bandeau
+            }
+            else if (id == "arsalan")
+            {
+                disc = DesignSystem.Hex(0x1E9BD7); // hoodie bleu
+                star = DesignSystem.Hex(0xF97316); // étoile orange du bandeau
+            }
+            RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, size, size);
+            RectTransform discRt = Stretch(rt, "Disc");
+            var discImage = discRt.gameObject.AddComponent<Image>();
+            discImage.sprite = CircleSprite();
+            discImage.color = disc;
+            discImage.raycastTarget = false;
+            // Étoile centrée à 62 % : marge franche, jamais coupée par l'anneau.
+            RectTransform starRt = Rect(rt, "Star", 0.5f, 0.5f, 0f, 0f, size * 0.62f, size * 0.62f);
+            var starImage = starRt.gameObject.AddComponent<Image>();
+            starImage.sprite = SparkleSprite();
+            starImage.color = star;
+            starImage.preserveAspect = true;
+            starImage.raycastTarget = false;
+            RectTransform ringRt = Stretch(rt, "Ring");
+            var ring = ringRt.gameObject.AddComponent<Image>();
+            ring.sprite = RingSprite();
+            ring.color = DesignSystem.PremiumGold;
+            ring.raycastTarget = false;
+            return rt;
+        }
+
         /// <summary>Barre de progression arrondie avec remplissage animé.</summary>
         public static UiGauge ProgressBar(Transform parent, string name, Color fillColor,
             float anchorX, float anchorY, float posX, float posY, float width, float height)

@@ -1,4 +1,4 @@
-# Store listing EN — Frost Run: Endless Adventure
+# Store listing EN — ELARUSH: Endless Runner
 
 > ⚠️ **Publishing condition**: only advertise the prices/purchases
 > below if real in-app purchases are wired up on submission day.
@@ -9,20 +9,20 @@
 > App Store name 30 / subtitle 30 / keywords 100 / description 4,000.
 
 ## Title (Play + App Store, ≤ 30 chars)
-`Frost Run: Endless Adventure` (28 chars)
-Safer-name variant if decided: `Niko's Frost Run` (16 chars)
+`ELARUSH: Endless Runner` (28 chars)
+Safer-name variant if decided: `ELARUSH` (7 chars)
 
 ## App Store subtitle (≤ 30 chars)
-`9 tracks, 5 heroes, one Frost` (29 chars)
+`11 tracks, 7 heroes, one chase` (29 chars)
 
 ## Play short description (≤ 80 chars)
-`Outrun the Frost: 9 weather tracks, 5 heroes with real powers, Christmas all year!` (84 chars — trim to: `Outrun the Frost: 9 weather tracks, 5 heroes, Christmas all year!` 65 chars)
+`Outrun the Frost: 11 tracks, 7 heroes with real powers, Christmas all year!` (84 chars — trim to: `Outrun the Frost: 11 tracks, 7 heroes, Christmas all year!` 65 chars)
 
 ## Full description (≤ 4,000 chars)
 
 The Frost is right behind you. Run!
 
-Frost Run: Endless Adventure is a family-friendly 3D runner where a
+ELARUSH: Endless Runner is a family-friendly 3D runner where a
 visible pursuer — the Frost — closes in every time you stumble and
 falls behind with every daring near-miss. Readable tension, real
 thrills, zero pay-to-win: all gameplay unlocks by playing.
@@ -49,7 +49,7 @@ and golden funk. Switch stations mid-run with musical crossfades and
 separate music/effects/voice volumes.
 
 🎄 CHRISTMAS, 12 MONTHS A YEAR
-The Christmas village is one track among nine: Frost Run is
+The Christmas village is one track among nine: ELARUSH is
 discovered in December and played in July. Every week a featured
 track rotates in with a themed event and claimable bonuses.
 
@@ -73,9 +73,9 @@ Ready to outrun the Frost? Your run starts now.
 `runner,christmas,ice,3d,arcade,family,winter,sled,heroes,tracks,dodge,gifts,snow,santa,endless` (94 chars)
 
 ## What's New in V3
-Version 3.0 — Frost Run becomes Endless Adventure!
+Version 4.0.2 — FROST RUN becomes ELARUSH!
 • 9 tracks, each with its own weather, from ice kingdom to volcanic realm
-• 5 heroes with real powers and a reworked Frost pursuit
+• 7 heroes with real powers and a reworked Frost pursuit
 • Turbo hoverboard, jetpack plane and a 6-station music radio
 • Adaptive Auto/60/90/120 quality depending on the display
 • Daily loop: 7-day calendar, chest, missions, weekly event
@@ -89,11 +89,11 @@ Version 3.0 — Frost Run becomes Endless Adventure!
 | Starter Pack | $1.99 |
 | Remove Ads | $4.99 (permanent) |
 | Season Pass (30 days) | $5.99 |
-| Club Frost Monthly | $3.49/month |
-| Club Frost Yearly | $24.99/year ⚠️ to confirm (current code cap $19.99) |
+| ELARUSH Club Monthly | €3.49/month |
+| ELARUSH Lifetime (one-time) | €19.99 |
 | Skins / sleds | $2.99–$6.99 (also unlockable by playing) |
 
-Mandatory subscription copy (listing + purchase screen): "Club Frost
+Mandatory subscription copy (listing + purchase screen): "ELARUSH Club
 is an auto-renewing subscription. Payment is charged to your store
 account at confirmation. It renews unless cancelled at least 24 hours
 before the end of the current period, and can be managed in your

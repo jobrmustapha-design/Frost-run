@@ -425,6 +425,26 @@ namespace PereNoelDash
                         AccentColor = DesignSystem.Hex(0x8FE3FF),
                         FogStartDistance = 26f, FogEndDistance = 102f, // brouillard d'altitude
                     };
+                case TrackId.Paris: // crépuscule doré : brume rosée, ambiant chaud
+                    return new EnvironmentZonePalette
+                    {
+                        FogColor = DesignSystem.Hex(0x8A5A6E),
+                        AmbientSkyColor = new Color(0.62f, 0.46f, 0.62f),
+                        AmbientEquatorColor = new Color(0.66f, 0.46f, 0.38f),
+                        AmbientGroundColor = new Color(0.30f, 0.20f, 0.18f),
+                        AccentColor = DesignSystem.PremiumGold,
+                        FogStartDistance = 30f, FogEndDistance = 112f, // Tour lisible au loin
+                    };
+                case TrackId.NewYork: // jour bleuté : air clair, ambiant froid lumineux
+                    return new EnvironmentZonePalette
+                    {
+                        FogColor = DesignSystem.Hex(0x8FB8D8),
+                        AmbientSkyColor = new Color(0.56f, 0.70f, 0.94f),
+                        AmbientEquatorColor = new Color(0.52f, 0.62f, 0.78f),
+                        AmbientGroundColor = new Color(0.28f, 0.30f, 0.36f),
+                        AccentColor = DesignSystem.Hex(0xFFC61A),
+                        FogStartDistance = 34f, FogEndDistance = 120f, // canyon d'avenue dégagé
+                    };
                 default: // circuits à zones : palette de la zone d'entrée
                     return GetPalette(track == TrackId.ChristmasVillage
                         ? EnvironmentZone.Village : EnvironmentZone.CastleApproach);

@@ -23,6 +23,16 @@ namespace PereNoelDash
     ///           grappin à la ceinture, gros sac + lanterne.
     ///   Amira : championne rousse, lunettes sur la tête, combinaison
     ///           orange/turquoise/doré, bottes lacées, queue de cheval.
+    ///   Elaphe : héroïne TOP premium du logo ELARUSH — queue de cheval
+    ///           brune haute centrée, bandeau cyan à flocons étoile rose, hoodie
+    ///           turquoise bordures roses manches courtes, sac rose à poche avant,
+    ///           short rose, bracelets roses, baskets blanches/orange.
+    ///   Arsalan : héros TOP premium du logo ELARUSH — cheveux bruns
+    ///           ébouriffés en pointes, bandeau bleu à étoile orange,
+    ///           hoodie bleu capuche/bordures orange manches courtes,
+    ///           sac bleu poche zip orange, short bleu, bracelets bleus doubles, baskets
+    ///           bleues/orange. Silhouettes propres (pas de recoloriage :
+    ///           coiffures, proportions, sacs et tenues sont distincts).
     ///
     /// Convention : origine au sol, face +Z (caméra derrière), hauteur
     /// ~1,70 unité. Hiérarchie animée par HeroAnimator :
@@ -38,7 +48,19 @@ namespace PereNoelDash
             public Color Primary, Secondary, Accent, Hair, Pants, Shoes, Skin, Shirt, Iris;
         }
 
-        private enum LegStyle { BootFur, Sneaker, LacedBoot, ShortsBoot }
+        private enum LegStyle { BootFur, Sneaker, LacedBoot, ShortsBoot, ShortsSneaker }
+
+        // ELARUSH : ids défensifs. Le catalogue (autre chantier) ajoute
+        // CharacterId.Elaphe = 5 / Arsalan = 6 ; on ne référence pas ces
+        // membres d'enum ici pour compiler avant/après son arrivée.
+        private const int ElapheId = 5;
+        private const int ArsalanId = 6;
+        private static bool IsElaphe(CharacterId id) { return (int)id == ElapheId; }
+        private static bool IsArsalan(CharacterId id) { return (int)id == ArsalanId; }
+        private static bool IsElarushHero(CharacterId id)
+        {
+            return IsElaphe(id) || IsArsalan(id);
+        }
         private enum MouthStyle { OpenSmile, Grin, Smirk, Determined, Jolly }
 
         private struct BodySpec
@@ -53,6 +75,11 @@ namespace PereNoelDash
             public bool Mitten;
             public LegStyle Legs;
             public Color Sole;
+            /// <summary>Hoodie manches courtes ELARUSH : avant-bras peau,
+            /// ourlet de manche coloré au coude (bracelet ajouté en déco).</summary>
+            public bool ShortSleeve;
+            public Color Sock;
+            public Color ShortsHem;
         }
 
         private struct FaceSpec
@@ -117,10 +144,17 @@ namespace PereNoelDash
             FaceSpec face;
             GetStyle(character, pal, out body, out face);
 
-            GameObject root = new GameObject("Hero_" + CharacterCatalog.Get(character).DisplayName);
+            // Nom défensif : si le catalogue n'a pas encore Elaphe/Arsalan,
+            // Get() retomberait sur « Niko » — jamais sur ces deux héros.
+            string heroName = IsElaphe(character) ? "Elaphe"
+                : IsArsalan(character) ? "Arsalan"
+                : CharacterCatalog.Get(character).DisplayName;
+            GameObject root = new GameObject("Hero_" + heroName);
             Rig rig = BuildBody(root.transform, character, pal, body, face);
 
-            switch (character)
+            if (IsElaphe(character)) DecorateElaphe(rig, pal);
+            else if (IsArsalan(character)) DecorateArsalan(rig, pal);
+            else switch (character)
             {
                 case CharacterId.Santa: DecorateSanta(rig, pal); break;
                 case CharacterId.Zia: DecorateZia(rig, pal); break;
@@ -208,6 +242,24 @@ namespace PereNoelDash
         // ---------- palettes / skins ----------
         private static Palette GetPalette(CharacterId id, int skin)
         {
+            if (IsElaphe(id))
+            {
+                // Logo ELARUSH : hoodie turquoise, bordures/short/sac roses,
+                // cordons et accents orange, cheveux bruns, baskets blanches.
+                // Skins 1/2 = variantes premium qui gardent la signature
+                // (bandeau bleu, queue de cheval, sac étoilé).
+                if (skin == 1) return P(0xF04E8C, 0x14B8C4, 0xFFC247, 0x6B3A22, 0x14B8C4, 0xFFF8EC, 0xFFD9B8, 0xD63D7A, 0x5B3418);
+                if (skin == 2) return P(0x7C5CD6, 0xF04E8C, 0x43C8FF, 0x5C3220, 0xF04E8C, 0xFFF8EC, 0xFFD9B8, 0x6448B8, 0x5B3418);
+                return P(0x12B5C9, 0xF04E8C, 0xF97316, 0x6B3A22, 0xF04E8C, 0xFFF8EC, 0xFFD9B8, 0x0E9DB0, 0x5B3418);
+            }
+            if (IsArsalan(id))
+            {
+                // Logo ELARUSH : hoodie bleu, capuche/bordures orange,
+                // short et sac bleus, baskets bleues/orange, cheveux bruns.
+                if (skin == 1) return P(0xF97316, 0x1E9BD7, 0xFFC247, 0x7A4A28, 0x1E6FB8, 0x1D6FB8, 0xFFD2AE, 0xE06410, 0x4E2E16);
+                if (skin == 2) return P(0x1456A0, 0xF04E8C, 0x43C8FF, 0x6E4226, 0x123E73, 0x1456A0, 0xFFD2AE, 0x0F4684, 0x4E2E16);
+                return P(0x1E9BD7, 0xF97316, 0xF97316, 0x7A4A28, 0x2563A8, 0x1D6FB8, 0xFFD2AE, 0x1783BC, 0x4E2E16);
+            }
             switch (id)
             {
                 case CharacterId.Santa:
@@ -260,7 +312,7 @@ namespace PereNoelDash
                 HeadSize = new Vector3(0.66f, 0.62f, 0.57f),
                 ShoulderX = 0.355f, ArmThick = 0.225f, LegThick = 0.26f,
                 Cuff = pal.Accent, CuffFur = false, Hand = pal.Skin, Mitten = false,
-                Legs = LegStyle.Sneaker, Sole = Cream
+                Legs = LegStyle.Sneaker, Sole = Cream, Sock = Cream
             };
             face = new FaceSpec
             {
@@ -270,6 +322,46 @@ namespace PereNoelDash
                 NoseSize = new Vector3(0.054f, 0.046f, 0.044f), Nose = pal.Skin,
                 Mouth = MouthStyle.OpenSmile, Freckles = false
             };
+
+            if (IsElaphe(id))
+            {
+                // Fille du logo : silhouette fine et vive, grande tête,
+                // très grands yeux bruns à cils, joues roses marquées,
+                // sourire ouvert. Hoodie manches courtes + short + baskets.
+                body.TorsoScaleX = 0.97f; body.TorsoScaleZ = 0.78f;
+                body.HeadSize = new Vector3(0.65f, 0.61f, 0.57f);
+                body.ShoulderX = 0.34f; body.ArmThick = 0.205f; body.LegThick = 0.235f;
+                body.Cuff = pal.Secondary; body.ShortSleeve = true;
+                body.Legs = LegStyle.ShortsSneaker; body.Sole = Hex(0xE8EEF4);
+                body.Sock = Hex(0xFFFFFF); // chaussettes blanches (planche)
+                body.ShortsHem = Darken(pal.Pants, 0.88f); // ourlet roulé rose
+                face.EyeX = 0.120f; face.EyeW = 0.160f; face.EyeH = 0.205f;
+                face.BrowThick = 0.014f; face.BrowTilt = -0.20f; face.Lashes = true;
+                face.Cheek = Hex(0xFF9EAE); face.CheekSize = 1.20f;
+                face.NoseSize = new Vector3(0.048f, 0.042f, 0.040f);
+                face.Mouth = MouthStyle.OpenSmile;
+                return;
+            }
+            if (IsArsalan(id))
+            {
+                // Garçon du logo : un peu plus carré/athlétique qu'Elaphe,
+                // sourcils bruns plus épais, pas de cils, joues rosées,
+                // grand sourire ouvert. Même famille hoodie/short/baskets,
+                // proportions et coiffure propres.
+                body.TorsoScaleX = 1.02f; body.TorsoScaleZ = 0.80f;
+                body.HeadSize = new Vector3(0.64f, 0.60f, 0.56f);
+                body.ShoulderX = 0.36f; body.ArmThick = 0.220f; body.LegThick = 0.250f;
+                body.Cuff = pal.Secondary; body.ShortSleeve = true;
+                body.Legs = LegStyle.ShortsSneaker; body.Sole = Hex(0xE8EEF4);
+                body.Sock = Hex(0xBFE3F7); // chaussettes bleu clair (planche)
+                body.ShortsHem = Darken(pal.Pants, 0.88f); // ourlet roulé bleu
+                face.EyeX = 0.118f; face.EyeW = 0.155f; face.EyeH = 0.196f;
+                face.BrowThick = 0.0175f; face.BrowTilt = 0.10f; face.Lashes = false;
+                face.Cheek = Hex(0xFFAB9E); face.CheekSize = 1.05f;
+                face.NoseSize = new Vector3(0.054f, 0.046f, 0.044f);
+                face.Mouth = MouthStyle.OpenSmile;
+                return;
+            }
 
             switch (id)
             {
@@ -337,10 +429,12 @@ namespace PereNoelDash
             // Fini textile signature : parka matelassée (Niko), veste néon
             // satinée (Zia), combinaison racing (Amira), tissu sinon.
             Material torso = id == CharacterId.Niko ? Quilted(body.Torso)
-                : id == CharacterId.Zia || id == CharacterId.Amira
+                : id == CharacterId.Zia || id == CharacterId.Amira || IsElarushHero(id)
                     ? MaterialLibrary.GetSurface(body.Torso, 0.42f)
                     : Fabric(body.Torso);
-            Material sleeve = id == CharacterId.Niko ? Quilted(pal.Primary) : Fabric(pal.Primary);
+            Material sleeve = id == CharacterId.Niko ? Quilted(pal.Primary)
+                : IsElarushHero(id) ? MaterialLibrary.GetSurface(pal.Primary, 0.42f)
+                : Fabric(pal.Primary);
             Material pants = Fabric(pal.Pants);
 
             Rig rig = new Rig();
@@ -348,19 +442,35 @@ namespace PereNoelDash
             rig.Hips = PrimitiveBuilder.Group(root, "Hips", new Vector3(0f, 0.78f, 0f));
 
             // Bassin rond + torse en lathe (ventre bas, épaules resserrées).
-            PrimitiveBuilder.Blob(rig.Hips, "Pelvis", new Vector3(0f, -0.06f, 0f),
-                new Vector3(0.54f * body.TorsoScaleX, 0.40f, 0.44f), pants,
+            // ELARUSH (captures sélection 4.0.2) : le torse commun descendait
+            // à -0,34, jusqu'à l'ourlet du short — hoodie « robe », short et
+            // jambes invisibles. Profil raccourci pour Elaphe/Arsalan seuls :
+            // ourlet du hoodie à la taille (-0,08), bassin = haut du short
+            // visible, épaules/col inchangés (rig et animations intacts).
+            bool elarush = IsElarushHero(id);
+            PrimitiveBuilder.Blob(rig.Hips, "Pelvis",
+                new Vector3(0f, elarush ? -0.10f : -0.06f, 0f),
+                new Vector3(0.54f * body.TorsoScaleX, elarush ? 0.34f : 0.40f, 0.44f), pants,
                 Vector3.zero, 0.25f, 0.10f);
             // Profil sculpté 3.1 : ventre bas, taille marquée, poitrine
             // bombée, épaules tombantes — fini le « tube » régulier.
-            Vector2[] torsoProfile =
-            {
-                new Vector2(0.00f, -0.34f), new Vector2(0.19f, -0.33f),
-                new Vector2(0.29f, -0.26f), new Vector2(0.340f, -0.10f),
-                new Vector2(0.322f, 0.04f), new Vector2(0.338f, 0.20f),
-                new Vector2(0.305f, 0.34f), new Vector2(0.245f, 0.46f),
-                new Vector2(0.165f, 0.54f), new Vector2(0.00f, 0.58f)
-            };
+            Vector2[] torsoProfile = elarush
+                ? new[]
+                {
+                    new Vector2(0.00f, -0.08f), new Vector2(0.20f, -0.075f),
+                    new Vector2(0.305f, -0.03f), new Vector2(0.332f, 0.06f),
+                    new Vector2(0.318f, 0.16f), new Vector2(0.338f, 0.26f),
+                    new Vector2(0.308f, 0.36f), new Vector2(0.245f, 0.46f),
+                    new Vector2(0.165f, 0.54f), new Vector2(0.00f, 0.58f)
+                }
+                : new[]
+                {
+                    new Vector2(0.00f, -0.34f), new Vector2(0.19f, -0.33f),
+                    new Vector2(0.29f, -0.26f), new Vector2(0.340f, -0.10f),
+                    new Vector2(0.322f, 0.04f), new Vector2(0.338f, 0.20f),
+                    new Vector2(0.305f, 0.34f), new Vector2(0.245f, 0.46f),
+                    new Vector2(0.165f, 0.54f), new Vector2(0.00f, 0.58f)
+                };
             PrimitiveBuilder.Lathe(rig.Hips, "Torso", Vector3.zero, torsoProfile, torso,
                 Vector3.zero, 28, true, new Vector3(body.TorsoScaleX, 1f, body.TorsoScaleZ));
             PrimitiveBuilder.CapsuleBetween(rig.Hips, "Neck",
@@ -696,18 +806,32 @@ namespace PereNoelDash
             PrimitiveBuilder.CapsuleBetween(arm, "UpperArm",
                 new Vector3(0f, -0.02f, 0f), new Vector3(0f, -0.30f, 0f), body.ArmThick, sleeve);
             forearm = PrimitiveBuilder.Group(arm, "Forearm" + suffix, new Vector3(0f, -0.32f, 0f));
-            PrimitiveBuilder.CapsuleBetween(forearm, "ForearmMesh",
-                new Vector3(0f, 0.02f, 0f), new Vector3(0f, -0.24f, 0f),
-                body.ArmThick * 0.87f, sleeve);
-            // Manchette évasée en lathe (fourrure Niko/Santa, accent sinon).
-            Vector2[] cuffProfile =
+            if (body.ShortSleeve)
             {
-                new Vector2(0.082f, -0.20f), new Vector2(0.104f, -0.25f),
-                new Vector2(0.124f, -0.31f), new Vector2(0.114f, -0.345f)
-            };
-            PrimitiveBuilder.Lathe(forearm, "Cuff", Vector3.zero, cuffProfile,
-                body.CuffFur ? Fur(body.Cuff) : Fabric(body.Cuff),
-                Vector3.zero, 20);
+                // Hoodie manches courtes (logo ELARUSH) : ourlet coloré au
+                // coude, avant-bras peau plus fin, bracelet ajouté en déco.
+                PrimitiveBuilder.Torus(arm, "SleeveHem", new Vector3(0f, -0.265f, 0f),
+                    body.ArmThick * 0.50f, 0.034f, Fabric(body.Cuff),
+                    new Vector3(90f, 0f, 0f), false);
+                PrimitiveBuilder.CapsuleBetween(forearm, "ForearmMesh",
+                    new Vector3(0f, 0.02f, 0f), new Vector3(0f, -0.27f, 0f),
+                    body.ArmThick * 0.74f, SkinM(pal.Skin));
+            }
+            else
+            {
+                PrimitiveBuilder.CapsuleBetween(forearm, "ForearmMesh",
+                    new Vector3(0f, 0.02f, 0f), new Vector3(0f, -0.24f, 0f),
+                    body.ArmThick * 0.87f, sleeve);
+                // Manchette évasée en lathe (fourrure Niko/Santa, accent sinon).
+                Vector2[] cuffProfile =
+                {
+                    new Vector2(0.082f, -0.20f), new Vector2(0.104f, -0.25f),
+                    new Vector2(0.124f, -0.31f), new Vector2(0.114f, -0.345f)
+                };
+                PrimitiveBuilder.Lathe(forearm, "Cuff", Vector3.zero, cuffProfile,
+                    body.CuffFur ? Fur(body.Cuff) : Fabric(body.Cuff),
+                    Vector3.zero, 20);
+            }
             if (body.Mitten)
             {
                 BuildMitten(forearm, side, Leather(body.Hand),
@@ -745,8 +869,21 @@ namespace PereNoelDash
             Material shoes = Leather(pal.Shoes);
             Transform leg = PrimitiveBuilder.Group(hips, "Leg" + suffix,
                 new Vector3(side * 0.16f, -0.04f, 0f));
-            PrimitiveBuilder.CapsuleBetween(leg, "Thigh",
-                new Vector3(0f, 0.02f, 0f), new Vector3(0f, -0.30f, 0f), body.LegThick, pants);
+            if (body.Legs == LegStyle.ShortsSneaker)
+            {
+                // Short ELARUSH : la capsule tissu s'arrête mi-cuisse
+                // (bouts ronds compris, bas vers -0,22 local) et le bas de
+                // cuisse est peau — avant, le tissu couvrait jusqu'au genou
+                // et les jambes lisaient quasi invisibles sous le hoodie.
+                PrimitiveBuilder.CapsuleBetween(leg, "Thigh",
+                    new Vector3(0f, 0.02f, 0f), new Vector3(0f, -0.10f, 0f), body.LegThick, pants);
+                PrimitiveBuilder.CapsuleBetween(leg, "ThighSkin",
+                    new Vector3(0f, -0.14f, 0f), new Vector3(0f, -0.30f, 0f),
+                    body.LegThick * 0.80f, SkinM(pal.Skin));
+            }
+            else
+                PrimitiveBuilder.CapsuleBetween(leg, "Thigh",
+                    new Vector3(0f, 0.02f, 0f), new Vector3(0f, -0.30f, 0f), body.LegThick, pants);
             shin = PrimitiveBuilder.Group(leg, "Shin" + suffix, new Vector3(0f, -0.34f, 0f));
 
             switch (body.Legs)
@@ -802,6 +939,21 @@ namespace PereNoelDash
                     AddLaces(shin, Fabric(Hex(0xD9B36A)), -0.12f, -0.27f, 0.112f);
                     break;
                 }
+                case LegStyle.ShortsSneaker:
+                {
+                    // Short (cuisse = tissu du short) + ourlet coloré, tibia
+                    // peau, chaussette blanche, basket basse (logo ELARUSH).
+                    PrimitiveBuilder.Torus(leg, "ShortsHem", new Vector3(0f, -0.195f, 0f),
+                        body.LegThick * 0.52f, 0.034f, Fabric(body.ShortsHem),
+                        new Vector3(90f, 0f, 0f), false);
+                    PrimitiveBuilder.CapsuleBetween(shin, "ShinMesh",
+                        new Vector3(0f, 0.02f, 0f), new Vector3(0f, -0.26f, 0f),
+                        body.LegThick * 0.72f, SkinM(pal.Skin));
+                    PrimitiveBuilder.Torus(shin, "Sock", new Vector3(0f, -0.225f, 0f),
+                        body.LegThick * 0.38f, 0.032f, Fabric(body.Sock),
+                        new Vector3(90f, 0f, 0f), false);
+                    break;
+                }
                 default: // Sneaker
                     PrimitiveBuilder.CapsuleBetween(shin, "ShinMesh",
                         new Vector3(0f, 0.02f, 0f), new Vector3(0f, -0.28f, 0f),
@@ -810,7 +962,8 @@ namespace PereNoelDash
             }
 
             // Chaussure/botte commune : semelle arrondie, dessus, bout relevé.
-            bool boot = body.Legs != LegStyle.Sneaker;
+            bool boot = body.Legs != LegStyle.Sneaker
+                && body.Legs != LegStyle.ShortsSneaker;
             PrimitiveBuilder.RoundedBox(shin, "Sole", new Vector3(0f, -0.365f, 0.06f),
                 new Vector3(0.225f, 0.06f, 0.38f), 0.028f, Leather(body.Sole));
             if (boot)
@@ -2065,6 +2218,473 @@ namespace PereNoelDash
                     new Vector3(0.20f, 0.045f, 0.025f), 0.010f, gold,
                     new Vector3(0f, 0f, side * 26f), false);
             }
+        }
+
+        // ---------- ELARUSH : pièces communes du design validé ----------
+        // Planches 4 positions validées par Mustapha (face/profil/dos/saut) :
+        // hoodie manches courtes zippé poche kangourou, cordons orange,
+        // bandeau étoilé, sac à poche avant, short ourlet, baskets chevron.
+        // Chaque héros garde coiffure, proportions et couleurs propres.
+
+        /// <summary>Bandeau signature : cyan à flocons blancs + étoile rose
+        /// (Elaphe), bleu uni + étoile orange (Arsalan). Front/sourcils
+        /// dégagés. Nœud "Hat" : remplaçable par le vestiaire.</summary>
+        private static void AddStarHeadband(Rig rig, Color bandColor,
+            Color starColor, float tiltZ, bool snowflakes)
+        {
+            Transform band = PrimitiveBuilder.Group(rig.Head, "Hat",
+                new Vector3(0f, 0.260f, 0.005f), new Vector3(-9f, 0f, tiltZ));
+            Material bandMat = MaterialLibrary.GetSurface(bandColor, 0.45f);
+            PrimitiveBuilder.Torus(band, "Headband", Vector3.zero, 0.318f, 0.054f,
+                bandMat, new Vector3(90f, 0f, 0f));
+            PrimitiveBuilder.Torus(band, "HeadbandEdge", new Vector3(0f, -0.042f, 0f),
+                0.322f, 0.016f, Fabric(Darken(bandColor, 0.72f)),
+                new Vector3(90f, 0f, 0f), false);
+            // Étoile signature côté gauche du front (planches validées).
+            PrimitiveBuilder.Star(band, "HeadbandStar",
+                new Vector3(-0.190f, 0.038f, 0.258f), 0.100f,
+                Glow(starColor, 0.75f), new Vector3(0f, -34f, 12f), false);
+            if (snowflakes)
+            {
+                // Flocons blancs du bandeau d'Elaphe : front, côté, dos.
+                Material flake = Glow(Color.white, 0.55f);
+                PrimitiveBuilder.Snowflake(band, "HeadbandFlake",
+                    new Vector3(0.135f, 0.040f, 0.295f), 0.105f, flake,
+                    new Vector3(0f, 24f, 0f), false);
+                PrimitiveBuilder.Snowflake(band, "HeadbandFlake",
+                    new Vector3(0.285f, 0.010f, 0.150f), 0.085f, flake,
+                    new Vector3(0f, 62f, 0f), false);
+                PrimitiveBuilder.Snowflake(band, "HeadbandFlakeBack",
+                    new Vector3(-0.10f, 0.030f, -0.330f), 0.095f, flake,
+                    new Vector3(0f, 180f, 0f), false);
+                PrimitiveBuilder.Star(band, "HeadbandSparkle",
+                    new Vector3(0.020f, 0.055f, 0.345f), 0.038f,
+                    Glow(Hex(0xFFD1E8), 0.7f), Vector3.zero, false);
+            }
+        }
+
+        /// <summary>Hoodie manches courtes des planches : épaules/bordures
+        /// colorées (rose Elaphe / orange Arsalan), capuche retombée dans le
+        /// dos (turquoise Elaphe / orange Arsalan, visible aussi autour du
+        /// cou de face), zip, cordons orange à perles, poche kangourou
+        /// cousue, ourlet bas ton sur ton, bracelets (magenta épais Elaphe /
+        /// doubles bleus Arsalan).</summary>
+        private static void AddLogoHoodie(Rig rig, Palette pal, Color trim,
+            Color hoodColor, Color wristband, bool doubleWristband,
+            float torsoScaleX)
+        {
+            // Capuche dans le dos, au-dessus du sac + col qui la prolonge
+            // autour du cou (l'orange d'Arsalan se voit de face et de dos).
+            PrimitiveBuilder.Blob(rig.Hips, "Hood", new Vector3(0f, 0.52f, -0.235f),
+                new Vector3(0.48f, 0.36f, 0.24f),
+                MaterialLibrary.GetSurface(hoodColor, 0.42f),
+                new Vector3(18f, 0f, 0f), 0.15f, 0.05f);
+            PrimitiveBuilder.Blob(rig.Hips, "HoodInner", new Vector3(0f, 0.545f, -0.305f),
+                new Vector3(0.34f, 0.26f, 0.10f),
+                Fabric(Darken(hoodColor, 0.70f)), new Vector3(18f, 0f, 0f),
+                0f, 0f, false);
+            GameObject hoodRim = PrimitiveBuilder.Torus(rig.Hips, "HoodRim",
+                new Vector3(0f, 0.545f, -0.325f), 0.185f, 0.042f,
+                Fabric(Darken(hoodColor, 0.88f)), new Vector3(18f, 0f, 0f), false);
+            hoodRim.transform.localScale = new Vector3(1.28f, 1f, 1f);
+            PrimitiveBuilder.Torus(rig.Hips, "HoodieCollar",
+                new Vector3(0f, 0.505f, 0.015f), 0.190f, 0.048f,
+                MaterialLibrary.GetSurface(hoodColor, 0.42f),
+                new Vector3(90f, 0f, 0f), false);
+            // Épaules colorées des planches : panneau sur l'épaule + bande
+            // le long du dessus de la manche courte jusqu'à l'ourlet.
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.RoundedBox(rig.Hips, "ShoulderPanel",
+                    new Vector3(side * 0.295f, 0.465f, 0f),
+                    new Vector3(0.25f, 0.11f, 0.31f), 0.045f, Fabric(trim),
+                    new Vector3(0f, 0f, side * -16f), false);
+                Transform arm = side < 0 ? rig.ArmL : rig.ArmR;
+                PrimitiveBuilder.Tube(arm, "SleeveTopStripe",
+                    new[]
+                    {
+                        new Vector3(side * 0.075f, 0.055f, 0f),
+                        new Vector3(side * 0.098f, -0.12f, 0f),
+                        new Vector3(side * 0.092f, -0.25f, 0f)
+                    },
+                    0.030f, 0.028f, Fabric(trim), 8, false);
+            }
+            // Zip central ton sur ton + tirette orange.
+            PrimitiveBuilder.Tube(rig.Hips, "Zip",
+                new[]
+                {
+                    new Vector3(0f, 0.44f, 0.245f), new Vector3(0f, 0.26f, 0.288f),
+                    new Vector3(0f, 0.08f, 0.288f), new Vector3(0f, -0.04f, 0.262f)
+                },
+                0.018f, 0.018f, Fabric(Darken(pal.Primary, 0.66f)), 8, false);
+            PrimitiveBuilder.RoundedBox(rig.Hips, "ZipPull",
+                new Vector3(0f, 0.400f, 0.272f),
+                new Vector3(0.035f, 0.065f, 0.020f), 0.008f,
+                Fabric(Hex(0xF97316)), Vector3.zero, false);
+            // Cordons orange à perles (planches : 2 perles par cordon).
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.Tube(rig.Hips, "Drawstring",
+                    new[]
+                    {
+                        new Vector3(side * 0.075f, 0.465f, 0.230f),
+                        new Vector3(side * 0.105f, 0.315f, 0.290f),
+                        new Vector3(side * 0.088f, 0.200f, 0.295f)
+                    },
+                    0.017f, 0.015f, Fabric(Hex(0xF97316)), 8, false);
+                PrimitiveBuilder.Sphere(rig.Hips, "DrawstringBead",
+                    new Vector3(side * 0.096f, 0.255f, 0.296f), 0.042f,
+                    Fabric(Hex(0xE06410)), Vector3.zero, false);
+                PrimitiveBuilder.Sphere(rig.Hips, "DrawstringBead",
+                    new Vector3(side * 0.088f, 0.180f, 0.298f), 0.046f,
+                    Fabric(Hex(0xF97316)), Vector3.zero, false);
+                // Bracelets : magenta épais (Elaphe) / doubles bleus (Arsalan).
+                Transform forearm = side < 0 ? rig.ForearmL : rig.ForearmR;
+                if (doubleWristband)
+                {
+                    PrimitiveBuilder.Torus(forearm, "Wristband",
+                        new Vector3(0f, -0.195f, 0f), 0.080f, 0.027f,
+                        Fabric(wristband), new Vector3(90f, 0f, 0f), false);
+                    PrimitiveBuilder.Torus(forearm, "Wristband2",
+                        new Vector3(0f, -0.262f, 0f), 0.080f, 0.027f,
+                        Fabric(wristband), new Vector3(90f, 0f, 0f), false);
+                }
+                else
+                {
+                    PrimitiveBuilder.Torus(forearm, "Wristband",
+                        new Vector3(0f, -0.230f, 0f), 0.082f, 0.046f,
+                        Fabric(wristband), new Vector3(90f, 0f, 0f), false);
+                }
+            }
+            // Poche kangourou ton sur ton, ouvertures obliques cousues.
+            PrimitiveBuilder.RoundedBox(rig.Hips, "KangarooPocket",
+                new Vector3(0f, 0.055f, 0.252f),
+                new Vector3(0.36f, 0.22f, 0.07f), 0.035f,
+                MaterialLibrary.GetSurface(pal.Primary, 0.42f),
+                new Vector3(-6f, 0f, 0f), false);
+            for (int side = -1; side <= 1; side += 2)
+                PrimitiveBuilder.Tube(rig.Hips, "PocketOpening",
+                    new[]
+                    {
+                        new Vector3(side * 0.175f, 0.125f, 0.272f),
+                        new Vector3(side * 0.105f, 0.015f, 0.292f)
+                    },
+                    0.015f, 0.015f, Fabric(Darken(pal.Primary, 0.68f)), 8, false);
+            PrimitiveBuilder.StitchLine(rig.Hips, "PocketStitch",
+                new Vector3(-0.16f, -0.045f, 0.288f),
+                new Vector3(0.16f, -0.045f, 0.288f),
+                Fabric(Darken(pal.Primary, 0.68f)), 7, 0.013f);
+            // Ourlet bas côtelé ton sur ton (planches : pas d'ourlet coloré).
+            // Ourlet à la taille (torse raccourci) : le short rose/bleu
+            // commence juste dessous, comme sur les planches.
+            Vector2[] hemProfile =
+            {
+                new Vector2(0.320f, -0.105f), new Vector2(0.350f, -0.065f),
+                new Vector2(0.350f, -0.005f), new Vector2(0.332f, 0.035f)
+            };
+            PrimitiveBuilder.Lathe(rig.Hips, "HoodieHem", Vector3.zero, hemProfile,
+                MaterialLibrary.GetSurface(pal.Shirt, 0.42f),
+                Vector3.zero, 28, true, new Vector3(torsoScaleX, 1f, 0.79f));
+        }
+
+        /// <summary>Sac à dos des planches, pensé pour la caméra de course :
+        /// corps uni bien visible au dos, grande poche avant rectangulaire à
+        /// zip (orange Arsalan), poignée, poches latérales, bretelles sur la
+        /// poitrine. Nœud "Backpack" : follow-through ressort.</summary>
+        private static void AddLogoBackpack(Rig rig, Color main, Color pocket,
+            Color zipColor)
+        {
+            Transform pack = PrimitiveBuilder.Group(rig.Hips, "Backpack",
+                new Vector3(0f, 0.23f, -0.365f));
+            PrimitiveBuilder.RoundedBox(pack, "PackBody", Vector3.zero,
+                new Vector3(0.50f, 0.60f, 0.24f), 0.10f, Fabric(main));
+            // Poche avant rectangulaire (signature dos des planches).
+            PrimitiveBuilder.RoundedBox(pack, "PackPocket",
+                new Vector3(0f, -0.125f, -0.140f),
+                new Vector3(0.36f, 0.30f, 0.07f), 0.035f, Fabric(pocket),
+                Vector3.zero, false);
+            PrimitiveBuilder.Tube(pack, "PackPocketZip",
+                new[]
+                {
+                    new Vector3(-0.155f, 0.005f, -0.182f),
+                    new Vector3(0f, 0.012f, -0.188f),
+                    new Vector3(0.155f, 0.005f, -0.182f)
+                },
+                0.015f, 0.015f, Fabric(zipColor), 8, false);
+            PrimitiveBuilder.RoundedBox(pack, "PackZipPull",
+                new Vector3(-0.145f, -0.035f, -0.188f),
+                new Vector3(0.032f, 0.060f, 0.018f), 0.008f,
+                Fabric(zipColor), Vector3.zero, false);
+            PrimitiveBuilder.StitchLine(pack, "PackPocketStitch",
+                new Vector3(-0.155f, -0.255f, -0.180f),
+                new Vector3(0.155f, -0.255f, -0.180f),
+                Fabric(Darken(main, 0.78f)), 7, 0.013f);
+            PrimitiveBuilder.RoundedBox(pack, "PackBottomTrim",
+                new Vector3(0f, -0.290f, -0.055f),
+                new Vector3(0.46f, 0.07f, 0.18f), 0.03f, Fabric(pocket),
+                Vector3.zero, false);
+            PrimitiveBuilder.Torus(pack, "PackHandle",
+                new Vector3(0f, 0.325f, -0.02f), 0.105f, 0.028f,
+                Fabric(main), Vector3.zero, false);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.RoundedBox(pack, "PackSidePocket",
+                    new Vector3(side * 0.275f, -0.12f, 0f),
+                    new Vector3(0.10f, 0.24f, 0.16f), 0.04f, Fabric(pocket));
+                PrimitiveBuilder.Ribbon(rig.Hips, side < 0 ? "PackStrapL" : "PackStrapR",
+                    new[]
+                    {
+                        new Vector3(side * 0.17f, 0.52f, -0.30f),
+                        new Vector3(side * 0.24f, 0.54f, 0.0f),
+                        new Vector3(side * 0.21f, 0.35f, 0.235f)
+                    },
+                    0.085f, 0.030f, Fabric(main), Vector3.right, false);
+                PrimitiveBuilder.RoundedBox(rig.Hips, "StrapBuckle",
+                    new Vector3(side * 0.21f, 0.325f, 0.262f),
+                    new Vector3(0.075f, 0.055f, 0.025f), 0.010f,
+                    Fabric(Darken(main, 0.78f)),
+                    new Vector3(0f, side * -14f, 0f), false);
+            }
+        }
+
+        /// <summary>Short ourlet des planches : poches avant, fine bande
+        /// latérale, basket à chevron orange + languette orange.</summary>
+        private static void AddLogoShorts(Rig rig, Palette pal, Color stripe)
+        {
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.RoundedBox(rig.Hips, "ShortsPocket",
+                    new Vector3(side * 0.19f, -0.135f, 0.195f),
+                    new Vector3(0.16f, 0.14f, 0.04f), 0.03f,
+                    Fabric(Darken(pal.Pants, 0.88f)),
+                    new Vector3(0f, side * -20f, 0f), false);
+                Transform leg = side < 0 ? rig.LegL : rig.LegR;
+                PrimitiveBuilder.Tube(leg, "ShortsSideStripe",
+                    new[]
+                    {
+                        new Vector3(side * 0.122f, -0.02f, 0f),
+                        new Vector3(side * 0.128f, -0.11f, 0f),
+                        new Vector3(side * 0.122f, -0.19f, 0f)
+                    },
+                    0.016f, 0.016f, Fabric(stripe), 8, false);
+                Transform shin = side < 0 ? rig.ShinL : rig.ShinR;
+                // Chevron orange latéral de la basket (planches).
+                PrimitiveBuilder.RoundedBox(shin, "ShoeChevronA",
+                    new Vector3(side * 0.108f, -0.280f, 0.080f),
+                    new Vector3(0.018f, 0.046f, 0.145f), 0.008f,
+                    Fabric(Hex(0xF97316)), new Vector3(27f, 0f, 0f), false);
+                PrimitiveBuilder.RoundedBox(shin, "ShoeChevronB",
+                    new Vector3(side * 0.108f, -0.335f, 0.080f),
+                    new Vector3(0.018f, 0.046f, 0.145f), 0.008f,
+                    Fabric(Hex(0xF97316)), new Vector3(-27f, 0f, 0f), false);
+                PrimitiveBuilder.RoundedBox(shin, "ShoeTongueAccent",
+                    new Vector3(0f, -0.228f, 0.095f),
+                    new Vector3(0.10f, 0.038f, 0.12f), 0.014f,
+                    Fabric(Hex(0xF97316)), new Vector3(-18f, 0f, 0f), false);
+                PrimitiveBuilder.RoundedBox(shin, "ShoeHeelTab",
+                    new Vector3(0f, -0.242f, -0.128f),
+                    new Vector3(0.09f, 0.10f, 0.03f), 0.012f,
+                    Fabric(Hex(0xF97316)), Vector3.zero, false);
+            }
+        }
+
+        // ---------- ELAPHE : héroïne TOP premium du logo ELARUSH ----------
+        // Planche validée — silhouette de dos : queue de cheval brune haute
+        // centrée qui retombe dans le dos (HairTail), bandeau cyan à flocons
+        // étoile rose, capuche turquoise, sac rose à poche avant.
+        private static void DecorateElaphe(Rig rig, Palette pal)
+        {
+            Material hair = HairM(pal.Hair);
+            Material hairShade = HairM(Darken(pal.Hair, 0.72f));
+            Material hairShine = HairM(Lighten(pal.Hair, 0.38f));
+            Color pink = Hex(0xF04E8C);
+
+            // Chevelure brune : masse arrière, dessus balayé, frange en
+            // mèches sous le bandeau (sourcils/yeux libres), mèches latérales
+            // qui encadrent le visage sans le couvrir.
+            PrimitiveBuilder.Blob(rig.Head, "HairBack", new Vector3(0f, 0.16f, -0.13f),
+                new Vector3(0.70f, 0.68f, 0.56f), hair, Vector3.zero, 0.12f, 0.10f);
+            PrimitiveBuilder.Blob(rig.Head, "HairTop", new Vector3(-0.06f, 0.40f, -0.02f),
+                new Vector3(0.52f, 0.26f, 0.44f), hair, new Vector3(0f, 0f, 8f), 0.2f, 0f);
+            // Front dégagé sous le bandeau (planche) : deux petites mèches
+            // latérales seulement, pas de frange pleine.
+            for (int side = -1; side <= 1; side += 2)
+                PrimitiveBuilder.Teardrop(rig.Head, "FringeSide",
+                    new Vector3(side * 0.235f, 0.285f, 0.195f),
+                    new Vector3(0.15f, 0.20f, 0.12f), hairShade,
+                    new Vector3(172f, 0f, side * -28f));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                // Mèche latérale fine devant l'oreille (oreille visible).
+                PrimitiveBuilder.Teardrop(rig.Head, "HairSide",
+                    new Vector3(side * 0.305f, -0.02f, 0.10f),
+                    new Vector3(0.11f, 0.34f, 0.14f), hair,
+                    new Vector3(180f, 0f, side * 8f));
+                PrimitiveBuilder.Tube(rig.Head, "HairShine",
+                    new[]
+                    {
+                        new Vector3(side * 0.14f, 0.44f, -0.08f),
+                        new Vector3(side * 0.28f, 0.26f, -0.14f),
+                        new Vector3(side * 0.31f, 0.04f, -0.10f)
+                    },
+                    0.028f, 0.018f, hairShine, 8, false);
+            }
+            // Mèches sculptées au dos de la chevelure (vue caméra).
+            float[] strandX = { -0.22f, -0.11f, 0f, 0.11f, 0.22f };
+            for (int i = 0; i < strandX.Length; i++)
+            {
+                float sx = strandX[i];
+                PrimitiveBuilder.Tube(rig.Head, "HairBackStrand",
+                    new[]
+                    {
+                        new Vector3(sx * 0.7f, 0.42f, -0.30f),
+                        new Vector3(sx, 0.14f, -0.43f),
+                        new Vector3(sx * 1.08f, -0.16f, -0.41f)
+                    },
+                    0.030f, 0.019f, i % 2 == 0 ? hairShine : hairShade, 8, false);
+                PrimitiveBuilder.Teardrop(rig.Head, "HairBackTip",
+                    new Vector3(sx * 1.08f, -0.27f, -0.35f),
+                    new Vector3(0.12f, 0.24f, 0.12f),
+                    i % 2 == 0 ? hair : hairShade,
+                    new Vector3(180f, 0f, sx * -30f));
+            }
+            // Queue de cheval haute de la planche : grande masse qui monte
+            // au-dessus de la tête, bascule sur le côté (+X, côté gauche de
+            // l'écran de face) puis retombe dans le dos jusqu'au sac.
+            // Captures 4.0.2 : centrée derrière la chevelure, elle ne
+            // lisait que comme un petit chignon — décalée et épaissie ici
+            // pour dépasser la silhouette de face et de profil. Sommet
+            // inchangé (~0,86 au-dessus du pivot tête) : portrait intact.
+            // En course le ressort HairTail la projette en arrière.
+            Transform tail = PrimitiveBuilder.Group(rig.Head, "HairTail",
+                new Vector3(0.10f, 0.46f, -0.12f));
+            PrimitiveBuilder.Tube(tail, "Ponytail",
+                new[]
+                {
+                    new Vector3(0f, 0f, 0f), new Vector3(0.12f, 0.18f, -0.03f),
+                    new Vector3(0.22f, 0.26f, -0.13f), new Vector3(0.27f, 0.10f, -0.26f),
+                    new Vector3(0.24f, -0.18f, -0.36f), new Vector3(0.18f, -0.46f, -0.40f)
+                },
+                0.175f, 0.080f, hair, 10);
+            PrimitiveBuilder.Tube(tail, "PonytailStrand",
+                new[]
+                {
+                    new Vector3(0.10f, -0.02f, -0.06f), new Vector3(0.20f, 0.16f, -0.14f),
+                    new Vector3(0.24f, -0.04f, -0.32f), new Vector3(0.19f, -0.36f, -0.40f)
+                },
+                0.110f, 0.052f, hairShade, 10);
+            PrimitiveBuilder.Tube(tail, "PonytailShine",
+                new[]
+                {
+                    new Vector3(0.02f, 0.12f, 0.06f), new Vector3(0.14f, 0.30f, -0.06f),
+                    new Vector3(0.20f, 0.10f, -0.22f), new Vector3(0.18f, -0.26f, -0.34f)
+                },
+                0.034f, 0.019f, hairShine, 8, false);
+            PrimitiveBuilder.Teardrop(tail, "PonytailTip",
+                new Vector3(0.16f, -0.60f, -0.40f),
+                new Vector3(0.24f, 0.40f, 0.20f), hairShade,
+                new Vector3(180f, 0f, 8f));
+            PrimitiveBuilder.Torus(tail, "HairTie", new Vector3(0.02f, 0.03f, -0.01f),
+                0.130f, 0.040f, Fabric(Hex(0x8A4B2A)), new Vector3(30f, 0f, -20f), false);
+
+            AddStarHeadband(rig, Hex(0x14B8D8), pink, -5f, true);
+            AddLogoHoodie(rig, pal, pal.Secondary, pal.Primary, Hex(0xD81B7A), false, 0.97f);
+            AddLogoBackpack(rig, pal.Pants, Lighten(pal.Pants, 0.10f), Darken(pal.Pants, 0.72f));
+            AddLogoShorts(rig, pal, Hex(0xFFD1E8));
+        }
+
+        // ---------- ARSALAN : héros TOP premium du logo ELARUSH ----------
+        // Planche validée — silhouette de dos : pointes brunes ébouriffées
+        // volumineuses, bandeau bleu étoile orange, capuche orange, sac bleu
+        // à poche avant zip orange. Aucune queue de cheval.
+        private static void DecorateArsalan(Rig rig, Palette pal)
+        {
+            Material hair = HairM(pal.Hair);
+            // Brun moyen de la planche : ombre douce (0,82) — à 0,70 les
+            // pointes lisaient noir sur les captures sélection 4.0.2.
+            Material hairShade = HairM(Darken(pal.Hair, 0.82f));
+            Material hairShine = HairM(Lighten(pal.Hair, 0.34f));
+            Color orange = Hex(0xF97316);
+
+            // Chevelure brune ébouriffée : masse arrière + pointes sculptées
+            // qui partent dans tous les sens (logo), mèches frontales courtes
+            // sous le bandeau, côtés courts au-dessus des oreilles.
+            PrimitiveBuilder.Blob(rig.Head, "HairBack", new Vector3(0f, 0.15f, -0.14f),
+                new Vector3(0.72f, 0.70f, 0.58f), hair, Vector3.zero, 0.12f, 0.08f);
+            // Rangée de pointes arrière (volume dos de la planche).
+            float[] backSpikeX = { -0.22f, -0.08f, 0.08f, 0.22f };
+            for (int i = 0; i < backSpikeX.Length; i++)
+                PrimitiveBuilder.Teardrop(rig.Head, "HairBackSpike",
+                    new Vector3(backSpikeX[i], 0.34f, -0.30f),
+                    new Vector3(0.16f, 0.32f, 0.16f),
+                    i % 2 == 0 ? hairShade : hair,
+                    new Vector3(-38f, 0f, backSpikeX[i] * -90f));
+            float[] spikeX = { -0.24f, -0.12f, 0.02f, 0.16f, 0.27f };
+            float[] spikeY = { 0.38f, 0.46f, 0.50f, 0.46f, 0.36f };
+            float[] spikeTilt = { 35f, 18f, -4f, -22f, -42f };
+            for (int i = 0; i < spikeX.Length; i++)
+                PrimitiveBuilder.Teardrop(rig.Head, "HairSpike",
+                    new Vector3(spikeX[i], spikeY[i], -0.05f - Mathf.Abs(spikeX[i]) * 0.18f),
+                    new Vector3(0.17f, 0.34f, 0.17f),
+                    i % 2 == 0 ? hair : hairShade,
+                    new Vector3(-14f, 0f, spikeTilt[i]));
+            float[] tuftX = { -0.16f, 0.02f, 0.18f };
+            for (int i = 0; i < tuftX.Length; i++)
+                PrimitiveBuilder.Teardrop(rig.Head, "FringeTuft",
+                    new Vector3(tuftX[i], 0.300f, 0.215f),
+                    new Vector3(0.16f, 0.22f, 0.12f),
+                    i == 1 ? hairShade : hair,
+                    new Vector3(170f, 0f, tuftX[i] * -150f));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.Teardrop(rig.Head, "HairSide",
+                    new Vector3(side * 0.31f, 0.08f, 0.05f),
+                    new Vector3(0.13f, 0.30f, 0.16f), hair,
+                    new Vector3(180f, 0f, side * 10f));
+                PrimitiveBuilder.Tube(rig.Head, "HairShine",
+                    new[]
+                    {
+                        new Vector3(side * 0.10f, 0.46f, -0.04f),
+                        new Vector3(side * 0.24f, 0.32f, -0.10f),
+                        new Vector3(side * 0.30f, 0.12f, -0.08f)
+                    },
+                    0.026f, 0.017f, hairShine, 8, false);
+            }
+            // Mèches au dos + pointes basses courtes (vue caméra).
+            float[] strandX = { -0.20f, -0.10f, 0f, 0.10f, 0.20f };
+            for (int i = 0; i < strandX.Length; i++)
+            {
+                float sx = strandX[i];
+                PrimitiveBuilder.Tube(rig.Head, "HairBackStrand",
+                    new[]
+                    {
+                        new Vector3(sx * 0.7f, 0.40f, -0.29f),
+                        new Vector3(sx, 0.14f, -0.42f),
+                        new Vector3(sx * 1.05f, -0.10f, -0.40f)
+                    },
+                    0.029f, 0.018f, i % 2 == 0 ? hairShine : hairShade, 8, false);
+                PrimitiveBuilder.Teardrop(rig.Head, "HairBackTip",
+                    new Vector3(sx * 1.05f, -0.19f, -0.34f),
+                    new Vector3(0.11f, 0.20f, 0.11f),
+                    i % 2 == 0 ? hair : hairShade,
+                    new Vector3(180f, 0f, sx * -35f));
+            }
+            // Épi rebelle au sommet arrière : nœud HairTail pour le
+            // follow-through ressort (il frétille en course/saut).
+            Transform cowlick = PrimitiveBuilder.Group(rig.Head, "HairTail",
+                new Vector3(-0.05f, 0.48f, -0.16f));
+            PrimitiveBuilder.Tube(cowlick, "Cowlick",
+                new[]
+                {
+                    new Vector3(0f, 0f, 0f), new Vector3(-0.06f, 0.12f, -0.10f),
+                    new Vector3(-0.02f, 0.20f, -0.22f)
+                },
+                0.055f, 0.025f, hairShade, 8);
+
+            AddStarHeadband(rig, Hex(0x1293D6), orange, 5f, false);
+            AddLogoHoodie(rig, pal, pal.Secondary, orange, Hex(0x1456A0), true, 1.02f);
+            AddLogoBackpack(rig, Hex(0x1E7FC4), Hex(0x2B8FD6), orange);
+            AddLogoShorts(rig, pal, orange);
         }
     }
 }

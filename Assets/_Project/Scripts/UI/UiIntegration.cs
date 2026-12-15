@@ -24,10 +24,12 @@ using UnityEngine;
 namespace PereNoelDash
 {
     /// <summary>
-    /// Vue UI d'un personnage sélectionnable (5 héros : Niko, Zia, Kai,
-    /// Amira, Santa). Id stable en minuscules : "niko", "zia", "kai",
-    /// "amira", "santa". HasHeroId=false pour Santa tant que HeroId ne le
-    /// contient pas (TODO-INTEGRATION personnages).
+    /// Vue UI d'un personnage sélectionnable (7 héros : Elaphe, Arsalan,
+    /// Niko, Santa, Zia, Kai, Amira). Id stable en minuscules : "elaphe",
+    /// "arsalan", "niko", "santa", "zia", "kai", "amira".
+    /// HasHeroId=false pour Santa/Elaphe/Arsalan (proxy legacy dans Hero).
+    /// RequiresSubscription=true pour Elaphe/Arsalan (MYTHIQUES) :
+    /// IsOwned ne vaut alors que si le droit d'abonnement est actif.
     /// </summary>
     public class UiCharacterInfo
     {
@@ -55,6 +57,11 @@ namespace PereNoelDash
         public string Rarity { get { return Localization.IsFrench ? RarityFr : RarityEn; } }
         public bool IsOwned;
         public bool IsSelected;
+        /// <summary>Elaphe/Arsalan : badge ABONNEMENT REQUIS, jamais
+        /// d'achat en étoiles/cadeaux. L'adaptateur roster ne le remplit
+        /// pas encore : UiIntegration.RequiresSubscription(info) le
+        /// dérive du catalogue, source unique.</summary>
+        public bool RequiresSubscription;
         public float Speed01;           // jauges 0..1
         public float Jump01;
         public float Power01;
@@ -75,7 +82,7 @@ namespace PereNoelDash
     /// un adaptateur implémentant cette interface, ou le coordinateur en
     /// écrit un. Signatures attendues côté CharacterManager :
     ///   IReadOnlyList&lt;UiCharacterInfo&gt; GetCharacters()
-    ///       -> les 5 héros, prix/jauges/pouvoir/possession à jour.
+    ///       -> les 7 héros, prix/jauges/pouvoir/possession à jour.
     ///   bool TryPreview(string id)
     ///       -> affiche le modèle 3D du héros (même verrouillé) en
     ///          présentation menu, SANS changer le héros de course.
@@ -230,15 +237,36 @@ namespace PereNoelDash
         }
 
         public const string SantaId = "santa";
+        public const string ElapheId = "elaphe";
+        public const string ArsalanId = "arsalan";
+
+        /// <summary>True si ce héros UI exige un abonnement actif
+        /// (dérivé du catalogue : correct même via l'adaptateur roster
+        /// qui ne remplit pas encore le champ).</summary>
+        public static bool RequiresSubscription(UiCharacterInfo info)
+        {
+            if (info == null) return false;
+            if (info.RequiresSubscription) return true;
+            CharacterId id;
+            return CharacterCatalog.TryParseId(info.Id, out id)
+                && CharacterCatalog.RequiresSubscription(id);
+        }
+
+        public static bool RequiresSubscription(string heroId)
+        {
+            CharacterId id;
+            return CharacterCatalog.TryParseId(heroId, out id)
+                && CharacterCatalog.RequiresSubscription(id);
+        }
 
         // ------------------------------------------------------------------
-        // Catalogue de repli (5 héros). Pouvoirs et phrases signatures :
+        // Catalogue de repli (7 héros). Pouvoirs et phrases signatures :
         // fiches Mustapha du 2026-12-13. Prix en étoiles.
         // ------------------------------------------------------------------
         public static List<UiCharacterInfo> FallbackCharacters()
         {
             // Source de vérité personnages : CharacterCatalog (agent
-            // personnages) — ordre d'affichage Niko, Santa, Zia, Kai, Amira,
+            // personnages) — ordre Elaphe, Arsalan, Niko, Santa, Zia, Kai, Amira,
             // prix/jauges/couleurs/phrases signatures alignés automatiquement.
             // Possession/sélection restent le repli PlayerPrefs ci-dessous
             // tant que CharacterManager n'expose pas ICharacterRosterProvider.
@@ -265,8 +293,9 @@ namespace PereNoelDash
                     PowerGlyph = PowerGlyph(def.Power),
                     TrackNameFr = def.TrackNameFr,
                     TrackNameEn = def.TrackNameEn,
-                    PriceStars = def.UnlockCostStars,
-                    PriceGifts = def.UnlockCostGifts,
+                    PriceStars = def.UnlockCost(UnlockCurrency.Stars),
+                    PriceGifts = def.UnlockCost(UnlockCurrency.Gifts),
+                    RequiresSubscription = def.RequiresSubscription,
                     RarityFr = def.RarityFr,
                     RarityEn = def.RarityEn,
                     Speed01 = def.SpeedStat,
@@ -276,8 +305,13 @@ namespace PereNoelDash
                     SecondaryColor = def.SecondaryColor,
                     AccentColor = def.AccentColor,
                 };
-                info.IsOwned = def.IsFree || IsOwnedFallback(info.Id);
-                info.IsSelected = info.Id == selected;
+                // MYTHIQUE : possession = droit actif uniquement,
+                // jamais le repli PlayerPrefs (expiration = relock).
+                info.IsOwned = def.RequiresSubscription
+                    ? PremiumAccess.Entitlements.MythicHeroesUnlocked
+                    : def.IsFree || IsOwnedFallback(info.Id)
+                        || PremiumAccess.Entitlements.AllCharactersUnlocked;
+                info.IsSelected = info.Id == selected && info.IsOwned;
                 list.Add(info);
             }
             return list;
@@ -292,6 +326,8 @@ namespace PereNoelDash
                 case CharacterPower.Grapple: return "↗";
                 case CharacterPower.GoldenSprint: return "»";
                 case CharacterPower.MysteryGift: return "◆";
+                case CharacterPower.StarDash: return "★";
+                case CharacterPower.CometShield: return "◉";
                 default: return "★";
             }
         }
@@ -341,7 +377,14 @@ namespace PereNoelDash
                     }
                     catch { /* repli ci-dessous */ }
                 }
-                return PlayerPrefs.GetString("pnd_selected_character", "niko");
+                string saved = PlayerPrefs.GetString(
+                    "pnd_selected_character", "niko");
+                // Sélection MYTHIQUE sans droit actif : repli Niko,
+                // jamais d'écran/course avec un héros reverrouillé.
+                if (RequiresSubscription(saved)
+                    && !PremiumAccess.Entitlements.MythicHeroesUnlocked)
+                    return "niko";
+                return saved;
             }
             set
             {
@@ -352,12 +395,14 @@ namespace PereNoelDash
 
         public static bool IsOwnedFallback(string id)
         {
+            // MYTHIQUE : aucune possession PlayerPrefs ne compte.
+            if (RequiresSubscription(id)) return false;
             return !string.IsNullOrEmpty(id) && PlayerPrefs.GetInt("pnd_hero_owned_" + id, 0) == 1;
         }
 
         public static void MarkOwnedFallback(string id)
         {
-            if (string.IsNullOrEmpty(id)) return;
+            if (string.IsNullOrEmpty(id) || RequiresSubscription(id)) return;
             PlayerPrefs.SetInt("pnd_hero_owned_" + id, 1);
             PlayerPrefs.Save();
         }

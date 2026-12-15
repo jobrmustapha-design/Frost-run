@@ -329,8 +329,13 @@ namespace PereNoelDash
         // désactivation sans toucher aux acquis du joueur.
 
         /// <summary>Clés que le droit premium courant doit garantir :
-        /// héros payants si premium, tenues (héros legacy + Santa "4:x")
-        /// si Club (AllSkinsUnlocked). Pass = héros seuls, sans tenues.</summary>
+        /// héros classiques payants si premium, tenues des 7 héros
+        /// ("&lt;id&gt;:&lt;skin&gt;", Santa/Elaphe/Arsalan inclus) si Club
+        /// (AllSkinsUnlocked). Pass = héros seuls, sans tenues.
+        /// Elaphe/Arsalan (MYTHIQUES) ne reçoivent JAMAIS de clé unlock
+        /// persistée : leur droit est lu en direct
+        /// (MythicHeroesUnlocked), donc l'expiration les reverrouille
+        /// même si une clé traînait dans une ancienne sauvegarde.</summary>
         private static List<string> DesiredPremiumKeys()
         {
             List<string> desired = new List<string>();
@@ -339,10 +344,11 @@ namespace PereNoelDash
             foreach (CharacterId id in Enum.GetValues(typeof(CharacterId)))
             {
                 if (CharacterCatalog.Get(id).IsFree) continue;
+                if (CharacterCatalog.RequiresSubscription(id)) continue;
                 desired.Add("frost:unlock:" + (int)id);
             }
             if (ent.AllSkinsUnlocked)
-                for (int hero = 0; hero < 5; hero++)
+                for (int hero = 0; hero < CharacterCatalog.Count; hero++)
                     for (int skin = 1; skin < EconomyManager.SkinCount; skin++)
                         desired.Add(hero + ":" + skin);
             return desired;
@@ -369,16 +375,20 @@ namespace PereNoelDash
         }
 
         /// <summary>Grant OWNER explicite (dashboard PIN uniquement) :
-        /// tous héros + tenues, clés suivies dans OwnerGrantedKeys.</summary>
+        /// héros classiques + tenues des 7 héros, clés suivies dans
+        /// OwnerGrantedKeys. Elaphe/Arsalan ne sont PAS débloqués par
+        /// une clé : le OWNER les ouvre via le Premium TEST (droit
+        /// Lifetime TEST), comme un abonnement actif.</summary>
         public static void GrantAllForOwner()
         {
             List<string> owned = SaveManager.Data.OwnedSkins;
             foreach (CharacterId id in Enum.GetValues(typeof(CharacterId)))
             {
                 if (CharacterCatalog.Get(id).IsFree) continue;
+                if (CharacterCatalog.RequiresSubscription(id)) continue;
                 GrantKey(owned, "frost:unlock:" + (int)id, Data.OwnerGrantedKeys);
             }
-            for (int hero = 0; hero < 5; hero++)
+            for (int hero = 0; hero < CharacterCatalog.Count; hero++)
                 for (int skin = 1; skin < EconomyManager.SkinCount; skin++)
                     GrantKey(owned, hero + ":" + skin, Data.OwnerGrantedKeys);
             SaveManager.Save();
@@ -530,6 +540,10 @@ namespace PereNoelDash
 
         public static int HeroPriceStars(CharacterId id)
         {
+            // MYTHIQUE : valeur catalogue fixe, surcharge ignorée
+            // (aligné CharacterDefinition.UnlockCost).
+            if (CharacterCatalog.RequiresSubscription(id))
+                return CharacterCatalog.Get(id).UnlockCostStars;
             HeroOverride o = Hero(id);
             return o != null && o.PriceStarsOverride >= 0
                 ? o.PriceStarsOverride : CharacterCatalog.Get(id).UnlockCostStars;
@@ -537,6 +551,8 @@ namespace PereNoelDash
 
         public static int HeroPriceGifts(CharacterId id)
         {
+            if (CharacterCatalog.RequiresSubscription(id))
+                return CharacterCatalog.Get(id).UnlockCostGifts;
             HeroOverride o = Hero(id);
             return o != null && o.PriceGiftsOverride >= 0
                 ? o.PriceGiftsOverride : CharacterCatalog.Get(id).UnlockCostGifts;

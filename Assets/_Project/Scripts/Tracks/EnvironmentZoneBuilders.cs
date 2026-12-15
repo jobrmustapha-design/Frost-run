@@ -1301,7 +1301,7 @@ namespace PereNoelDash
         // =====================================================================
         private static void BuildNeonZone(Transform t, int index, System.Random rng)
         {
-            string[] signs = { "NEON", "FROST", "HOTEL", "CLUB", "RAMEN", "24H", "RUN", "BAR" };
+            string[] signs = { "NEON", "ELARUSH", "HOTEL", "CLUB", "RAMEN", "24H", "RUN", "BAR" };
             for (int side = -1; side <= 1; side += 2)
             {
                 for (int i = 0; i < 3; i++)

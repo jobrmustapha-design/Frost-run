@@ -93,6 +93,10 @@ namespace PereNoelDash
                     lowpass = 0.22f; noiseGain = 0.34f; lfoHz = 2f; lfoDepth = 0.30f; break;
                 case TrackId.ChristmasVillage: // air feutré de neige
                     lowpass = 0.10f; noiseGain = 0.26f; lfoHz = 1f; lfoDepth = 0.25f; break;
+                case TrackId.Paris: // brise du soir sur les quais, feutrée
+                    lowpass = 0.14f; noiseGain = 0.30f; lfoHz = 1f; lfoDepth = 0.32f; break;
+                case TrackId.NewYork: // rumeur d'avenue diurne, plus présente
+                    lowpass = 0.30f; noiseGain = 0.46f; lfoHz = 2f; lfoDepth = 0.22f; break;
                 default: // Royaume de glace : vent polaire doux
                     lowpass = 0.12f; noiseGain = 0.34f; lfoHz = 2f; lfoDepth = 0.35f; break;
             }
@@ -103,7 +107,8 @@ namespace PereNoelDash
             {
                 float raw = (float)(rng.NextDouble() * 2.0 - 1.0);
                 // Désert/ville : composante "souffle" (différence) plus sifflante.
-                float input = (track == TrackId.GoldenDesert || track == TrackId.NeonCity)
+                float input = (track == TrackId.GoldenDesert || track == TrackId.NeonCity
+                    || track == TrackId.NewYork)
                     ? (raw - previousRaw) * 0.7f : raw;
                 previousRaw = raw;
                 filtered += lowpass * (input - filtered);
@@ -141,6 +146,17 @@ namespace PereNoelDash
                 case TrackId.TropicalIsland:
                     AddChirp(data, 1.25f, 1800f, 2400f, 0.06f); // mouettes lointaines
                     AddChirp(data, 3.30f, 2000f, 1600f, 0.05f);
+                    break;
+                case TrackId.Paris:
+                    AddBell(data, 0.6f, 880f, 0.10f); // cloches lointaines du soir
+                    AddBell(data, 2.4f, 659f, 0.08f);
+                    AddChirp(data, 1.5f, 2600f, 3100f, 0.05f); // oiseaux des quais
+                    break;
+                case TrackId.NewYork:
+                    AddHum(data, 60f, 0.05f); // ronronnement urbain grave
+                    AddHum(data, 120f, 0.025f);
+                    AddBell(data, 1.1f, 440f, 0.045f); // klaxon lointain adouci
+                    AddBell(data, 3.2f, 523f, 0.04f);
                     break;
             }
 

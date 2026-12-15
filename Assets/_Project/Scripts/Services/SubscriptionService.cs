@@ -126,8 +126,8 @@ namespace PereNoelDash
         public static readonly SubscriptionPlan[] Plans =
         {
             new SubscriptionPlan { Id = SubscriptionPlanId.PremiumMonthly,
-                ProductId = "frost_club_monthly",
-                DisplayNameFr = "Frost Club", DisplayNameEn = "Frost Club",
+                ProductId = "elarush_club_monthly",
+                DisplayNameFr = "Club ELARUSH", DisplayNameEn = "ELARUSH Club",
                 PriceLabelFr = "3,49 €/mois", PriceLabelEn = "€3.49/month",
                 PeriodDays = 30, TrialDays = 7, Recurring = true, TestOnly = false,
                 Kind = SubscriptionOfferKind.MonthlySubscription,
@@ -141,8 +141,8 @@ namespace PereNoelDash
                 CancellationFr = "Résiliable à tout moment dans le store ; droits conservés jusqu'à la fin du mois payé, aucun remboursement du mois en cours.",
                 CancellationEn = "Cancel anytime in the store; rights kept until the end of the paid month, no refund for the current month." },
             new SubscriptionPlan { Id = SubscriptionPlanId.SeasonPass,
-                ProductId = "frost_season_pass_30d",
-                DisplayNameFr = "Season Pass", DisplayNameEn = "Season Pass",
+                ProductId = "elarush_season_pass_30d",
+                DisplayNameFr = "Pass de saison ELARUSH", DisplayNameEn = "ELARUSH Season Pass",
                 PriceLabelFr = "5,99 € / 30 jours", PriceLabelEn = "€5.99 / 30 days",
                 PeriodDays = 30, TrialDays = 0, Recurring = false, TestOnly = false,
                 Kind = SubscriptionOfferKind.SeasonPass30Days,
@@ -156,8 +156,8 @@ namespace PereNoelDash
                 CancellationFr = "Rien à résilier : le pass s'arrête seul au bout de 30 jours. Les récompenses saisonnières déjà gagnées restent acquises.",
                 CancellationEn = "Nothing to cancel: the pass ends by itself after 30 days. Seasonal rewards already earned stay yours." },
             new SubscriptionPlan { Id = SubscriptionPlanId.PremiumLifetime,
-                ProductId = "frost_premium_lifetime",
-                DisplayNameFr = "Frost Lifetime", DisplayNameEn = "Frost Lifetime",
+                ProductId = "elarush_premium_lifetime",
+                DisplayNameFr = "ELARUSH à vie", DisplayNameEn = "ELARUSH Lifetime",
                 PriceLabelFr = "19,99 € une seule fois", PriceLabelEn = "€19.99 one time",
                 PeriodDays = 0, TrialDays = 0, Recurring = false, TestOnly = false,
                 Kind = SubscriptionOfferKind.LifetimeOneTime,
@@ -174,8 +174,8 @@ namespace PereNoelDash
             // comparateur). Droits existants honorés jusqu'au terme payé,
             // renouvellement automatique coupé en V4 (voir Refresh).
             new SubscriptionPlan { Id = SubscriptionPlanId.PremiumYearly,
-                ProductId = "frost_club_yearly",
-                DisplayNameFr = "Club Frost — annuel (retiré)", DisplayNameEn = "Frost Club — Yearly (discontinued)",
+                ProductId = "elarush_club_yearly",
+                DisplayNameFr = "Club ELARUSH — annuel (retiré)", DisplayNameEn = "ELARUSH Club — Yearly (discontinued)",
                 PriceLabelFr = "Retiré de la vente", PriceLabelEn = "No longer sold",
                 PeriodDays = 365, TrialDays = 0, Recurring = false, TestOnly = false,
                 Kind = SubscriptionOfferKind.LegacyYearly,
@@ -186,10 +186,10 @@ namespace PereNoelDash
                 TypeLabelFr = "Ancien abonnement annuel (retiré)", TypeLabelEn = "Former yearly subscription (discontinued)",
                 RenewalFr = "Ne se renouvelle plus.",
                 RenewalEn = "No longer renews.",
-                CancellationFr = "Rien à faire : fin automatique au terme payé, puis choix Frost Club / Season Pass / Lifetime.",
-                CancellationEn = "Nothing to do: ends automatically at the paid term, then choose Frost Club / Season Pass / Lifetime." },
+                CancellationFr = "Rien à faire : fin automatique au terme payé, puis choix Club ELARUSH / Pass de saison / À vie.",
+                CancellationEn = "Nothing to do: ends automatically at the paid term, then choose ELARUSH Club / Season Pass / Lifetime." },
             new SubscriptionPlan { Id = SubscriptionPlanId.PremiumLifetimeTest,
-                ProductId = "frost_premium_lifetime_TEST",
+                ProductId = "elarush_premium_lifetime_TEST",
                 DisplayNameFr = "Premium à vie (TEST OWNER)", DisplayNameEn = "Premium Lifetime (OWNER TEST)",
                 PriceLabelFr = "TEST — aucun paiement", PriceLabelEn = "TEST — no payment",
                 PeriodDays = 0, TrialDays = 0, Recurring = false, TestOnly = true,
@@ -222,27 +222,29 @@ namespace PereNoelDash
                 || id == SubscriptionPlanId.PremiumLifetimeTest;
         }
 
-        /// <summary>Avantages Frost Club (mensuel). Tout reste aussi
-        /// déblocable gratuitement en jouant (cahier §11).</summary>
+        /// <summary>Avantages Frost Club (mensuel). Les héros classiques
+        /// restent aussi déblocables gratuitement en jouant ; Elaphe et
+        /// Arsalan (MYTHIQUES) exigent un droit actif Club/Pass/Lifetime
+        /// et se reverrouillent à l'expiration (Lifetime excepté).</summary>
         public static readonly string[] PremiumPerksFr =
         {
-            "Les 5 héros débloqués tout de suite",
+            "Les 7 héros débloqués tout de suite, dont Elaphe et Arsalan (MYTHIQUES ELARUSH, abonnement requis)",
             "Toutes les tenues incluses",
-            "Les 9 circuits ouverts",
+            "Les 9 circuits + Paris et New York VIP ouverts",
             "Étoiles et cadeaux x2 en course",
             "Piste premium de progression saisonnière incluse",
             "Aucune pub forcée + radios premium (pub volontaire +25 conservée)",
-            "Badge Frost Club sur le profil",
+            "Badge Club ELARUSH sur le profil",
         };
         public static readonly string[] PremiumPerksEn =
         {
-            "All 5 heroes unlocked right away",
+            "All 7 heroes unlocked right away, including Elaphe and Arsalan (ELARUSH MYTHIC, subscription required)",
             "All outfits included",
-            "All 9 tracks open",
+            "All 9 tracks + Paris and New York VIP open",
             "2x stars and gifts in runs",
             "Premium seasonal progression track included",
             "No forced ads + premium radio (voluntary +25 ad kept)",
-            "Frost Club profile badge",
+            "ELARUSH Club profile badge",
         };
 
         /// <summary>Avantages Season Pass — DIFFÉRENTS du Club : le cœur
@@ -251,45 +253,45 @@ namespace PereNoelDash
         /// catalogue, suppression des pubs et radios premium NON incluses.</summary>
         public static readonly string[] PassPerksFr =
         {
+            "Les 5 héros classiques et les 9 circuits ouverts pendant 30 jours (Elaphe/Arsalan MYTHIQUES et VIP Paris/New York : Club ou À vie uniquement)",
             "Progression saisonnière premium : paliers et récompenses de saison exclusifs à gagner en jouant",
             "Missions saisonnières premium pendant 30 jours",
-            "Les 5 héros et les 9 circuits ouverts pendant 30 jours",
             "Étoiles et cadeaux x2 en course pendant 30 jours",
             "Récompenses de saison déjà gagnées conservées après la fin du pass",
             "Sans renouvellement automatique, rien à résilier",
-            "Tenues du catalogue, sans-pub et radios premium non inclus (voir Frost Club / Lifetime)",
+            "Tenues, sans-pub, radios premium et circuits VIP Paris/New York non inclus (voir Club ELARUSH / À vie)",
         };
         public static readonly string[] PassPerksEn =
         {
+            "All 7 heroes (including MYTHIC Elaphe and Arsalan) and all 9 tracks open for 30 days",
             "Premium seasonal progression: exclusive season tiers and rewards earned by playing",
             "Premium seasonal missions for 30 days",
-            "All 5 heroes and all 9 tracks open for 30 days",
             "2x stars and gifts in runs for 30 days",
             "Season rewards already earned are kept after the pass ends",
             "No auto-renewal, nothing to cancel",
-            "Catalogue outfits, ad removal and premium radio not included (see Frost Club / Lifetime)",
+            "Outfits, ad removal, premium radio and Paris/New York VIP tracks not included (see ELARUSH Club / Lifetime)",
         };
 
         /// <summary>Avantages Lifetime — tout le Club, définitivement,
         /// y compris les futurs héros/circuits/saisons, sans expiration.</summary>
         public static readonly string[] LifetimePerksFr =
         {
-            "Tout Frost Club, pour toujours : 5 héros, toutes les tenues, 9 circuits",
+            "Tout le Club ELARUSH, pour toujours : 7 héros dont Elaphe et Arsalan MYTHIQUES, toutes les tenues, 9 circuits + Paris et New York VIP",
             "Futurs héros, circuits et saisons inclus sans repayer",
             "Étoiles et cadeaux x2 en course, à vie",
             "Piste premium de progression saisonnière incluse chaque saison",
             "Aucune pub forcée + radios premium, à vie (pub volontaire +25 conservée)",
-            "Badge Frost Lifetime sur le profil",
+            "Badge ELARUSH à vie sur le profil",
             "Un seul paiement : aucun renouvellement, aucune expiration, rien à résilier",
         };
         public static readonly string[] LifetimePerksEn =
         {
-            "All of Frost Club, forever: 5 heroes, all outfits, 9 tracks",
+            "All of ELARUSH Club, forever: 7 heroes including MYTHIC Elaphe and Arsalan, all outfits, 9 tracks + Paris and New York VIP",
             "Future heroes, tracks and seasons included at no extra cost",
             "2x stars and gifts in runs, for life",
             "Premium seasonal progression track included every season",
             "No forced ads + premium radio, for life (voluntary +25 ad kept)",
-            "Frost Lifetime profile badge",
+            "ELARUSH Lifetime profile badge",
             "One single payment: no renewal, no expiry, nothing to cancel",
         };
 
@@ -328,9 +330,9 @@ namespace PereNoelDash
                 LifetimeFr = "Achat unique définitif", LifetimeEn = "One-time purchase (permanent)" },
             new SubscriptionComparatorRow {
                 LabelFr = "Héros + circuits", LabelEn = "Heroes + tracks",
-                ClubFr = "5 héros + 9 circuits", ClubEn = "5 heroes + 9 tracks",
-                PassFr = "5 héros + 9 circuits (30 j)", PassEn = "5 heroes + 9 tracks (30 days)",
-                LifetimeFr = "5 héros + 9 circuits + futurs, à vie", LifetimeEn = "5 heroes + 9 tracks + future ones, for life" },
+                ClubFr = "7 héros (dont Elaphe + Arsalan MYTHIQUES) + 9 circuits + Paris/New York VIP", ClubEn = "7 heroes (incl. MYTHIC Elaphe + Arsalan) + 9 tracks + Paris/New York VIP",
+                PassFr = "5 héros classiques + 9 circuits 30 j (MYTHIQUES et VIP non inclus)", PassEn = "5 classic heroes + 9 tracks for 30 days (MYTHIC heroes and VIP not included)",
+                LifetimeFr = "Elaphe + Arsalan, à vie + 7 héros + 9 circuits + Paris/New York VIP + futurs", LifetimeEn = "Elaphe + Arsalan, for life + 7 heroes + 9 tracks + Paris/New York VIP + future ones" },
             new SubscriptionComparatorRow {
                 LabelFr = "Tenues", LabelEn = "Outfits",
                 ClubFr = "Toutes incluses", ClubEn = "All included",
@@ -410,6 +412,11 @@ namespace PereNoelDash
         public bool IsPremium;
         public bool IsTest;            // droits issus d'une simulation locale
         public bool AllCharactersUnlocked;
+        /// <summary>Elaphe + Arsalan (MYTHIQUES) jouables : vrai pour
+        /// Club mensuel ou Lifetime actif (PAS le Season Pass) et
+        /// l'octroi OWNER TEST. Lu en direct à chaque sélection/course,
+        /// jamais persisté : expiration = reverrouillage immédiat.</summary>
+        public bool MythicHeroesUnlocked;
         public bool AllSkinsUnlocked;
         public bool AllTracksUnlocked;
         public float RewardMultiplier; // 2 en Premium, 1 sinon
@@ -538,6 +545,7 @@ namespace PereNoelDash
                     IsPremium = true,
                     IsTest = _state.IsTest,
                     AllCharactersUnlocked = true,
+                    MythicHeroesUnlocked = !isPass, // Club/Lifetime uniquement : le Season Pass (achat 30 j, pas un abonnement) n'ouvre ni mythiques ni VIP
                     // Pass : tenues et sans-pub réservés au Club/Lifetime.
                     AllSkinsUnlocked = !isPass,
                     AllTracksUnlocked = true,
@@ -571,12 +579,12 @@ namespace PereNoelDash
             // V4 : l'annuel legacy n'est plus vendu, même en simulation.
             if (planId == SubscriptionPlanId.PremiumYearly)
                 return BillingResult.Of(BillingResultCode.Error,
-                    "Formule annuelle retirée de la vente (V4) : Frost Club, Season Pass ou Lifetime.");
+                    "Formule annuelle retirée de la vente (V4) : Club ELARUSH, Pass de saison ou À vie.");
             // Lifetime actif : définitif. Aucune autre formule ne peut le
             // remplacer, le raccourcir ou le faire expirer.
             if (Entitlements.IsPremium && SubscriptionCatalog.IsLifetimePlan(_state.Plan))
                 return BillingResult.Of(BillingResultCode.AlreadyOwned,
-                    "Frost Lifetime déjà actif : droits définitifs, rien d'autre à acheter (TEST).");
+                    "ELARUSH à vie déjà actif : droits définitifs, rien d'autre à acheter (TEST).");
             if (Entitlements.IsPremium && _state.Plan == planId)
                 return BillingResult.Of(BillingResultCode.AlreadyOwned, "Déjà abonné à cette formule (TEST).");
 
@@ -610,7 +618,7 @@ namespace PereNoelDash
             // résiliation ne doit JAMAIS retirer des droits définitifs.
             if (SubscriptionCatalog.IsLifetimePlan(_state.Plan))
                 return BillingResult.Of(BillingResultCode.AlreadyOwned,
-                    "Frost Lifetime : achat unique définitif, rien à résilier, droits conservés à vie (TEST).");
+                    "ELARUSH à vie : achat unique définitif, rien à résilier, droits conservés à vie (TEST).");
             if (_state.Plan == SubscriptionPlanId.SeasonPass)
                 return BillingResult.Of(BillingResultCode.AlreadyOwned,
                     "Season Pass : aucun renouvellement, rien à résilier ; fin automatique après 30 jours (TEST).");
@@ -699,7 +707,7 @@ namespace PereNoelDash
         {
             if (SubscriptionCatalog.IsLifetimePlan(_state.Plan))
                 return BillingResult.Of(BillingResultCode.AlreadyOwned,
-                    "Frost Lifetime : aucun renouvellement, droits définitifs (TEST).");
+                    "ELARUSH à vie : aucun renouvellement, droits définitifs (TEST).");
             SubscriptionPlan plan = SubscriptionCatalog.Get(_state.Plan);
             // Renouvellement possible aussi depuis GracePeriod/OnHold :
             // c'est le paiement de rattrapage qui réactive les droits.
@@ -744,7 +752,7 @@ namespace PereNoelDash
                 return BillingResult.Of(BillingResultCode.NotOwned, "Aucun abonnement.");
             if (SubscriptionCatalog.IsLifetimePlan(_state.Plan))
                 return BillingResult.Of(BillingResultCode.AlreadyOwned,
-                    "Frost Lifetime n'expire jamais : expiration refusée (TEST).");
+                    "ELARUSH à vie n'expire jamais : expiration refusée (TEST).");
             _state.Status = (int)SubscriptionStatus.Expired;
             _state.AutoRenew = false;
             Log("expired", "Expiration simulée (TEST) ; droits Premium retirés.");
@@ -982,6 +990,13 @@ namespace PereNoelDash
         }
         /// <summary>Lifetime actif : droits définitifs, jamais expirés.</summary>
         public static bool IsLifetime { get { return Entitlements.IsLifetime; } }
+        /// <summary>Elaphe/Arsalan jouables maintenant (droit actif
+        /// Club/Pass/Lifetime/TEST). À relire à chaque sélection et
+        /// chaque départ de course : jamais mis en cache côté héros.</summary>
+        public static bool HasMythicHeroes
+        {
+            get { return Entitlements.MythicHeroesUnlocked; }
+        }
         /// <summary>Piste premium de progression saisonnière (3 offres).</summary>
         public static bool HasSeasonPremiumTrack
         {

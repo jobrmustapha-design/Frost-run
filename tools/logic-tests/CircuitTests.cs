@@ -10,14 +10,16 @@ public static class CircuitTests
     {
         Console.WriteLine("== Circuits / météo V2.0 ==");
 
-        // 9 circuits, définitions alignées sur l'enum.
-        check("9 circuits au catalogue", GameCatalog.Tracks.Length == 9);
+        // 11 circuits (9 progression + Paris/NY VIP), alignés sur l'enum.
+        check("11 circuits au catalogue", GameCatalog.Tracks.Length == 11);
         bool aligned = true;
-        for (int i = 0; i < 9; i++)
+        for (int i = 0; i < 11; i++)
             if (GameCatalog.Tracks[i].Id != (TrackId)i) aligned = false;
         check("définitions alignées sur TrackId", aligned);
-        check("ordre d'affichage = 9 circuits distincts",
-            CircuitCatalog.DisplayOrder.Length == 9);
+        check("ordre d'affichage = 11 circuits distincts",
+            CircuitCatalog.DisplayOrder.Length == 11
+            && CircuitCatalog.DisplayOrder[9] == TrackId.Paris
+            && CircuitCatalog.DisplayOrder[10] == TrackId.NewYork);
 
         // RÈGLE ABSOLUE : neige uniquement glace + village en Auto.
         foreach (TrackId track in Enum.GetValues(typeof(TrackId)))
@@ -42,6 +44,14 @@ public static class CircuitTests
             .Precipitation == PrecipitationType.Mist);
         check("île = pluie (averses)", EnvironmentZones.GetTrackWeather(TrackId.TropicalIsland)
             .Precipitation == PrecipitationType.Rain);
+        check("Paris = pétales dorés, jamais de neige",
+            EnvironmentZones.GetTrackWeather(TrackId.Paris).Precipitation
+                == PrecipitationType.Pollen
+            && !CircuitCatalog.SnowAllowed(TrackId.Paris));
+        check("New York = jour dégagé, jamais de neige",
+            EnvironmentZones.GetTrackWeather(TrackId.NewYork).Precipitation
+                == PrecipitationType.None
+            && !CircuitCatalog.SnowAllowed(TrackId.NewYork));
 
         // Occasionnel : village et île ont des périodes sans précipitation.
         bool villageDry = false, villageSnowy = false;
@@ -104,7 +114,7 @@ public static class CircuitTests
         bool allUnlocked = true;
         foreach (TrackId track in Enum.GetValues(typeof(TrackId)))
             if (!CircuitCatalog.IsUnlocked(track)) allUnlocked = false;
-        check("mode TEST : 9 circuits débloqués", allUnlocked);
+        check("mode TEST : 11 circuits débloqués", allUnlocked);
         CircuitCatalog.OwnerTestMode = null;
 
         // Circuit désactivé OWNER.
@@ -160,6 +170,68 @@ public static class CircuitTests
         check("météo zone tunnel atténuée",
             EnvironmentZones.GetZoneWeather(TrackId.IceKingdom, EnvironmentZone.IceTunnel)
                 .Intensity < 0.5f);
+
+        // ---- Circuits VIP Paris/NY : Club/Lifetime uniquement ----
+        SaveManager.ResetAll();
+        PremiumAccess.Bind(null);
+        check("Paris/NY sont VIP", CircuitCatalog.IsVip(TrackId.Paris)
+            && CircuitCatalog.IsVip(TrackId.NewYork)
+            && !CircuitCatalog.IsVip(TrackId.VolcanoKingdom));
+        check("VIP verrouillés sans abonnement",
+            !CircuitCatalog.IsUnlocked(TrackId.Paris)
+            && !CircuitCatalog.IsUnlocked(TrackId.NewYork));
+        check("VIP jamais déblocables par progression",
+            !CircuitCatalog.IsUnlockedByProgression(
+                CircuitCatalog.Get(TrackId.Paris), 999999, 999999f)
+            && !CircuitCatalog.IsUnlockedByProgression(
+                CircuitCatalog.Get(TrackId.NewYork), 999999, 999999f));
+        check("sélection VIP refusée sans abonnement",
+            !CircuitCatalog.TrySelect(TrackId.Paris));
+        // Un 9/10 figé en sauvegarde (outil QA) n'ouvre pas un VIP.
+        SaveManager.Data.UnlockedCircuits.Add((int)TrackId.Paris);
+        check("VIP non ouvert par la sauvegarde figée",
+            !CircuitCatalog.IsUnlocked(TrackId.Paris));
+        SaveManager.Data.UnlockedCircuits.Remove((int)TrackId.Paris);
+        // Season Pass : ouvre la progression, PAS les VIP.
+        DateTime vipClock = new DateTime(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+        var passSvc = new LocalSimulatedSubscriptionService(null, () => vipClock);
+        PremiumAccess.Bind(passSvc);
+        passSvc.Subscribe(SubscriptionPlanId.SeasonPass, withTrial: false);
+        check("Pass : circuits progression ouverts, VIP toujours verrouillés",
+            CircuitCatalog.IsUnlocked(TrackId.VolcanoKingdom)
+            && !CircuitCatalog.IsUnlocked(TrackId.Paris)
+            && !CircuitCatalog.IsUnlocked(TrackId.NewYork));
+        // Club mensuel : VIP ouverts, sélection + record persistés.
+        var clubSvc = new LocalSimulatedSubscriptionService(null, () => vipClock);
+        PremiumAccess.Bind(clubSvc);
+        clubSvc.Subscribe(SubscriptionPlanId.PremiumMonthly, withTrial: false);
+        check("Club : Paris/NY débloqués", CircuitCatalog.IsUnlocked(TrackId.Paris)
+            && CircuitCatalog.IsUnlocked(TrackId.NewYork));
+        check("Club : sélection Paris persistée",
+            CircuitCatalog.TrySelect(TrackId.Paris)
+            && CircuitCatalog.SelectedTrack == TrackId.Paris);
+        CircuitCatalog.RecordDistance(TrackId.Paris, 1500f);
+        check("record Paris enregistré (tableau 11)",
+            CircuitCatalog.BestDistanceOn(TrackId.Paris) >= 1500f);
+        CircuitCatalog.RefreshUnlocks();
+        check("VIP jamais figé par RefreshUnlocks",
+            !SaveManager.Data.UnlockedCircuits.Contains((int)TrackId.Paris)
+            && !SaveManager.Data.UnlockedCircuits.Contains((int)TrackId.NewYork));
+        // Expiration Club (service sans droit) : reverrouillage + repli.
+        PremiumAccess.Bind(new LocalSimulatedSubscriptionService(null, () => vipClock));
+        check("Club expiré : VIP reverrouillés, sélection en repli glace",
+            !CircuitCatalog.IsUnlocked(TrackId.Paris)
+            && CircuitCatalog.SelectedTrack == TrackId.IceKingdom);
+        // Lifetime : définitif.
+        var lifeSvc = new LocalSimulatedSubscriptionService(null, () => vipClock);
+        PremiumAccess.Bind(lifeSvc);
+        lifeSvc.Subscribe(SubscriptionPlanId.PremiumLifetime, withTrial: false);
+        check("Lifetime : Paris/NY débloqués définitivement",
+            CircuitCatalog.IsUnlocked(TrackId.Paris)
+            && CircuitCatalog.IsUnlocked(TrackId.NewYork)
+            && CircuitCatalog.TrySelect(TrackId.NewYork));
+        PremiumAccess.Bind(null);
+        SaveManager.ResetAll();
 
         SaveManager.ResetAll();
     }

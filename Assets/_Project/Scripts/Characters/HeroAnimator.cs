@@ -1402,12 +1402,51 @@ namespace PereNoelDash
                                 p.ForearmR = new Vector3(-62f, 0f, -16f);
                                 p.Beard = new Vector3(-6f + laugh * 9f, 0f, wave * 5f);
                                 break;
-                            default: // Niko : saut de victoire, double poing pompé, écharpe en fête.
-                                p.ArmL = new Vector3(-14f + crouch * 34f - hop * 12f, 0f, -142f + wave * 14f);
-                                p.ArmR = new Vector3(-14f + crouch * 34f - hop * 12f, 0f, 142f - wave * 14f);
-                                p.Accessory = new Vector3(-22f + wave * 16f, wave * 10f, wave * 18f);
-                                p.LegL = new Vector3(-34f * hop - crouch * 24f, 0f, -9f);
-                                p.ShinL = new Vector3(52f * hop + crouch * 36f, 0f, 0f);
+                            default:
+                                if ((int)Character == 5)
+                                {
+                                    // Elaphe (planche saut) : bras ouverts en
+                                    // V, une jambe repliée, queue de cheval
+                                    // qui fouette, tête penchée joyeuse.
+                                    p.ArmL = new Vector3(-10f, 0f, -152f + wave * 12f);
+                                    p.ArmR = new Vector3(-10f, 0f, 152f - wave * 12f);
+                                    p.ForearmL = new Vector3(-8f, 0f, wave * 14f);
+                                    p.ForearmR = new Vector3(-8f, 0f, -wave * 14f);
+                                    p.Head = new Vector3(-12f, wave * 6f, 9f + wave * 5f);
+                                    p.LegL = new Vector3(-18f * hop - crouch * 20f, 0f, -10f);
+                                    p.LegR = new Vector3(26f * hop - crouch * 16f, 0f, 12f);
+                                    p.ShinL = new Vector3(30f * hop + crouch * 30f, 0f, 0f);
+                                    p.ShinR = new Vector3(74f * hop + crouch * 30f, 0f, 0f);
+                                    p.HairTail = new Vector3(-18f + wave * 16f, wave * 10f, wave * 20f);
+                                    p.Backpack = new Vector3(-6f + hop * 8f, 0f, wave * 7f);
+                                }
+                                else if ((int)Character == 6)
+                                {
+                                    // Arsalan (planche saut) : double poing
+                                    // au ciel, jambes écartées en comète,
+                                    // épi qui frétille.
+                                    p.ArmL = new Vector3(-16f * hop, 0f, -166f + crouch * 30f + wave * 8f);
+                                    p.ArmR = new Vector3(-16f * hop, 0f, 166f - crouch * 30f - wave * 8f);
+                                    p.ForearmL = new Vector3(-24f, 0f, 10f);
+                                    p.ForearmR = new Vector3(-24f, 0f, -10f);
+                                    p.Head = new Vector3(-15f + crouch * 6f, wave * 5f, wave * 4f);
+                                    p.LegL = new Vector3(-30f * hop - crouch * 22f, 0f, -14f);
+                                    p.LegR = new Vector3(20f * hop - crouch * 22f, 0f, 14f);
+                                    p.ShinL = new Vector3(46f * hop + crouch * 34f, 0f, 0f);
+                                    p.ShinR = new Vector3(58f * hop + crouch * 34f, 0f, 0f);
+                                    p.HairTail = new Vector3(-12f + wave * 18f, wave * 8f, wave * 16f);
+                                    p.Backpack = new Vector3(-6f + hop * 8f, 0f, wave * 7f);
+                                }
+                                else
+                                {
+                                    // Niko : saut de victoire, double poing
+                                    // pompé, écharpe en fête.
+                                    p.ArmL = new Vector3(-14f + crouch * 34f - hop * 12f, 0f, -142f + wave * 14f);
+                                    p.ArmR = new Vector3(-14f + crouch * 34f - hop * 12f, 0f, 142f - wave * 14f);
+                                    p.Accessory = new Vector3(-22f + wave * 16f, wave * 10f, wave * 18f);
+                                    p.LegL = new Vector3(-34f * hop - crouch * 24f, 0f, -9f);
+                                    p.ShinL = new Vector3(52f * hop + crouch * 36f, 0f, 0f);
+                                }
                                 break;
                         }
                     }

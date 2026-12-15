@@ -280,6 +280,8 @@ namespace PereNoelDash
                         case TrackId.NeonCity: return "barrière laser";
                         case TrackId.Jungle: return "tronc moussu";
                         case TrackId.GoldenDesert: return "rocher du désert";
+                        case TrackId.Paris: return "barrière de chantier parisienne";
+                        case TrackId.NewYork: return "barrière de travaux";
                         default: return "barrière givrée";
                     }
                 case ObstacleKind.GiftCrates: return "caisses de cadeaux";
@@ -287,6 +289,8 @@ namespace PereNoelDash
                     return track == TrackId.TropicalIsland ? "palmier tombé"
                         : track == TrackId.NeonCity ? "poutre tombée"
                         : track == TrackId.VolcanoKingdom ? "pilier de basalte"
+                        : track == TrackId.Paris ? "platane tombé"
+                        : track == TrackId.NewYork ? "poteau tombé"
                         : "sapin tombé";
                 case ObstacleKind.IceBlocks:
                     switch (track)
@@ -298,6 +302,8 @@ namespace PereNoelDash
                         case TrackId.TropicalIsland: return "caisses du port";
                         case TrackId.NeonCity: return "blocs holographiques";
                         case TrackId.FantasyMountains: return "blocs de cristal";
+                        case TrackId.Paris: return "blocs de pierre taillée";
+                        case TrackId.NewYork: return "blocs de béton";
                         default: return "blocs de glace";
                     }
                 case ObstacleKind.SlideArch:
@@ -311,6 +317,8 @@ namespace PereNoelDash
                         case TrackId.NeonCity: return "enseigne néon";
                         case TrackId.Jungle: return "arche de lianes";
                         case TrackId.GoldenDesert: return "arche de pierre";
+                        case TrackId.Paris: return "auvent de café";
+                        case TrackId.NewYork: return "panneau d'avenue";
                         default: return "branche givrée";
                     }
                 case ObstacleKind.Snowman:
@@ -324,6 +332,8 @@ namespace PereNoelDash
                         case TrackId.NeonCity: return "drone de sécurité";
                         case TrackId.Jungle: return "plante carnivore";
                         case TrackId.GoldenDesert: return "chariot de marché";
+                        case TrackId.Paris: return "kiosque parisien";
+                        case TrackId.NewYork: return "taxi jaune";
                         default: return "bonhomme de neige";
                     }
                 case ObstacleKind.GiantSnowball:
@@ -336,6 +346,8 @@ namespace PereNoelDash
                         case TrackId.Jungle: return "boule de lianes";
                         case TrackId.EnchantedForest: return "boule de mousse";
                         case TrackId.FantasyMountains: return "boule de roche";
+                        case TrackId.Paris: return "boule de pierre roulante";
+                        case TrackId.NewYork: return "boule de béton roulante";
                         default: return "boule de neige géante";
                     }
                 case ObstacleKind.IceWall:
@@ -348,6 +360,8 @@ namespace PereNoelDash
                         case TrackId.TropicalIsland: return "palissade du port";
                         case TrackId.NeonCity: return "mur holographique";
                         case TrackId.FantasyMountains: return "mur de cristal";
+                        case TrackId.Paris: return "mur de pierre parisien";
+                        case TrackId.NewYork: return "mur de béton";
                         default: return "mur de glace";
                     }
                 case ObstacleKind.Wagon: return "wagon de Noël";
@@ -376,6 +390,8 @@ namespace PereNoelDash
                         case TrackId.NeonCity: return "security drone";
                         case TrackId.Jungle: return "carnivorous plant";
                         case TrackId.GoldenDesert: return "market cart";
+                        case TrackId.Paris: return "Paris kiosk";
+                        case TrackId.NewYork: return "yellow cab";
                         default: return "snowman";
                     }
                 case ObstacleKind.GiantSnowball: return "giant ball";
@@ -576,6 +592,70 @@ namespace PereNoelDash
                 PrimitiveBuilder.Sphere(t, "RockSnow", new Vector3(-0.32f, 0.88f, 0f),
                     new Vector3(0.85f, 0.16f, 0.60f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
                     Vector3.zero, false);
+            }
+            else if (track == TrackId.Paris)
+            {
+                // Barrière de chantier parisienne : lisses rayées rouge/blanc,
+                // pieds lestés, lanterne dorée (aucun texte sur obstacle).
+                Material red = PrimitiveBuilder.MatHex(0xC93A47);
+                Material cream = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    PrimitiveBuilder.Box(t, "BarrierFoot",
+                        new Vector3(side * 0.88f, 0.09f, 0f),
+                        new Vector3(0.34f, 0.18f, 0.62f),
+                        MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0x9A8B76)));
+                    PrimitiveBuilder.Cylinder(t, "BarrierPost",
+                        new Vector3(side * 0.88f, 0.52f, 0f), 0.055f, 0.95f,
+                        PrimitiveBuilder.MatHex(0x2E3A3A), Vector3.zero, false);
+                    PrimitiveBuilder.Sphere(t, "BarrierLamp",
+                        new Vector3(side * 0.88f, 1.06f, -0.08f), 0.15f,
+                        MaterialLibrary.Get(DesignSystem.Hex(0xFFD98A), 1.9f),
+                        Vector3.zero, false);
+                }
+                for (int i = 0; i < 6; i++)
+                {
+                    PrimitiveBuilder.Box(t, "BarrierStripe",
+                        new Vector3(-0.80f + i * 0.32f, 0.68f, -0.05f),
+                        new Vector3(0.30f, 0.34f, 0.07f),
+                        i % 2 == 0 ? red : cream, new Vector3(0f, 0f, 18f), false);
+                }
+                PrimitiveBuilder.Box(t, "BarrierRailLow", new Vector3(0f, 0.34f, 0f),
+                    new Vector3(1.86f, 0.10f, 0.06f),
+                    MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0xA8763E)),
+                    Vector3.zero, false);
+            }
+            else if (track == TrackId.NewYork)
+            {
+                // Barrière de travaux d'avenue : panneaux orange rayés,
+                // cônes de chantier génériques aux extrémités.
+                Material orange = PrimitiveBuilder.MatHex(0xE86A2A);
+                Material cream = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
+                PrimitiveBuilder.Box(t, "WorkBarrier", new Vector3(0f, 0.58f, 0f),
+                    new Vector3(1.92f, 0.62f, 0.16f), orange);
+                for (int i = 0; i < 5; i++)
+                {
+                    PrimitiveBuilder.Box(t, "WorkStripe",
+                        new Vector3(-0.76f + i * 0.38f, 0.58f, -0.10f),
+                        new Vector3(0.20f, 0.72f, 0.04f), cream,
+                        new Vector3(0f, 0f, 32f), false);
+                }
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    PrimitiveBuilder.Cone(t, "WorkCone",
+                        new Vector3(side * 0.92f, 0.34f, -0.28f), 0.24f, 0.68f,
+                        orange, Vector3.zero, false);
+                    PrimitiveBuilder.Cylinder(t, "WorkConeBand",
+                        new Vector3(side * 0.92f, 0.38f, -0.28f), 0.155f, 0.14f,
+                        cream, Vector3.zero, false);
+                    PrimitiveBuilder.Box(t, "WorkConeBase",
+                        new Vector3(side * 0.92f, 0.04f, -0.28f),
+                        new Vector3(0.52f, 0.08f, 0.52f), orange, Vector3.zero, false);
+                    PrimitiveBuilder.Sphere(t, "WorkBeacon",
+                        new Vector3(side * 0.72f, 0.98f, -0.06f), 0.13f,
+                        MaterialLibrary.GetPulsing(DesignSystem.Hex(0xFF9F1C),
+                            side, 2.0f), Vector3.zero, false);
+                }
             }
             else // Désert : rocher
             {
@@ -815,6 +895,62 @@ namespace PereNoelDash
                         new Vector3(-0.72f + i * 0.48f, 1.14f, -0.12f), 0.10f, 0.40f,
                         MaterialLibrary.GetTransparent(new Color(0.55f, 0.90f, 1f, 0.85f), 1f),
                         new Vector3(0f, 0f, 180f), false);
+            }
+            else if (track == TrackId.Paris)
+            {
+                // Auvent de café bas : on glisse dessous (bas ≈ 1,08).
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    PrimitiveBuilder.Cylinder(t, "CafePost",
+                        new Vector3(side * 1.0f, 0.80f, 0f), 0.06f, 1.60f,
+                        PrimitiveBuilder.MatHex(0x2E3A3A));
+                    PrimitiveBuilder.Sphere(t, "CafePostBall",
+                        new Vector3(side * 1.0f, 1.66f, 0f), 0.13f,
+                        MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.6f),
+                        Vector3.zero, false);
+                }
+                for (int i = 0; i < 6; i++)
+                {
+                    PrimitiveBuilder.Box(t, "AwningStripe",
+                        new Vector3(-0.86f + i * 0.345f, 1.42f, 0f),
+                        new Vector3(0.345f, 0.62f, 0.55f),
+                        PrimitiveBuilder.MatHex(i % 2 == 0 ? 0xA8323E : 0xFFF3DC),
+                        new Vector3(16f, 0f, 0f), false);
+                }
+                PrimitiveBuilder.Box(t, "AwningValance", new Vector3(0f, 1.13f, -0.30f),
+                    new Vector3(2.08f, 0.16f, 0.05f),
+                    PrimitiveBuilder.MatHex(0xA8323E), Vector3.zero, false);
+                for (int i = 0; i < 7; i++)
+                    PrimitiveBuilder.Sphere(t, "AwningBulb",
+                        new Vector3(-0.90f + i * 0.30f, 1.04f, -0.32f), 0.085f,
+                        MaterialLibrary.Get(DesignSystem.Hex(0xFFD98A), 1.8f),
+                        Vector3.zero, false);
+            }
+            else if (track == TrackId.NewYork)
+            {
+                // Panneau d'avenue générique bas : caisson jaune/noir sans texte.
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    PrimitiveBuilder.Box(t, "SignPost",
+                        new Vector3(side * 1.0f, 0.80f, 0f),
+                        new Vector3(0.14f, 1.60f, 0.16f),
+                        PrimitiveBuilder.MatHex(0x2B3442));
+                }
+                PrimitiveBuilder.RoundedBox(t, "AvenueSign", new Vector3(0f, 1.42f, 0f),
+                    new Vector3(2.08f, 0.66f, 0.18f), 0.06f,
+                    MaterialLibrary.Get(DesignSystem.Hex(0xFFC61A), 0.55f));
+                for (int i = 0; i < 4; i++)
+                {
+                    PrimitiveBuilder.Box(t, "SignChecker",
+                        new Vector3(-0.78f + i * 0.52f, 1.42f, -0.11f),
+                        new Vector3(0.40f, 0.40f, 0.04f),
+                        i % 2 == 0 ? PrimitiveBuilder.MatHex(0x1E1E24)
+                                   : PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                        new Vector3(0f, 0f, 45f), false);
+                }
+                PrimitiveBuilder.Box(t, "SignBorder", new Vector3(0f, 1.10f, -0.10f),
+                    new Vector3(2.08f, 0.07f, 0.04f),
+                    PrimitiveBuilder.MatHex(0x1E1E24), Vector3.zero, false);
             }
             else // Désert : arche de pierre
             {
@@ -1115,6 +1251,78 @@ namespace PereNoelDash
                     MaterialLibrary.GetTransparent(new Color(0.55f, 0.90f, 1f, 0.85f), 1f),
                     new Vector3(0f, 0f, 14f), false);
             }
+            else if (track == TrackId.Paris)
+            {
+                // Kiosque parisien plein voie : colonne verte, dôme, affiches.
+                Material green = MaterialLibrary.GetSurface(
+                    PrimitiveBuilder.Hex(0x1E5B4A), 0.5f, 0.2f);
+                PrimitiveBuilder.Cylinder(t, "KioskBody", new Vector3(0f, 1.05f, 0f),
+                    0.78f, 2.1f, green);
+                PrimitiveBuilder.Cylinder(t, "KioskBase", new Vector3(0f, 0.14f, 0f),
+                    0.92f, 0.28f, PrimitiveBuilder.MatHex(0x2B2B33), Vector3.zero, false);
+                PrimitiveBuilder.Sphere(t, "KioskDome", new Vector3(0f, 2.28f, 0f),
+                    new Vector3(1.80f, 1.10f, 1.80f), green, Vector3.zero, false);
+                PrimitiveBuilder.Sphere(t, "KioskFinial", new Vector3(0f, 3.02f, 0f),
+                    0.24f, MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.7f),
+                    Vector3.zero, false);
+                int[] posterColors = { 0xFF8A5A, 0x43C8FF, 0xFFD166 };
+                for (int i = 0; i < 3; i++)
+                {
+                    float a = -0.7f + i * 0.7f;
+                    PrimitiveBuilder.Box(t, "KioskPoster",
+                        new Vector3(Mathf.Sin(a) * 0.80f, 1.12f, -Mathf.Cos(a) * 0.80f),
+                        new Vector3(0.72f, 1.35f, 0.05f),
+                        MaterialLibrary.Get(DesignSystem.Hex(posterColors[i]), 0.55f),
+                        new Vector3(0f, a * Mathf.Rad2Deg, 0f), false);
+                }
+            }
+            else if (track == TrackId.NewYork)
+            {
+                // Taxi jaune plein voie (face joueur) : carrosserie, damier,
+                // enseigne de toit sans texte, phares allumés.
+                Material yellow = MaterialLibrary.GetSurface(
+                    PrimitiveBuilder.Hex(0xFFC61A), 0.72f, 0.05f, 0.06f);
+                Material glass = MaterialLibrary.GetSurface(
+                    PrimitiveBuilder.Hex(0x2E4A66), 0.92f, 0.1f, 0.10f);
+                Material black = PrimitiveBuilder.MatHex(0x1E1E24);
+                PrimitiveBuilder.RoundedBox(t, "CabBody", new Vector3(0f, 0.62f, 0.35f),
+                    new Vector3(1.86f, 0.78f, 2.6f), 0.18f, yellow);
+                PrimitiveBuilder.RoundedBox(t, "CabCabin", new Vector3(0f, 1.32f, 0.55f),
+                    new Vector3(1.62f, 0.68f, 1.7f), 0.15f, glass);
+                PrimitiveBuilder.RoundedBox(t, "CabRoof", new Vector3(0f, 1.70f, 0.55f),
+                    new Vector3(1.66f, 0.14f, 1.66f), 0.05f, yellow, Vector3.zero, false);
+                PrimitiveBuilder.RoundedBox(t, "CabSign", new Vector3(0f, 1.94f, 0.55f),
+                    new Vector3(0.82f, 0.34f, 0.34f), 0.06f,
+                    MaterialLibrary.Get(DesignSystem.Hex(0xFFF3C4), 1.2f),
+                    Vector3.zero, false);
+                for (int i = 0; i < 6; i++)
+                {
+                    PrimitiveBuilder.Box(t, "CabChecker",
+                        new Vector3(-0.78f + i * 0.31f, 0.52f, -0.97f),
+                        new Vector3(0.29f, 0.20f, 0.04f),
+                        i % 2 == 0 ? black
+                                   : PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+                        Vector3.zero, false);
+                }
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    PrimitiveBuilder.Sphere(t, "CabHeadlight",
+                        new Vector3(side * 0.62f, 0.78f, -0.98f),
+                        new Vector3(0.38f, 0.26f, 0.10f),
+                        MaterialLibrary.Get(DesignSystem.Hex(0xFFF6D8), 1.8f),
+                        Vector3.zero, false);
+                    PrimitiveBuilder.Cylinder(t, "CabWheel",
+                        new Vector3(side * 0.86f, 0.36f, -0.55f), 0.36f, 0.26f,
+                        black, new Vector3(0f, 0f, 90f), false);
+                    PrimitiveBuilder.Cylinder(t, "CabWheelBack",
+                        new Vector3(side * 0.86f, 0.36f, 1.25f), 0.36f, 0.26f,
+                        black, new Vector3(0f, 0f, 90f), false);
+                }
+                PrimitiveBuilder.Box(t, "CabGrille", new Vector3(0f, 0.62f, -0.99f),
+                    new Vector3(0.76f, 0.30f, 0.06f), black, Vector3.zero, false);
+                PrimitiveBuilder.Box(t, "CabBumper", new Vector3(0f, 0.30f, -1.0f),
+                    new Vector3(1.92f, 0.22f, 0.16f), black, Vector3.zero, false);
+            }
             else // Désert : chariot de marché
             {
                 Material wood = PrimitiveBuilder.MatHex(0x8B5E34);
@@ -1166,6 +1374,16 @@ namespace PereNoelDash
                     surface = PrimitiveBuilder.MatHex(0xE7B958);
                     trim = MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.4f);
                     side = PrimitiveBuilder.MatHex(0xC98F3D);
+                    break;
+                case TrackId.Paris: // rampe de quai pierre + doré
+                    surface = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xC4B096));
+                    trim = MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 0.6f);
+                    side = PrimitiveBuilder.MatHex(0x5A6B7E);
+                    break;
+                case TrackId.NewYork: // rampe d'avenue asphalte + jaune
+                    surface = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0x4A5462));
+                    trim = PrimitiveBuilder.MatHex(0xFFC61A);
+                    side = PrimitiveBuilder.MatHex(0x2B3442);
                     break;
                 default: // glace : traîneau-rampe
                     surface = PrimitiveBuilder.MatHex(0xBFE9FF);
@@ -1322,6 +1540,23 @@ namespace PereNoelDash
                         BlockSolid = MaterialLibrary.Get(DesignSystem.Hex(0xFF4FD8), 1.6f),
                         Cap = MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.2f),
                         Accent = DesignSystem.Hex(0xFF4FD8), Snowy = false,
+                    };
+                case TrackId.Paris: // pierre taillée, zinc, doré (jamais neigeux)
+                    return new ObstaclePalette
+                    {
+                        Block = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xD8C49C)),
+                        BlockSolid = MaterialLibrary.GetSurface(
+                            PrimitiveBuilder.Hex(0x5A6B7E), 0.55f, 0.25f),
+                        Cap = PrimitiveBuilder.MatHex(0xC9A86A),
+                        Accent = DesignSystem.PremiumGold, Snowy = false,
+                    };
+                case TrackId.NewYork: // béton d'avenue, jaune taxi
+                    return new ObstaclePalette
+                    {
+                        Block = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0x8A94A6)),
+                        BlockSolid = PrimitiveBuilder.MatHex(0xFFC61A),
+                        Cap = PrimitiveBuilder.MatHex(0x5A6470),
+                        Accent = DesignSystem.Hex(0xFFC61A), Snowy = false,
                     };
                 case TrackId.FantasyMountains:
                     return new ObstaclePalette

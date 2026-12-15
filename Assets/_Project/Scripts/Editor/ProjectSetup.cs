@@ -8,6 +8,7 @@
 using System;
 using System.IO;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -242,20 +243,31 @@ namespace PereNoelDash.Editor
                     "Assets/_Project/Art/Identity/adaptive_foreground_432.png");
                 var bg = AssetDatabase.LoadAssetAtPath<Texture2D>(
                     "Assets/_Project/Art/Identity/adaptive_background_432.png");
-                PlatformIcon[] platformIcons =
-                    PlayerSettings.GetPlatformIcons(BuildTargetGroup.Android);
-                foreach (PlatformIcon platformIcon in platformIcons)
+                // API Unity 6 : un appel par type d'icône Android.
+                var kinds = new[]
                 {
-                    if (platformIcon.kind == UnityEditor.Android.AndroidPlatformIconKind.Adaptive
-                        && fg != null && bg != null)
-                        platformIcon.SetTextures(fg, bg);
-                    else if (platformIcon.kind == UnityEditor.Android.AndroidPlatformIconKind.Round
-                             && round != null)
-                        platformIcon.SetTextures(round);
-                    else
-                        platformIcon.SetTextures(icon);
+                    UnityEditor.Android.AndroidPlatformIconKind.Legacy,
+                    UnityEditor.Android.AndroidPlatformIconKind.Round,
+                    UnityEditor.Android.AndroidPlatformIconKind.Adaptive,
+                };
+                foreach (var kind in kinds)
+                {
+                    PlatformIcon[] platformIcons = PlayerSettings
+                        .GetPlatformIcons(UnityEditor.Build.NamedBuildTarget.Android, kind);
+                    foreach (PlatformIcon platformIcon in platformIcons)
+                    {
+                        if (kind == UnityEditor.Android.AndroidPlatformIconKind.Adaptive
+                            && fg != null && bg != null)
+                            platformIcon.SetTextures(fg, bg);
+                        else if (kind == UnityEditor.Android.AndroidPlatformIconKind.Round
+                                 && round != null)
+                            platformIcon.SetTextures(round);
+                        else
+                            platformIcon.SetTextures(icon);
+                    }
+                    PlayerSettings.SetPlatformIcons(
+                        UnityEditor.Build.NamedBuildTarget.Android, kind, platformIcons);
                 }
-                PlayerSettings.SetPlatformIcons(BuildTargetGroup.Android, platformIcons);
                 PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.iOS, new[] { icon }, IconKind.Any);
             }
             else

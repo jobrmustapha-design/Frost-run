@@ -1,9 +1,9 @@
-# 🎅 FROST RUN — Endless Adventure (Unity 3D)
+# ELARUSH — Endless Runner (Unity 3D)
 
 Endless runner 3D cartoon premium (3 voies, swipe/saut/glissade), développé
 avec **Unity 6.3 LTS (6000.3.30f1)**, **URP**, C#, pour **Android et iOS**.
-Version **4.0.1** (versionCode 9) : 5 héros jouables (Niko, Santa, Zia,
-Kai, Amira), poursuite par Givre avec règle « une erreur », 9 circuits,
+Version **4.1.0** (versionCode 11) : 7 héros jouables (Elaphe et Arsalan MYTHIQUES abonnement, Niko, Santa, Zia,
+Kai, Amira), poursuite par Givre avec règle « une erreur », 11 circuits dont Paris/New York VIP,
 boutique/abonnements TEST, pub récompensée volontaire AdMob +25 étoiles
 (aucun interstitiel), dashboard OWNER.
 

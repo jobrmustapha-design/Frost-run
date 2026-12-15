@@ -31,6 +31,9 @@
     <Compile Include="RadioTests.cs" />
     <Compile Include="NonRegression401Tests.cs" />
     <Compile Include="Economy401Tests.cs" />
+    <Compile Include="ElapheArsalanTests.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/HeroPowerLogic.cs" />
+    <Compile Include="VipHeroesTests.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/TutorialBadgeLogic.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Services/RadioCatalog.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Meta/MetaConfig.cs" />

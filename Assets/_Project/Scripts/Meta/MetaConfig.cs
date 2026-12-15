@@ -33,7 +33,7 @@ namespace PereNoelDash
     /// <summary>Un produit de la config prix. Prix en centimes USD (indicatif).</summary>
     public class MetaProduct
     {
-        public string Id;                 // futur identifiant store, ex. "frost_remove_ads"
+        public string Id;                 // futur identifiant store, ex. "elarush_remove_ads"
         public MetaProductKind Kind;
         public string NameFr;
         public string NameEn;
@@ -204,7 +204,7 @@ namespace PereNoelDash
         public static readonly MetaProduct[] Products =
         {
             new MetaProduct {
-                Id = "frost_starter_pack", Kind = MetaProductKind.StarterPack,
+                Id = "elarush_starter_pack", Kind = MetaProductKind.StarterPack,
                 NameFr = "Pack de démarrage", NameEn = "Starter Pack",
                 DescFr = "800 étoiles + 60 cadeaux + traîneau Lutin : de quoi débloquer Zia. Une seule fois.",
                 DescEn = "800 stars + 60 gifts + Elf Sled: enough to unlock Zia. One time only.",
@@ -212,32 +212,32 @@ namespace PereNoelDash
                 GrantStars = 800, GrantGifts = 60, GrantSledId = "sled_elf",
                 OneTimeOnly = true },
             new MetaProduct {
-                Id = "frost_remove_ads", Kind = MetaProductKind.RemoveAds,
+                Id = "elarush_remove_ads", Kind = MetaProductKind.RemoveAds,
                 NameFr = "Suppression des pubs", NameEn = "Remove Ads",
                 DescFr = "Plus aucune pub forcée, pour toujours. Les pubs récompensées volontaires restent disponibles.",
                 DescEn = "No forced ads, forever. Voluntary rewarded ads stay available.",
                 PriceUsdCents = 499, DurationDays = 0 },
             new MetaProduct {
-                Id = "frost_season_pass_30d", Kind = MetaProductKind.SeasonPass,
+                Id = "elarush_season_pass_30d", Kind = MetaProductKind.SeasonPass,
                 NameFr = "Pass de saison (30 jours)", NameEn = "Season Pass (30 days)",
-                DescFr = "Progression saisonnière premium + 5 héros et 9 circuits pendant 30 jours, étoiles x2. Sans renouvellement, tenues du catalogue non incluses.",
-                DescEn = "Premium seasonal progression + all 5 heroes and 9 tracks for 30 days, 2x stars. No auto-renewal, catalogue outfits not included.",
+                DescFr = "Progression saisonnière premium + 5 héros classiques et 9 circuits pendant 30 jours, étoiles x2. Sans renouvellement ; Elaphe/Arsalan MYTHIQUES, tenues et circuits VIP Paris/New York non inclus (Club ou À vie).",
+                DescEn = "Premium seasonal progression + all 7 heroes including MYTHIC Elaphe and Arsalan and 9 tracks for 30 days, 2x stars. No auto-renewal, outfits and Paris/New York VIP tracks not included.",
                 PriceUsdCents = 599, DurationDays = 30,
                 // Fusion 3.1 : référence prix uniquement, vendu dans la
                 // boutique principale (onglet Club) via SubscriptionCatalog.
                 GrantStars = 0, GrantGifts = 0 },
             new MetaProduct {
-                Id = "frost_club_monthly", Kind = MetaProductKind.ClubMonthly,
-                NameFr = "Club Frost — mensuel", NameEn = "Club Frost — Monthly",
-                DescFr = "Les 5 héros, toutes les tenues, les 9 circuits, étoiles x2, aucune pub forcée (la pub volontaire +25 reste disponible). Annulable à tout moment.",
-                DescEn = "All 5 heroes, all outfits, all 9 tracks, 2x stars, no forced ads (the voluntary +25 ad stays available). Cancel anytime.",
+                Id = "elarush_club_monthly", Kind = MetaProductKind.ClubMonthly,
+                NameFr = "Club ELARUSH — mensuel", NameEn = "ELARUSH Club — Monthly",
+                DescFr = "Les 7 héros dont Elaphe et Arsalan MYTHIQUES, toutes les tenues, les 9 circuits + Paris et New York VIP, étoiles x2, aucune pub forcée (la pub volontaire +25 reste disponible). Annulable à tout moment.",
+                DescEn = "All 7 heroes including MYTHIC Elaphe and Arsalan, all outfits, the 9 tracks + Paris and New York VIP, 2x stars, no forced ads (the voluntary +25 ad stays available). Cancel anytime.",
                 PriceUsdCents = 349, DurationDays = 30,
                 GrantStars = 0, GrantGifts = 0 },
             new MetaProduct {
-                Id = "frost_premium_lifetime", Kind = MetaProductKind.Lifetime,
-                NameFr = "Frost Lifetime", NameEn = "Frost Lifetime",
-                DescFr = "Tout Frost Club pour toujours, futurs héros/circuits/saisons inclus. Un seul paiement de 19,99 € : pas un abonnement annuel, aucun renouvellement, droits jamais expirés.",
-                DescEn = "All of Frost Club forever, future heroes/tracks/seasons included. One single €19.99 payment: not a yearly subscription, no renewal, rights never expire.",
+                Id = "elarush_premium_lifetime", Kind = MetaProductKind.Lifetime,
+                NameFr = "ELARUSH à vie", NameEn = "ELARUSH Lifetime",
+                DescFr = "Tout le Club ELARUSH pour toujours, futurs héros/circuits/saisons inclus. Un seul paiement de 19,99 € : pas un abonnement annuel, aucun renouvellement, droits jamais expirés.",
+                DescEn = "All of ELARUSH Club forever, future heroes/tracks/seasons included. One single €19.99 payment: not a yearly subscription, no renewal, rights never expire.",
                 PriceUsdCents = 1999, DurationDays = 0,
                 // Vendu dans la boutique principale (onglet Club Premium)
                 // via SubscriptionCatalog, comme Club/Pass.
@@ -320,7 +320,7 @@ namespace PereNoelDash
         {
             new OnboardingStep {
                 Id = "welcome", Glyph = "★",
-                TitleFr = "Bienvenue sur Frost Run !", TitleEn = "Welcome to Frost Run!",
+                TitleFr = "Bienvenue sur ELARUSH !", TitleEn = "Welcome to ELARUSH!",
                 BodyFr = "Cours, distribue les cadeaux et sème le Givre qui te poursuit. 30 secondes pour tout comprendre.",
                 BodyEn = "Run, deliver gifts and shake off the Frost chasing you. 30 seconds to learn it all." },
             new OnboardingStep {
@@ -569,7 +569,7 @@ namespace PereNoelDash
                 BenefitsFr = new[] { "Confirmation avant échange", "Aucun argent réel" },
                 BenefitsEn = new[] { "Confirmation before exchange", "No real money" },
                 CostCoins = 750, GainGifts = 40 },
-            new ShopCardDefinition { Id = "frost_starter_pack", Category = ShopCategory.Currencies,
+            new ShopCardDefinition { Id = "elarush_starter_pack", Category = ShopCategory.Currencies,
                 NameFr = "Pack de démarrage", NameEn = "Starter Pack",
                 DescFr = "800 étoiles + 60 cadeaux + traîneau Lutin. Une seule fois. Simulation TEST tant que le billing n'est pas branché.",
                 DescEn = "800 stars + 60 gifts + Elf Sled. One time only. TEST simulation until store billing is connected.",

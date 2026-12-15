@@ -4,9 +4,9 @@ using UnityEngine;
 namespace PereNoelDash
 {
     public enum HeroId { Niko = 0, Zia = 1, Kai = 2, Amira = 3 }
-    // 9 circuits sélectionnables (V2.0). Les 4 premiers indices sont
-    // historiques (sauvegardes / surcharges OWNER existantes) : ne jamais
-    // les renuméroter, ajouter uniquement en fin d'enum.
+    // 11 circuits sélectionnables (9 V2.0 + 2 VIP ELARUSH). Les indices
+    // existants sont historiques (sauvegardes / surcharges OWNER) : ne
+    // jamais les renuméroter, ajouter uniquement en fin d'enum.
     public enum TrackId
     {
         IceKingdom = 0,       // Royaume de glace (neige)
@@ -18,6 +18,8 @@ namespace PereNoelDash
         TropicalIsland = 6,   // Île tropicale (soleil / averses)
         VolcanoKingdom = 7,   // Royaume volcanique (cendres / fumée)
         FantasyMountains = 8, // Montagnes fantastiques (brouillard / vent)
+        Paris = 9,            // Paris VIP (ELAPHE, crépuscule doré, sans neige)
+        NewYork = 10,         // New York VIP (ARSALAN, jour bleuté, sans neige)
     }
     public enum AbilityType { IceShield, Magnet, Grapple, Sprint }
     public enum ObstacleAction { Jump, Slide, Dodge, Ramp }
@@ -151,6 +153,17 @@ namespace PereNoelDash
                 MechanicFr = "Sommets et grottes : rafales de vent annoncées.", MechanicEn = "Peaks and caves: announced wind gusts.",
                 SkyColor = DesignSystem.Hex(0x2A3E6E), FogColor = DesignSystem.Hex(0x5A74A8), GroundColor = DesignSystem.Hex(0x6E7F5E),
                 LaneColor = DesignSystem.Hex(0xFFE9A8), AccentColor = DesignSystem.Hex(0x8FE3FF), SunColor = DesignSystem.Hex(0xFFE8C4), BaseSpeed = 12f, MaxSpeed = 28f, DayFactor = 0.45f },
+            // Circuits VIP ELARUSH (Club/Lifetime, voir CircuitCatalog) :
+            // Paris = crépuscule doré (DayFactor bas mais ciel chaud,
+            // jamais de neige), New York = plein jour bleuté.
+            new TrackDefinition { Id = TrackId.Paris, DisplayNameFr = "Paris", DisplayNameEn = "Paris",
+                MechanicFr = "Circuit VIP d'ELAPHE : quais de Seine, ponts et avenues haussmanniennes au crépuscule doré.", MechanicEn = "ELAPHE's VIP track: Seine quays, bridges and Haussmann avenues at golden dusk.",
+                SkyColor = DesignSystem.Hex(0x3A2A5E), FogColor = DesignSystem.Hex(0x8A5A6E), GroundColor = DesignSystem.Hex(0x6E5A52),
+                LaneColor = DesignSystem.Hex(0xFFE3B3), AccentColor = DesignSystem.PremiumGold, SunColor = DesignSystem.Hex(0xFFB36B), BaseSpeed = 12f, MaxSpeed = 27.5f, DayFactor = 0.35f },
+            new TrackDefinition { Id = TrackId.NewYork, DisplayNameFr = "New York", DisplayNameEn = "New York",
+                MechanicFr = "Circuit VIP d'ARSALAN : avenues, taxis jaunes et pont suspendu sous un jour bleuté.", MechanicEn = "ARSALAN's VIP track: avenues, yellow cabs and a suspension bridge in blue daylight.",
+                SkyColor = DesignSystem.Hex(0x2E6FB8), FogColor = DesignSystem.Hex(0x8FB8D8), GroundColor = DesignSystem.Hex(0x5A6470),
+                LaneColor = DesignSystem.Hex(0xFFF3C4), AccentColor = DesignSystem.Hex(0xFFC61A), SunColor = DesignSystem.Hex(0xFFF6E0), BaseSpeed = 12.5f, MaxSpeed = 28.5f, DayFactor = 0.9f },
         };
 
         public static HeroDefinition Hero(HeroId id) { return Heroes[(int)id]; }
