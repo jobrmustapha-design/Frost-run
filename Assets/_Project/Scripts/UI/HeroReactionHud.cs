@@ -82,6 +82,9 @@ namespace PereNoelDash
             DontDestroyOnLoad(go);
             go.AddComponent<HeroReactionHud>();
 
+            // PRODUCTION Android/iOS : capture QA fermée (argument
+            // injectable via l'intent ; le directeur octroie des héros).
+            if (!EnvironmentConfig.QaAutomationAllowed) return;
             string[] args = Environment.GetCommandLineArgs();
             for (int i = 0; i < args.Length; i++)
             {

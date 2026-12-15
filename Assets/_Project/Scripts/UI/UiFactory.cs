@@ -1392,7 +1392,10 @@ namespace PereNoelDash
             glossRt.anchorMax = Vector2.one;
             // Rentré latéral selon le rayon : sans masque, les coins
             // carrés du dégradé dépasseraient l'arrondi du panneau.
-            float inset = Mathf.Clamp(radius * 0.55f, 6f, 44f);
+            // Inset borné par la largeur : sur les petits onglets
+            // boutique le gloss devenait un rectangle gris centré (5.0.0).
+            float bw = rt.sizeDelta.x > 0f ? rt.sizeDelta.x : 360f;
+            float inset = Mathf.Min(Mathf.Clamp(radius * 0.55f, 6f, 44f), bw * 0.10f);
             glossRt.offsetMin = new Vector2(inset, 0f);
             glossRt.offsetMax = new Vector2(-inset, -6f);
             // Le sprite dégradé est opaque en bas : rotation 180°
@@ -1725,7 +1728,7 @@ namespace PereNoelDash
             // Aucun masque (le graphique de masque blanchissait les
             // boutons sur le player Linux), aucun voile plein cadre.
             AddBottomShadeGradient(rt, 0.20f, radius);
-            AddGlossGradient(rt, 0.22f, radius, 0.52f);
+            AddGlossGradient(rt, 0.15f, radius, 0.46f); // reflet adouci (chapeau gris sur onglets sombres)
             AddTopEdge(rt, radius, 0.5f);
 
             Text text = Label(rt, "Label", label, fontSize, labelColor);

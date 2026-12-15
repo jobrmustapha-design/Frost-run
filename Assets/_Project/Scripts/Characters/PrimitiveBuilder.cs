@@ -151,23 +151,37 @@ namespace PereNoelDash
         // légers que les primitives Unity (mêmes dimensions de référence :
         // sphère diamètre 1, cylindre/capsule rayon 0,5 et hauteur totale 2),
         // donc mêmes échelles, aucun collider à retirer.
+        // LOD par taille (audit perf 5.0.1) : la sphère 28 seg/18
+        // anneaux (~950 tris) servait aussi aux ornements de 0,15 m
+        // et aux éclats de pièce — un segment de décor mesuré à
+        // 180-340 k tris. Normales lisses partout : à taille égale
+        // sur écran, l'écart de silhouette des paliers bas est
+        // sub-pixel (<= 0,34 m : 16 seg ; <= 0,60 m : 22 seg ;
+        // au-delà : pleine résolution 5.0.0 inchangée, tête héros
+        // 0,68 m incluse). Même bbox, mêmes UV, meshes cachés.
+        private static int LodTier(float maxDim)
+        {
+            return maxDim <= 0.34f ? 2 : maxDim <= 0.60f ? 1 : 0;
+        }
+
         public static GameObject Sphere(Transform parent, string name, Vector3 pos, Vector3 size, Material mat,
             Vector3 euler = default(Vector3), bool castShadow = true)
         {
-            return SpawnMesh(SphereMesh(), parent, name, pos, size, mat, euler, castShadow);
+            float maxDim = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+            return SpawnMesh(SphereMesh(LodTier(maxDim)), parent, name, pos, size, mat, euler, castShadow);
         }
 
         public static GameObject Sphere(Transform parent, string name, Vector3 pos, float diameter, Material mat,
             bool castShadow = true)
         {
-            return SpawnMesh(SphereMesh(), parent, name, pos,
+            return SpawnMesh(SphereMesh(LodTier(diameter)), parent, name, pos,
                 new Vector3(diameter, diameter, diameter), mat, Vector3.zero, castShadow);
         }
 
         public static GameObject Sphere(Transform parent, string name, Vector3 pos, float diameter, Material mat,
             Vector3 euler, bool castShadow = true)
         {
-            return SpawnMesh(SphereMesh(), parent, name, pos,
+            return SpawnMesh(SphereMesh(LodTier(diameter)), parent, name, pos,
                 new Vector3(diameter, diameter, diameter), mat, euler, castShadow);
         }
 
@@ -175,7 +189,7 @@ namespace PereNoelDash
         public static GameObject Cylinder(Transform parent, string name, Vector3 pos, float radius, float height,
             Material mat, Vector3 euler = default(Vector3), bool castShadow = true)
         {
-            return SpawnMesh(CylinderMesh(), parent, name, pos,
+            return SpawnMesh(CylinderMesh(LodTier(radius * 2f)), parent, name, pos,
                 new Vector3(radius * 2f, height * 0.5f, radius * 2f), mat, euler, castShadow);
         }
 
@@ -192,7 +206,7 @@ namespace PereNoelDash
         {
             // Mesh unitaire maison : rayon 0.5, hauteur totale 2 (cylindre 1 + 2 hémisphères).
             float sy = Mathf.Max(0.05f, (height - diameter) * 0.5f + diameter * 0.5f);
-            return SpawnMesh(CapsuleMesh(), parent, name, pos,
+            return SpawnMesh(CapsuleMesh(LodTier(diameter)), parent, name, pos,
                 new Vector3(diameter, sy, diameter), mat, euler, castShadow);
         }
 
@@ -201,7 +215,7 @@ namespace PereNoelDash
         public static GameObject Cone(Transform parent, string name, Vector3 pos, float radius, float height,
             Material mat, Vector3 euler = default(Vector3), bool castShadow = true)
         {
-            return SpawnMesh(ConeMesh(), parent, name, pos,
+            return SpawnMesh(ConeMesh(LodTier(radius * 2f)), parent, name, pos,
                 new Vector3(radius * 2f, height, radius * 2f), mat, euler, castShadow);
         }
 
@@ -347,7 +361,9 @@ namespace PereNoelDash
         public static GameObject Blob(Transform parent, string name, Vector3 pos, Vector3 size, Material mat,
             Vector3 euler = default(Vector3), float topTaper = 0f, float bottomTaper = 0f, bool castShadow = true)
         {
-            return SpawnMesh(BlobMesh(topTaper, bottomTaper), parent, name, pos, size, mat, euler, castShadow);
+            float maxDim = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+            return SpawnMesh(BlobMesh(topTaper, bottomTaper, LodTier(maxDim)),
+                parent, name, pos, size, mat, euler, castShadow);
         }
 
         /// <summary>
@@ -490,7 +506,8 @@ namespace PereNoelDash
                 // Capsule unitaire (rayon 0,5, hauteur 2) mise à l'échelle
                 // comme Capsule() : longueur totale = length + diameter.
                 Vector3 scale = new Vector3(diameter, (length + diameter) * 0.5f, diameter);
-                AppendCapsule(v, uv, t, (from[i] + to[i]) * 0.5f, scale, rot);
+                AppendCapsule(v, uv, t, (from[i] + to[i]) * 0.5f, scale, rot,
+                    LodTier(diameter));
             }
             Mesh mesh = MakeMesh("PND_MergedCapsules_" + name, v, t, uv, true);
             return SpawnMesh(mesh, parent, name, Vector3.zero, Vector3.one, mat,
@@ -749,14 +766,20 @@ namespace PereNoelDash
         private static readonly Dictionary<long, Mesh> MergedCache = new Dictionary<long, Mesh>();
 
         // ---------- meshes unitaires légers (remplacent les primitives Unity) ----------
-        private static Mesh SphereMesh()
+        private static Mesh _sphereMid, _sphereLow;
+
+        private static Mesh SphereMesh(int tier)
         {
-            if (_sphere != null) return _sphere;
-            // Diamètre 1, 28 segments / 18 anneaux (5.0.0) : le héros
-            // remplit l'écran en sélection, silhouette sans facettes
-            // même en gros plan (~950 tris partagés par toutes les
-            // sphères, aucun draw call en plus).
-            const int rings = 18;
+            if (tier == 0 && _sphere != null) return _sphere;
+            if (tier == 1 && _sphereMid != null) return _sphereMid;
+            if (tier == 2 && _sphereLow != null) return _sphereLow;
+            // Diamètre 1. Palier 0 : 28 segments / 18 anneaux (5.0.0,
+            // héros en gros plan, ~950 tris). Paliers 1/2 (audit
+            // 5.0.1) : 22/14 (~550 tris) et 16/10 (~290 tris) pour
+            // les petites pièces, silhouette lisse inchangée à
+            // l'écran.
+            int segments = tier == 0 ? 28 : tier == 1 ? 22 : 16;
+            int rings = tier == 0 ? 18 : tier == 1 ? 14 : 10;
             Vector2[] profile = new Vector2[rings + 1];
             for (int i = 0; i <= rings; i++)
             {
@@ -765,13 +788,20 @@ namespace PereNoelDash
             }
             profile[0].x = 0f;
             profile[rings].x = 0f;
-            _sphere = BuildLathe(profile, 28, "PND_Sphere");
-            return _sphere;
+            Mesh mesh = BuildLathe(profile, segments, "PND_Sphere" + tier);
+            if (tier == 0) _sphere = mesh;
+            else if (tier == 1) _sphereMid = mesh;
+            else _sphereLow = mesh;
+            return mesh;
         }
 
-        private static Mesh CylinderMesh()
+        private static Mesh _cylinderMid, _cylinderLow;
+
+        private static Mesh CylinderMesh(int tier)
         {
-            if (_cylinder != null) return _cylinder;
+            if (tier == 0 && _cylinder != null) return _cylinder;
+            if (tier == 1 && _cylinderMid != null) return _cylinderMid;
+            if (tier == 2 && _cylinderLow != null) return _cylinderLow;
             // Rayon 0,5, hauteur totale 2, bouchons en pôles. Points
             // de coin dupliqués (V différent) : arête franche entre
             // bouchon et fût au lieu d'un shading « bombé ».
@@ -781,19 +811,31 @@ namespace PereNoelDash
                 new Vector2(0.5f, -1f), new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f), new Vector2(0f, 1f)
             };
-            _cylinder = BuildLathe(profile, 28, "PND_Cylinder");
-            return _cylinder;
+            int segments = tier == 0 ? 28 : tier == 1 ? 22 : 16;
+            Mesh mesh = BuildLathe(profile, segments, "PND_Cylinder" + tier);
+            if (tier == 0) _cylinder = mesh;
+            else if (tier == 1) _cylinderMid = mesh;
+            else _cylinderLow = mesh;
+            return mesh;
         }
 
-        private static Mesh CapsuleMesh()
+        private static Mesh _capsuleMid, _capsuleLow;
+
+        private static Mesh CapsuleMesh(int tier)
         {
-            if (_capsule != null) return _capsule;
+            if (tier == 0 && _capsule != null) return _capsule;
+            if (tier == 1 && _capsuleMid != null) return _capsuleMid;
+            if (tier == 2 && _capsuleLow != null) return _capsuleLow;
             List<Vector3> v = new List<Vector3>();
             List<Vector2> uv = new List<Vector2>();
             List<int> t = new List<int>();
-            AppendCapsule(v, uv, t, Vector3.zero, Vector3.one, Quaternion.identity);
-            _capsule = MakeMesh("PND_Capsule", v, t, uv, true);
-            return _capsule;
+            AppendCapsule(v, uv, t, Vector3.zero, Vector3.one,
+                Quaternion.identity, tier);
+            Mesh mesh = MakeMesh("PND_Capsule" + tier, v, t, uv, true);
+            if (tier == 0) _capsule = mesh;
+            else if (tier == 1) _capsuleMid = mesh;
+            else _capsuleLow = mesh;
+            return mesh;
         }
 
         /// <summary>
@@ -801,10 +843,12 @@ namespace PereNoelDash
         /// listes : hémisphères échantillonnés + fût, anneaux soudés.
         /// </summary>
         private static void AppendCapsule(List<Vector3> v, List<Vector2> uv, List<int> t,
-            Vector3 center, Vector3 scale, Quaternion rot)
+            Vector3 center, Vector3 scale, Quaternion rot, int tier)
         {
-            const int segments = 22;
-            const int capSteps = 7;
+            // Palier 0 = résolution 5.0.0 (22 seg) ; 1/2 = petites
+            // capsules (coutures, franges, barreaux) allégées.
+            int segments = tier == 0 ? 22 : tier == 1 ? 19 : 16;
+            int capSteps = tier == 0 ? 7 : tier == 1 ? 6 : 5;
             // Profil bas -> haut : pôle, calotte basse, fût, calotte haute, pôle.
             List<Vector2> profile = new List<Vector2>();
             profile.Add(new Vector2(0f, -1f));
@@ -1222,14 +1266,17 @@ namespace PereNoelDash
             return MakeMesh(meshName, v, t, uv, true, true);
         }
 
-        private static Mesh BlobMesh(float topTaper, float bottomTaper)
+        private static Mesh BlobMesh(float topTaper, float bottomTaper, int tier)
         {
-            int key = Mathf.RoundToInt(Mathf.Clamp(topTaper, -1f, 1f) * 20f) * 64
-                    + Mathf.RoundToInt(Mathf.Clamp(bottomTaper, -1f, 1f) * 20f) + 32;
+            int key = (Mathf.RoundToInt(Mathf.Clamp(topTaper, -1f, 1f) * 20f) * 64
+                    + Mathf.RoundToInt(Mathf.Clamp(bottomTaper, -1f, 1f) * 20f) + 32)
+                    * 4 + tier;
             Mesh cached;
             if (BlobCache.TryGetValue(key, out cached) && cached != null) return cached;
             // Profil sphérique unitaire (rayon 0,5), resserré/gonflé par pôle.
-            const int rings = 20;
+            // Palier 0 = 20 anneaux/28 seg (5.0.0) ; 1/2 allégés pour
+            // les petites pièces (oreilles, nez, ornements décor).
+            int rings = tier == 0 ? 20 : tier == 1 ? 16 : 12;
             Vector2[] profile = new Vector2[rings + 1];
             for (int i = 0; i <= rings; i++)
             {
@@ -1245,7 +1292,8 @@ namespace PereNoelDash
             }
             profile[0].x = 0f;
             profile[rings].x = 0f;
-            Mesh mesh = BuildLathe(profile, 28, "PND_Blob_" + key);
+            Mesh mesh = BuildLathe(profile, tier == 0 ? 28 : tier == 1 ? 22 : 16,
+                "PND_Blob_" + key);
             BlobCache[key] = mesh;
             return mesh;
         }
@@ -1279,7 +1327,11 @@ namespace PereNoelDash
 
             // Cube subdivisé projeté sur la boîte arrondie, sommets soudés
             // par position quantifiée => normales lisses sur les coins.
-            const int div = 6; // subdivisions par arête (5.0.0 : coins vraiment ronds, ~430 tris cachés)
+            // Subdivisions par arête : 6 = coins vraiment ronds 5.0.0
+            // (~430 tris) pour les grandes pièces ; petites boîtes
+            // (cadeaux, boutons) à 4/5, normales lisses inchangées.
+            float maxDim = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+            int div = maxDim <= 0.55f ? 4 : maxDim <= 1.1f ? 5 : 6;
             Vector3 half = size * 0.5f;
             Vector3 inner = half - new Vector3(radius, radius, radius);
             List<Vector3> v = new List<Vector3>();
@@ -1578,9 +1630,13 @@ namespace PereNoelDash
             return MakeMesh(meshName, v, t, uv, false, false, normals);
         }
 
-        private static Mesh ConeMesh()
+        private static Mesh _coneMid, _coneLow;
+
+        private static Mesh ConeMesh(int tier)
         {
-            if (_cone != null) return _cone;
+            if (tier == 0 && _cone != null) return _cone;
+            if (tier == 1 && _coneMid != null) return _coneMid;
+            if (tier == 2 && _coneLow != null) return _coneLow;
             // Cône organique 5.0.0 : flanc légèrement convexe (sapin,
             // bonnet, toit), base biseautée, pointe arrondie — fini le
             // triangle droit « fait main ». Bbox inchangée (rayon 0,5,
@@ -1596,8 +1652,12 @@ namespace PereNoelDash
                 new Vector2(0.085f, 0.40f), new Vector2(0.055f, 0.44f),
                 new Vector2(0.03f, 0.485f), new Vector2(0f, 0.5f)
             };
-            _cone = BuildLathe(profile, 28, "PND_Cone");
-            return _cone;
+            int segments = tier == 0 ? 28 : tier == 1 ? 22 : 16;
+            Mesh mesh = BuildLathe(profile, segments, "PND_Cone" + tier);
+            if (tier == 0) _cone = mesh;
+            else if (tier == 1) _coneMid = mesh;
+            else _coneLow = mesh;
+            return mesh;
         }
 
         private static Mesh PyramidMesh()
@@ -1756,7 +1816,11 @@ namespace PereNoelDash
                      | (uint)Mathf.RoundToInt(tube * 1000f);
             Mesh cached;
             if (TorusCache.TryGetValue(key, out cached) && cached != null) return cached;
-            const int ringSeg = 32, tubeSeg = 14; // 5.0.0 : arches/anneaux gros plan
+            // 5.0.0 : 32x14 gros plan ; petits anneaux (halos, boutons,
+            // anneaux de pièce) allégés par diamètre extérieur.
+            float outer = (radius + tube) * 2f;
+            int ringSeg = outer <= 0.55f ? 20 : outer <= 1.15f ? 26 : 32;
+            int tubeSeg = outer <= 0.55f ? 10 : outer <= 1.15f ? 12 : 14;
             List<Vector3> v = new List<Vector3>();
             List<Vector2> uv = new List<Vector2>();
             List<int> t = new List<int>();
@@ -1802,9 +1866,11 @@ namespace PereNoelDash
                      | (long)Mathf.RoundToInt(sweepDeg);
             Mesh cached;
             if (TorusCache.TryGetValue(key, out cached) && cached != null) return cached;
+            float outer = (radius + tube) * 2f;
+            int fullSeg = outer <= 0.55f ? 20 : outer <= 1.15f ? 26 : 32;
             int ringSeg = Mathf.Clamp(
-                Mathf.RoundToInt(32f * sweepDeg / 360f), 4, 32);
-            const int tubeSeg = 14;
+                Mathf.RoundToInt(fullSeg * sweepDeg / 360f), 4, fullSeg);
+            int tubeSeg = outer <= 0.55f ? 10 : outer <= 1.15f ? 12 : 14;
             List<Vector3> v = new List<Vector3>();
             List<Vector2> uv = new List<Vector2>();
             List<int> t = new List<int>();

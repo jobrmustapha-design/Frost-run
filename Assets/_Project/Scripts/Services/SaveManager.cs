@@ -95,10 +95,12 @@ namespace PereNoelDash
         public int SeasonXp = 0;
         public List<int> SeasonTiersClaimed = new List<int>();
         public List<int> SeasonPremiumTiersClaimed = new List<int>();
-        // Intégrité : SHA-256 du JSON avec ce champ vide (détection de
-        // corruption/altération locale, PAS une protection anti-triche :
-        // aucun secret client ne peut l'être ; les droits payants
-        // exigeront une vérification serveur, voir SubscriptionService).
+        // Intégrité : "hmac1:" + HMAC-SHA256 du JSON (champ vide), clé
+        // dérivée du secret d'installation lié à l'appareil
+        // (EntitlementIntegrity). L'ancien SHA-256 nu était recalculable
+        // par quiconque éditait le fichier. Limite franche : un attaquant
+        // root lisant le secret peut reforger ; les droits payants
+        // exigeront la vérification serveur des reçus.
         public string Checksum = "";
     }
 
@@ -118,6 +120,28 @@ namespace PereNoelDash
                 foreach (byte b in hash) sb.Append(b.ToString("x2"));
                 return sb.ToString();
             }
+        }
+
+        public const string HmacPrefix = "hmac1:";
+
+        /// <summary>Checksum HMAC lié à l'installation/appareil.</summary>
+        public static string ComputeHmacChecksum(string jsonWithEmptyChecksum)
+        {
+            return HmacPrefix + EntitlementIntegrity.ComputeTag(
+                jsonWithEmptyChecksum ?? "",
+                DeviceEntitlementKeyProvider.Instance.DerivedKey);
+        }
+
+        public static bool VerifyHmacChecksum(
+            string jsonWithEmptyChecksum, string claimed)
+        {
+            if (string.IsNullOrEmpty(claimed)
+                || !claimed.StartsWith(HmacPrefix, StringComparison.Ordinal))
+                return false;
+            return EntitlementIntegrity.VerifyTag(
+                jsonWithEmptyChecksum ?? "",
+                claimed.Substring(HmacPrefix.Length),
+                DeviceEntitlementKeyProvider.Instance.DerivedKey);
         }
 
         /// <summary>Écrit atomiquement et conserve l'ancienne version en .bak.</summary>
@@ -219,22 +243,35 @@ namespace PereNoelDash
         /// (fichier principal corrompu/altéré) — affichable en support.</summary>
         public static bool LastLoadRestoredFromBackup { get; private set; }
 
-        private static SaveData TryParseVerified(string json)
+        private static SaveData TryParseVerified(string json, out bool legacy)
         {
+            legacy = false;
             if (string.IsNullOrEmpty(json)) return null;
             SaveData parsed = JsonUtility.FromJson<SaveData>(json);
             if (parsed == null) return null;
-            // Sauvegarde legacy (v1, sans checksum) : acceptée, migrée à
-            // la prochaine écriture. Avec checksum : vérification stricte.
-            if (!string.IsNullOrEmpty(parsed.Checksum))
+            string claimed = parsed.Checksum ?? "";
+            parsed.Checksum = "";
+            string canonical = JsonUtility.ToJson(Sanitize(parsed), true);
+            if (claimed.StartsWith(EconomySaveIntegrity.HmacPrefix,
+                    StringComparison.Ordinal))
             {
-                string claimed = parsed.Checksum;
-                parsed.Checksum = "";
-                string computed = EconomySaveIntegrity.ComputeChecksum(
-                    JsonUtility.ToJson(Sanitize(parsed), true));
-                if (computed != claimed) return null; // altéré/corrompu
+                if (!EconomySaveIntegrity.VerifyHmacChecksum(canonical, claimed))
+                    return null; // altéré, copié d'un autre appareil, ou secret perdu
                 parsed.Checksum = claimed;
+                return Sanitize(parsed);
             }
+            // Legacy SHA-256 nu / sans checksum : recalculable, donc
+            // accepté UNE fois lors de la première mise à jour (secret
+            // d'installation pas encore créé), puis rescellé HMAC par
+            // Load. Après migration, un fichier legacy est un downgrade
+            // forgé et il est rejeté (repli .bak, sinon défauts).
+            if (DeviceEntitlementKeyProvider.SecretExistedAtFirstAccess)
+                return null;
+            if (!string.IsNullOrEmpty(claimed)
+                && EconomySaveIntegrity.ComputeChecksum(canonical) != claimed)
+                return null;
+            legacy = true;
+            parsed.Checksum = claimed;
             return Sanitize(parsed);
         }
 
@@ -246,13 +283,19 @@ namespace PereNoelDash
             try
             {
                 string json = EconomySaveIntegrity.ReadWithBackup(FilePath);
-                SaveData parsed = TryParseVerified(json);
-                if (parsed != null) { _data = parsed; return _data; }
+                bool legacy;
+                SaveData parsed = TryParseVerified(json, out legacy);
+                if (parsed != null)
+                {
+                    _data = parsed;
+                    if (legacy) Save(); // rescellement HMAC immédiat
+                    return _data;
+                }
                 if (json != null)
                 {
                     // Principal illisible/altéré : restauration .bak.
                     SaveData backup = TryParseVerified(
-                        EconomySaveIntegrity.ReadBackup(FilePath));
+                        EconomySaveIntegrity.ReadBackup(FilePath), out legacy);
                     if (backup != null)
                     {
                         LastLoadRestoredFromBackup = true;
@@ -281,7 +324,7 @@ namespace PereNoelDash
                 Sanitize(_data);
                 _data.SaveVersion = 2;
                 _data.Checksum = "";
-                _data.Checksum = EconomySaveIntegrity.ComputeChecksum(
+                _data.Checksum = EconomySaveIntegrity.ComputeHmacChecksum(
                     JsonUtility.ToJson(_data, true));
                 string json = JsonUtility.ToJson(_data, true);
                 EconomySaveIntegrity.WriteAtomicWithBackup(FilePath, json);

@@ -27,7 +27,9 @@ namespace PereNoelDash
     {
         public const int PreviewLayer = HeroPreviewRig.PreviewLayer;
         private static readonly Vector3 StageOrigin = new Vector3(0f, -300f, 0f);
-        private const float MiniatureScale = 0.30f;
+        // Audit 5.0.0 : à 0,30 le segment (34x20) débordait du cadre,
+        // l'aperçu Paris/NY n'était qu'un aplat clair quasi blanc.
+        private const float MiniatureScale = 0.18f;
 
         private Camera _camera;
         private Transform _turntable;
@@ -112,7 +114,13 @@ namespace PereNoelDash
             // Les labels 3D du décor (enseignes) restent : ils font partie
             // du circuit réel. Les colliders n'existent pas dans le décor.
             if (_camera != null)
-                _camera.backgroundColor = CircuitCatalog.Get(track).SkyBottomColor;
+            {
+                CircuitDefinition def = CircuitCatalog.Get(track);
+                // Fond intermédiaire : SkyBottom NY (quasi blanc) noyait
+                // le décor clair ; le haut de ciel donne le contraste.
+                _camera.backgroundColor = Color.Lerp(
+                    def.SkyTopColor, def.SkyBottomColor, 0.45f);
+            }
         }
 
         public void Drag(Vector2 deltaPixels)
@@ -146,9 +154,9 @@ namespace PereNoelDash
             // cadre (profondeur), la piste 3 voies reste lisible.
             float fov = _camera.fieldOfView > 1f ? _camera.fieldOfView : 34f;
             float aspect = _camera.aspect > 0.1f ? _camera.aspect : 0.6f;
-            float fit = Mathf.Max(3.4f, 5.2f / aspect)
+            float fit = Mathf.Max(4.4f, 7.4f / aspect)
                 / (2f * Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad));
-            Vector3 center = StageOrigin + new Vector3(0f, 0.85f, 0f);
+            Vector3 center = StageOrigin + new Vector3(0f, 0.70f, 0f);
             Quaternion orbit = Quaternion.Euler(_pitch, 0f, 0f);
             _camera.transform.position = center
                 + orbit * new Vector3(0f, 0f, -fit * _zoom);

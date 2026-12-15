@@ -92,6 +92,9 @@ namespace PereNoelDash
             // fusionnés séparément dans leur propre scope pour garder
             // leurs animations/activations.
             MergeOptions bodyOptions = MergeOptions.Decor;
+            // Pas de tier détail : le culling item est global, le split
+            // n'ajoutait qu'un draw call par matériau mixte (audit 5.0.1).
+            bodyOptions.SplitDetailTier = false;
             bodyOptions.ExcludedGroups = new[]
             {
                 "Badge", "WarningBeacon", "GoldenTrim",

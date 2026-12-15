@@ -11,11 +11,18 @@ namespace PereNoelDash
     // l'interface joueur, auto-bootstrapée (aucun branchement dans
     // UIManager : overlay indépendant, canvas sortingOrder 500).
     //
-    // ACCÈS : appui long (1,2 s) sur la pastille discrète « OWNER » en bas
-    // à gauche de l'accueil et des réglages (seuls écrans où elle ne
-    // recouvre rien, 3.1) ou touche F9 dans l'éditeur. Premier
-    // accès : le propriétaire définit son code PIN (hash salé, voir
-    // OwnerSecurity). Fermer le dashboard reverrouille.
+    // ACCÈS (DEV/STAGING UNIQUEMENT) : appui long (1,2 s) sur la pastille
+    // discrète « OWNER » en bas à gauche de l'accueil et des réglages
+    // (seuls écrans où elle ne recouvre rien, 3.1) ou touche F9 dans
+    // l'éditeur. Premier accès : le propriétaire définit son code PIN
+    // (hash salé, voir OwnerSecurity). Fermer le dashboard reverrouille.
+    //
+    // PRODUCTION : AUCUN accès joueur. EnvironmentConfig.OwnerToolsAllowed
+    // est faux (défaut fermé : build release sans symbole = PRODUCTION),
+    // Bootstrap ne crée ni overlay ni pastille, F9/OpenPin sont inertes.
+    // Le PIN n'est donc pas la barrière de production : avant ce gate,
+    // n'importe quel joueur pouvait définir le PIN au premier accès et
+    // s'octroyer Premium TEST / tout débloquer.
     //
     // TRANSPARENCE : utilisateurs et abonnements affichés sont SIMULÉS
     // (TEST) tant qu'aucun backend/store n'est branché — étiquetés comme
@@ -59,6 +66,11 @@ namespace PereNoelDash
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
         {
+            // PRODUCTION : jamais d'overlay OWNER (voir en-tête).
+            // Avec le symbole FROST_PRODUCTION, ce retour est éliminé
+            // à la compilation ; sans symbole, un build release est
+            // PRODUCTION par défaut (EnvironmentConfig.Resolve).
+            if (!EnvironmentConfig.OwnerToolsAllowed) return;
             if (_instance != null) return;
             GameObject go = new GameObject("OwnerAdminOverlay");
             DontDestroyOnLoad(go);
@@ -97,6 +109,14 @@ namespace PereNoelDash
 
         private void Awake()
         {
+            // Défense en profondeur : même si le composant était ajouté
+            // par une scène ou un autre script en PRODUCTION, il se
+            // détruit sans créer ni pastille ni écran PIN.
+            if (!EnvironmentConfig.OwnerToolsAllowed)
+            {
+                Destroy(gameObject);
+                return;
+            }
             // S'assurer que les services existent (PremiumAccess lié) dès le boot,
             // pour que le badge TEST et les droits soient corrects en jeu.
             LocalSimulatedSubscriptionService subs = AdminStore.Subscriptions;
@@ -109,7 +129,8 @@ namespace PereNoelDash
 
         private void Update()
         {
-            if (Input.GetKeyDown(KeyCode.F9)) OpenPin();
+            if (EnvironmentConfig.OwnerToolsAllowed
+                && Input.GetKeyDown(KeyCode.F9)) OpenPin();
             RefreshChrome();
         }
 
@@ -295,6 +316,7 @@ namespace PereNoelDash
 
         private void OpenPin()
         {
+            if (!EnvironmentConfig.OwnerToolsAllowed) return;
             if (_dashboardScreen != null && _dashboardScreen.activeSelf) return;
             if (_pinScreen == null) BuildPinScreen();
             _pinBuffer = "";

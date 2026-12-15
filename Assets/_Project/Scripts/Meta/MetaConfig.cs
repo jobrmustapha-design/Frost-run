@@ -221,7 +221,7 @@ namespace PereNoelDash
                 Id = "elarush_season_pass_30d", Kind = MetaProductKind.SeasonPass,
                 NameFr = "Pass de saison (30 jours)", NameEn = "Season Pass (30 days)",
                 DescFr = "Progression saisonnière premium + 5 héros classiques et 9 circuits pendant 30 jours, étoiles x2. Sans renouvellement ; Elaphe/Arsalan MYTHIQUES, tenues et circuits VIP Paris/New York non inclus (Club ou À vie).",
-                DescEn = "Premium seasonal progression + all 7 heroes including MYTHIC Elaphe and Arsalan and 9 tracks for 30 days, 2x stars. No auto-renewal, outfits and Paris/New York VIP tracks not included.",
+                DescEn = "Premium seasonal progression + 5 classic heroes and 9 tracks for 30 days, 2x stars. No auto-renewal; MYTHIC Elaphe/Arsalan, outfits and Paris/New York VIP tracks not included (Club or Lifetime).",
                 PriceUsdCents = 599, DurationDays = 30,
                 // Fusion 3.1 : référence prix uniquement, vendu dans la
                 // boutique principale (onglet Club) via SubscriptionCatalog.

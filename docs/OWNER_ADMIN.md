@@ -6,6 +6,13 @@ qui fonctionne, ce qui est simulé, et ce qui exige un serveur ou les stores.
 
 ## 1. Comment Mustapha active le mode OWNER
 
+> **DEV/STAGING uniquement.** En build PRODUCTION (release store, défaut
+> fermé sans symbole), le dashboard OWNER n'existe pas pour le joueur :
+> aucune pastille, F9 inerte, surcharges/grants persistés neutralisés
+> (`EnvironmentConfig.OwnerToolsAllowed`, audit agent 1/6 du 2026-12-15).
+> Pour utiliser le dashboard, lancer un build de développement ou un
+> build avec le symbole `FROST_DEV` / `FROST_STAGING`.
+
 1. Lancer le jeu, arriver sur un écran menu (accueil, paramètres…).
 2. **Appui long (1,2 s) sur la pastille discrète « OWNER »** en bas à gauche
    (dans l'éditeur Unity : touche **F9** aussi).

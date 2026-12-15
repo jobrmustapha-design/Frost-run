@@ -36,6 +36,9 @@ namespace PereNoelDash
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoStart()
         {
+            // PRODUCTION Android/iOS : directeur QA fermé, même si
+            // l'argument est injecté via l'intent de lancement.
+            if (!EnvironmentConfig.QaAutomationAllowed) return;
             string[] args = Environment.GetCommandLineArgs();
             for (int i = 0; i < args.Length; i++)
             {

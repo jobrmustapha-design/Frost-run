@@ -206,6 +206,9 @@ namespace PereNoelDash
 
         public RadioStationOverride OverrideFor(string stationId)
         {
+            // PRODUCTION : surcharge OWNER radio inerte (catalogue),
+            // même si un owner_admin.json de build DEV traîne.
+            if (!EnvironmentConfig.OwnerToolsAllowed) return null;
             List<RadioStationOverride> list = AdminStore.Data.RadioStations;
             for (int i = 0; i < list.Count; i++)
                 if (list[i].StationId == stationId) return list[i];
@@ -819,6 +822,9 @@ namespace PereNoelDash
 
         private IEnumerator CaptureModeIfRequested()
         {
+            // PRODUCTION Android/iOS : capture QA fermée (argument
+            // injectable via l'intent ; ce mode quitte l'application).
+            if (!EnvironmentConfig.QaAutomationAllowed) yield break;
             string[] args = Environment.GetCommandLineArgs();
             string outDir = null;
             bool requested = false;

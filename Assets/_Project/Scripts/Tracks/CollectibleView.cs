@@ -76,6 +76,15 @@ namespace PereNoelDash
             if (Visual == null) return;
             float dt = Time.deltaTime;
             _time += dt;
+            // Audit perf 5.0.1 : au-delà de 55 m, un collectible de
+            // ~0,6 m fait quelques pixels dans le brouillard — spin,
+            // bob et pulse y sont invisibles, mais coûtaient sin/
+            // Quaternion/écritures Transform pour chaque item actif
+            // (spawn horizon ~120 m, donc ~la moitié des items).
+            // _time continue d'avancer : aucune discontinuité de
+            // phase à l'entrée dans la zone animée. La collecte
+            // (proche joueur) n'est jamais concernée.
+            if (!_collecting && transform.position.z > 55f) return;
 
             if (_collecting)
             {

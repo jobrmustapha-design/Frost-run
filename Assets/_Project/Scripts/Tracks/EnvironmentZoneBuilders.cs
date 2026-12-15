@@ -434,23 +434,25 @@ namespace PereNoelDash
             for (int i = 0; i < 9; i++)
             {
                 float x = -4.2f + i * 1.05f;
-                SmallSphere(gate, "GateTuft", new Vector3(x, 4.78f, 0f), 0.58f,
-                    PrimitiveBuilder.MatHex(i % 2 == 0 ? 0x166534 : 0x14532D), Vector3.zero, false);
+                SmallSphere(gate, "GateTuft", new Vector3(x, 4.78f, 0f), 0.46f,
+                    PrimitiveBuilder.MatHex(i % 2 == 0 ? 0x1E7A46 : 0x166534), Vector3.zero, false);
                 SmallSphere(gate, "GateBulb", new Vector3(x, 4.42f, -0.18f), 0.16f,
                     MaterialLibrary.GetPulsing(GarlandColors[i % GarlandColors.Length],
                         i * 0.12f, 2.3f), Vector3.zero, false);
             }
             // Enseigne centrale de la zone.
+            // Enseigne resserrée : à 5,2 elle remplissait le haut de
+            // l'écran et tronquait le nom de zone au passage (5.0.0).
             PrimitiveBuilder.RoundedBox(gate, "GateSign", new Vector3(0f, 5.55f, 0f),
-                new Vector3(5.2f, 0.85f, 0.18f), 0.10f, PrimitiveBuilder.MatHex(0x7C2D3E));
+                new Vector3(4.4f, 0.72f, 0.18f), 0.10f, PrimitiveBuilder.MatHex(0x7C2D3E));
             PrimitiveBuilder.Box(gate, "GateSignGlow", new Vector3(0f, 5.55f, -0.11f),
-                new Vector3(5.26f, 0.90f, 0.03f), accentMat, Vector3.zero, false);
+                new Vector3(4.46f, 0.77f, 0.03f), accentMat, Vector3.zero, false);
             TextMesh gateText = PrimitiveBuilder.Label(gate, "GateSignText",
                 new Vector3(0f, 5.55f, -0.16f), ZoneDisplayName(track, zone),
                 DesignSystem.SoftWhite, 0.42f);
-            PrimitiveBuilder.FitLabel(gateText, 4.85f, 0.62f);
-            PrimitiveBuilder.Sphere(gate, "GateSignSnow", new Vector3(0f, 6.02f, 0f),
-                new Vector3(5.3f, 0.30f, 0.42f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
+            PrimitiveBuilder.FitLabel(gateText, 4.10f, 0.54f);
+            PrimitiveBuilder.Sphere(gate, "GateSignSnow", new Vector3(0f, 5.95f, 0f),
+                new Vector3(4.5f, 0.30f, 0.42f), PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
                 Vector3.zero, false);
             StringLights(gate, new Vector3(-4.85f, 4.30f, -0.30f),
                 new Vector3(4.85f, 4.30f, -0.30f), 13, 0.55f, 0.2f);

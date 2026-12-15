@@ -16,7 +16,9 @@ namespace PereNoelDash
     /// n'activent plus rien dans un player Android/iOS. Avant, un build
     /// release lancé avec -qa31 aurait activé les grants TEST. Le player
     /// QA automatisé est un build Linux/éditeur : il reste couvert.
-    /// Le dashboard OWNER reste protégé par PIN (outil propriétaire).
+    /// Le dashboard OWNER est fermé en PRODUCTION
+    /// (EnvironmentConfig.OwnerToolsAllowed : DEV/STAGING uniquement,
+    /// PIN en plus dans ces environnements).
     /// </summary>
     public static class DevTools
     {

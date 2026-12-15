@@ -3,7 +3,7 @@
 // (Bootstrap / MainMenu / Gameplay) avec caméra + lumière + GameBootstrap du
 // coordinateur (résolu par réflexion : PereNoelDash.GameBootstrap), enregistre
 // les scènes dans EditorBuildSettings et règle PlayerSettings (portrait,
-// Android minSdk 24 / target 35, iOS 15+, icône si présente).
+// Android minSdk 25 / target 36, iOS 15+, icône si présente).
 // Idempotent : ne recrée pas une scène existante (voir menu Recreate pour forcer).
 using System;
 using System.IO;
@@ -219,7 +219,11 @@ namespace PereNoelDash.Editor
             // Android.bundleVersionCode : laissé tel quel (voir ci-dessus,
             // monotonie des codes = responsabilité de l'intégrateur).
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;
-            PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel35;
+            // API 36 (Android 16) : exigence Play depuis le 31/08/2026 pour
+            // toute nouvelle app / mise à jour (extension expirée le
+            // 01/11/2026). Unity 6000.3.30f1 + SDK android-36 installés :
+            // compatible. Voir docs/store/KEYSTORE_PLAY_PROCEDURE_FR.md.
+            PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel36;
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.SetApiCompatibilityLevel(BuildTargetGroup.Android, ApiCompatibilityLevel.NET_Standard);

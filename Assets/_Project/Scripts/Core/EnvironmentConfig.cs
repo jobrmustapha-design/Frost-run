@@ -30,18 +30,43 @@ namespace PereNoelDash
         {
             get
             {
+                return Resolve(
 #if FROST_PRODUCTION
-                return FrostEnvironment.Production;
-#elif FROST_STAGING
-                return FrostEnvironment.Staging;
-#elif FROST_DEV
-                return FrostEnvironment.Dev;
+                    productionSymbol: true,
 #else
-                if (Application.isEditor || Debug.isDebugBuild)
-                    return FrostEnvironment.Dev;
-                return FrostEnvironment.Production;
+                    productionSymbol: false,
 #endif
+#if FROST_STAGING
+                    stagingSymbol: true,
+#else
+                    stagingSymbol: false,
+#endif
+#if FROST_DEV
+                    devSymbol: true,
+#else
+                    devSymbol: false,
+#endif
+                    isEditor: Application.isEditor,
+                    isDebugBuild: Debug.isDebugBuild);
             }
+        }
+
+        /// <summary>Résolution pure (testée hors Unity). Défaut FERMÉ :
+        /// sans symbole explicite, seul l'éditeur ou un build de
+        /// développement est DEV ; tout build release est PRODUCTION.
+        /// Si plusieurs symboles coexistent (erreur d'intégration), le
+        /// plus restrictif gagne : PRODUCTION &gt; STAGING &gt; DEV —
+        /// un FROST_DEV oublié à côté de FROST_PRODUCTION ne rouvre
+        /// jamais les outils OWNER ni les grants TEST.</summary>
+        public static FrostEnvironment Resolve(bool productionSymbol,
+            bool stagingSymbol, bool devSymbol, bool isEditor,
+            bool isDebugBuild)
+        {
+            if (productionSymbol) return FrostEnvironment.Production;
+            if (stagingSymbol) return FrostEnvironment.Staging;
+            if (devSymbol) return FrostEnvironment.Dev;
+            if (isEditor || isDebugBuild) return FrostEnvironment.Dev;
+            return FrostEnvironment.Production;
         }
 
         public static bool IsDev { get { return Current == FrostEnvironment.Dev; } }
@@ -52,7 +77,62 @@ namespace PereNoelDash
         /// simulée +25) : DEV uniquement. STAGING utilise les sandboxes
         /// des stores (achats de test réels côté store, aucun débit),
         /// PRODUCTION ne simule rien.</summary>
-        public static bool AllowsTestGrants { get { return IsDev; } }
+        public static bool AllowsTestGrants
+        {
+            get { return TestGrantsAllowedFor(Current); }
+        }
+
+        public static bool TestGrantsAllowedFor(FrostEnvironment env)
+        {
+            return env == FrostEnvironment.Dev;
+        }
+
+        /// <summary>Outils OWNER (dashboard PIN, pastille d'entrée,
+        /// surcharges prix/circuits/météo, mode TEST, grants OWNER) :
+        /// DEV et STAGING uniquement. En PRODUCTION, aucun accès
+        /// joueur n'existe : le dashboard n'est jamais bootstrappé,
+        /// la pastille n'est jamais créée, F9 est inerte et les
+        /// surcharges/grants persistés d'un build DEV sont neutralisés
+        /// (voir OwnerDashboard / AdminStore). Le PIN ne protège que
+        /// DEV/STAGING ; il n'est PAS la barrière de production.</summary>
+        public static bool OwnerToolsAllowed
+        {
+            get { return OwnerToolsAllowedFor(Current); }
+        }
+
+        public static bool OwnerToolsAllowedFor(FrostEnvironment env)
+        {
+            return env != FrostEnvironment.Production;
+        }
+
+        /// <summary>Directeurs QA/capture pilotés par arguments
+        /// (-qa31, -playtest, -qa-capture…) : interdits dans un build
+        /// PRODUCTION Android/iOS — sur Android, les arguments Unity
+        /// sont injectables via l'intent de lancement (adb / autre
+        /// app), donc un joueur pourrait sinon déclencher un directeur
+        /// qui octroie des droits TEST. Le player QA desktop/éditeur
+        /// (Linux, jamais un build store) reste autorisé : c'est
+        /// l'opérateur local qui passe les arguments.</summary>
+        public static bool QaAutomationAllowed
+        {
+            get
+            {
+#if UNITY_ANDROID || UNITY_IOS
+                return QaAutomationAllowedFor(Current,
+                    isMobileStorePlatform: true);
+#else
+                return QaAutomationAllowedFor(Current,
+                    isMobileStorePlatform: false);
+#endif
+            }
+        }
+
+        public static bool QaAutomationAllowedFor(FrostEnvironment env,
+            bool isMobileStorePlatform)
+        {
+            if (!isMobileStorePlatform) return true;
+            return env != FrostEnvironment.Production;
+        }
 
         /// <summary>Unités publicitaires de test Google : DEV et STAGING.
         /// En PRODUCTION, seuls les vrais blocs AdMob sont demandés.</summary>

@@ -1449,7 +1449,7 @@ namespace PereNoelDash
                 UiFactory.Panel(item, "ActiveBg", DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.22f), 36);
             Text icon = UiFactory.LabelAt(item, "Icon", glyph, 48,
                 active ? DesignSystem.ElectricCyan : DesignSystem.MutedBlue, 0.5f, 0.5f, 0f, 30f, 110f, 62f);
-            Text text = UiFactory.LabelAt(item, "Label", label, 28,
+            Text text = UiFactory.LabelAt(item, "Label", label, 25, // 8 onglets : libellés voisins se touchaient à 28
                 active ? DesignSystem.SoftWhite : DesignSystem.MutedBlue, 0.5f, 0.5f, 0f, -36f, 122f, 46f);
             UiFactory.ApplyButtonFont(text);
             UiFactory.FitText(text, 17);
@@ -4150,28 +4150,40 @@ namespace PereNoelDash
             string perkText = "";
             for (int i = 0; i < perks.Length && i < 3; i++)
                 perkText += (i > 0 ? "\n" : "") + "✓ " + perks[i];
-            Text perksLabel = UiFactory.LabelAt(card, "PlanPerks", perkText, 28,
+            // Boîte élargie : 3 avantages x 2 lignes étaient coupés en
+            // pleine phrase (cartes Club/Pass/À vie, captures 5.0.0).
+            Text perksLabel = UiFactory.LabelAt(card, "PlanPerks", perkText, 27,
                 DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.9f),
-                0f, 1f, 44f, -196f, 520f, 96f, TextAnchor.UpperLeft,
+                0f, 1f, 44f, -192f, 520f, 132f, TextAnchor.UpperLeft,
                 bold: false);
             UiFactory.FitTextMultiline(perksLabel, 20);
             // Portraits des héros MYTHIQUES inclus (agent 5) : présence
             // visuelle sur les 3 cartes, pas seulement du texte.
             foreach (UiCharacterInfo mythic in UiIntegration.GetCharacters())
             {
+                if (plan.Id == SubscriptionPlanId.SeasonPass) break;
                 if (mythic.Id != UiIntegration.ElapheId
                     && mythic.Id != UiIntegration.ArsalanId) continue;
                 float px = mythic.Id == UiIntegration.ElapheId ? 84f : 172f;
                 UiFactory.HeroPortrait(card, "Mythic_" + mythic.Id, mythic.Id,
                     mythic.PrimaryColor, mythic.SecondaryColor,
-                    mythic.AccentColor, 0f, 1f, px, -332f, 76f);
+                    mythic.AccentColor, 0f, 1f, px, -368f, 72f);
             }
+            // Le Pass de saison n'inclut PAS Elaphe/Arsalan (conditions
+            // affichées ailleurs) : badge/portraits réservés Club/À vie,
+            // sinon la carte Pass promettait l'inverse (capture 5.0.0).
+            bool includesMythics = plan.Id != SubscriptionPlanId.SeasonPass;
             Text mythicBadge = UiFactory.LabelAt(card, "MythicBadge",
-                Localization.IsFrench
-                    ? "♛ ELAPHE + ARSALAN INCLUS"
-                    : "♛ ELAPHE + ARSALAN INCLUDED",
-                30, DesignSystem.Hex(0xA78BFA), 0f, 1f, 228f, -332f,
-                336f, 44f, TextAnchor.MiddleLeft);
+                includesMythics
+                    ? (Localization.IsFrench
+                        ? "♛ ELAPHE + ARSALAN INCLUS"
+                        : "♛ ELAPHE + ARSALAN INCLUDED")
+                    : (Localization.IsFrench
+                        ? "5 héros classiques + 9 circuits"
+                        : "5 classic heroes + 9 tracks"),
+                30, DesignSystem.Hex(0xA78BFA), 0f, 1f,
+                includesMythics ? 228f : 44f, -368f,
+                includesMythics ? 336f : 520f, 44f, TextAnchor.MiddleLeft);
             UiFactory.ApplyButtonFont(mythicBadge);
             UiFactory.FitText(mythicBadge, 22);
             SubscriptionPlan capturedPlan = plan;
@@ -4256,10 +4268,10 @@ namespace PereNoelDash
                 SubscriptionPlan plan = SubscriptionCatalog.Get(planId);
                 if (plan == null) continue;
                 bool activePlan = ent.IsPremium && state.Plan == planId;
-                RectTransform card = ShopScrollCard(content, "ClubPlan_" + planId, y, 380f,
+                RectTransform card = ShopScrollCard(content, "ClubPlan_" + planId, y, 416f,
                     activePlan ? DesignSystem.SuccessGreen : DesignSystem.Hex(0x7C3AED));
                 BuildPlanCard(card, plan, activePlan);
-                y -= 400f;
+                y -= 436f;
             }
 
             // Pub récompensée quotidienne + gestion TEST (annuler/restaurer).
@@ -4525,7 +4537,9 @@ namespace PereNoelDash
         {
             RectTransform screen = UiFactory.Stretch(_safeRoot, name);
             screen.gameObject.AddComponent<CanvasGroup>();
-            UiFactory.Dim(screen, 0.94f);
+            // Quasi opaque : à 0,94 le titre et les soldes de l'écran
+            // dessous restaient lisibles en fantôme (profil/abonnement).
+            UiFactory.Dim(screen, 0.985f);
             UiFactory.TopGradient(screen, 420f, 0.82f);
             UiFactory.BottomGradient(screen, 700f, 0.80f);
             UiFactory.Snowfall(screen, name + "Snow", 14);
@@ -5296,12 +5310,18 @@ namespace PereNoelDash
                 "daily_missions", "mission_weekly", "mission_seasonal",
                 "mission_challenges", "mission_achievements", "season_tiers"
             };
+            // Libellés courts d'onglet : les clés longues (« Missions du
+            // jour », « Hebdomadaires ») étaient écrasées en micro-texte
+            // sur 152 px (capture missions 5.0.0).
+            string[] familyShort = Localization.IsFrench
+                ? new[] { "Jour", "Semaine", "Saison", "Défis", "Succès", "Paliers" }
+                : new[] { "Daily", "Weekly", "Season", "Challenges", "Badges", "Tiers" };
             for (int i = 0; i < familyKeys.Length; i++)
             {
                 int captured = i;
                 bool active = _missionFamily == i;
                 UiFactory.ButtonAt(_missionsContent, "MissionFamily" + i,
-                    Localization.T(familyKeys[i]),
+                    familyShort[i],
                     active ? DesignSystem.ElectricCyan : DesignSystem.DeepBlue,
                     active ? DesignSystem.MidnightNavy : DesignSystem.SoftWhite,
                     0.5f, 0.5f, -400f + i * 160f, 472f, 152f, 92f, 28,

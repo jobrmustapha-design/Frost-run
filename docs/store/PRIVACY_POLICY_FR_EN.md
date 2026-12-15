@@ -1,6 +1,6 @@
-# Politique de confidentialité / Privacy Policy — Frost Run: Endless Adventure
+# Politique de confidentialité / Privacy Policy — ELARUSH: Endless Runner
 
-> Brouillon honnête sur l'état actuel (3.1, 13 décembre 2026) : aucun
+> Brouillon honnête sur l'état actuel (5.0.0, audit 5.0.1 du 15 décembre 2026) : aucun
 > backend, aucun compte, analytics locale uniquement, achats encore en
 > simulation TEST, **publicité récompensée volontaire AdMob branchée**
 > (SDK Google Mobile Ads + consentement UMP). **À faire relire avant
@@ -17,7 +17,7 @@
 **Date d'effet** : [DATE D'EFFET]
 
 ### Ce que le jeu ne fait pas
-Frost Run ne demande **aucun compte** et ne collecte **aucune donnée
+ELARUSH ne demande **aucun compte** et ne collecte **aucune donnée
 personnelle** de son côté. Le jeu fonctionne hors-ligne, sauf la
 publicité récompensée volontaire décrite ci-dessous : le SDK Google
 Mobile Ads (AdMob) peut traiter des identifiants publicitaires et
@@ -26,7 +26,8 @@ techniques selon ton consentement.
 ### Données stockées sur ton appareil uniquement
 Ta progression (circuits et héros débloqués, records, étoiles,
 réglages, calendrier quotidien, station radio choisie et stations
-débloquées localement) est enregistrée **localement** sur ton
+débloquées localement, ainsi que le pseudo que tu choisis dans ton
+profil) est enregistrée **localement** sur ton
 téléphone. Désinstaller le jeu supprime ces données. Elles ne nous
 sont jamais transmises.
 
@@ -84,7 +85,7 @@ son activation dans le jeu.
 **Effective date**: [DATE D'EFFET]
 
 ### What the game does not do
-Frost Run requires **no account** and collects **no personal data**
+ELARUSH requires **no account** and collects **no personal data**
 itself. The game works offline, except for the optional rewarded
 advertising described below: the Google Mobile Ads SDK (AdMob) may
 process advertising and technical identifiers depending on your
@@ -92,8 +93,9 @@ consent.
 
 ### Data stored on your device only
 Your progress (unlocked tracks and heroes, records, stars, settings,
-daily calendar, selected radio station and locally unlocked stations)
-is saved **locally** on your phone. Uninstalling the game deletes
+daily calendar, selected radio station, locally unlocked stations,
+and the nickname you choose in your profile) is saved **locally**
+on your phone. Uninstalling the game deletes
 this data. It is never transmitted to us.
 
 ### Local gameplay statistics

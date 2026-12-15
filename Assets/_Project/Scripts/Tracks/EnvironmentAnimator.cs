@@ -78,6 +78,13 @@ namespace PereNoelDash
         private void LateUpdate()
         {
             if (_frozen == null || _frozen.Length == 0) return;
+            // Audit perf 5.0.1 : segment centré au-delà de 68 m =
+            // décor détail déjà masqué (> 42 m), far coupé à 72 m,
+            // brouillard > 50 % : balancements/pulses invisibles.
+            // 3 des 7 segments poolés sont dans ce cas en permanence.
+            // Les modes sont fonction de Time.time : reprise sans
+            // discontinuité quand le segment approche.
+            if (transform.position.z > 68f) return;
             float time = Time.time;
             for (int i = 0; i < _frozen.Length; i++)
             {

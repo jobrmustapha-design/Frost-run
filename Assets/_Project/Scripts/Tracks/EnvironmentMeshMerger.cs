@@ -23,6 +23,13 @@ namespace PereNoelDash
         /// « Anim_ » (scope local : l'animation du groupe est préservée,
         /// ses pièces statiques relatives sont combinées).</summary>
         public bool MergeAnimatedScopes;
+        /// <summary>Sépare les petites pièces en tier « MergedDetail_ »
+        /// masqué au loin par DecorCulling. À désactiver pour les items
+        /// gameplay (obstacles/collectibles) : leur culling est global
+        /// (TrackManager), le split ne faisait qu'ajouter un bucket —
+        /// donc un draw call — par matériau partagé entre petite et
+        /// grande pièce, sans aucun bénéfice de culling.</summary>
+        public bool SplitDetailTier;
 
         public static MergeOptions Decor
         {
@@ -33,6 +40,7 @@ namespace PereNoelDash
                     ExcludedGroups = null,
                     QuantizePalette = true,
                     MergeAnimatedScopes = true,
+                    SplitDetailTier = true,
                 };
             }
         }
@@ -44,6 +52,7 @@ namespace PereNoelDash
                 ExcludedGroups = excludedGroups,
                 QuantizePalette = false,
                 MergeAnimatedScopes = true,
+                SplitDetailTier = false,
             };
         }
     }
@@ -212,7 +221,8 @@ namespace PereNoelDash
                 // masquées au loin par DecorCulling (invisibles en fog).
                 // Les guirlandes pulsantes restent en base : leurs points
                 // lumineux portent la profondeur de nuit.
-                bool detail = !far && !transparent && maxDim < 0.60f &&
+                bool detail = options.SplitDetailTier && !far &&
+                              !transparent && maxDim < 0.60f &&
                               !renderer.sharedMaterial.name.StartsWith("PND_Pulse_");
                 bool receive = transparent ? renderer.receiveShadows : true;
                 int sorting = transparent ? renderer.sortingOrder : 0;
@@ -243,7 +253,10 @@ namespace PereNoelDash
                 bucket.SourceCount++;
                 consumed.Add(go);
                 consumedKeys.Add(key);
-                stats.Triangles += source.triangles.Length / 3;
+                // GetIndexCount : source.triangles allouait un int[]
+                // complet par pièce (plusieurs Mo de garbage par segment).
+                for (int sub = 0; sub < source.subMeshCount; sub++)
+                    stats.Triangles += (long)source.GetIndexCount(sub) / 3;
             }
 
             // Un bucket d'une seule pièce ne gagne rien : la pièce reste,
@@ -363,30 +376,46 @@ namespace PereNoelDash
             return key;
         }
 
+        // Buffers de lecture réutilisés (audit perf 5.0.1) : les
+        // propriétés Mesh.vertices/normals/uv/triangles allouent un
+        // tableau neuf à chaque accès — pour un segment de 400-870
+        // pièces / 180-340 k tris, ~9 Mo de garbage par construction
+        // de décor (hoquet GC au changement de zone/circuit). Les
+        // variantes Get*(List) remplissent un buffer à capacité
+        // conservée : sortie strictement identique, zéro allocation
+        // en régime établi. Construction = thread principal uniquement.
+        private static readonly List<Vector3> ReadVertices =
+            new List<Vector3>(1024);
+        private static readonly List<Vector3> ReadNormals =
+            new List<Vector3>(1024);
+        private static readonly List<Vector2> ReadUvs =
+            new List<Vector2>(1024);
+        private static readonly List<int> ReadTriangles =
+            new List<int>(2048);
+
         private static void AppendMesh(Bucket bucket, Mesh source,
             Transform sourceTransform, Transform scope)
         {
             Matrix4x4 matrix = scope.worldToLocalMatrix *
                                sourceTransform.localToWorldMatrix;
             Matrix4x4 normalMatrix = matrix.inverse.transpose;
-            Vector3[] vertices = source.vertices;
-            Vector3[] normals = source.normals;
-            Vector2[] uvs = source.uv;
-            int[] triangles = source.triangles;
+            source.GetVertices(ReadVertices);
+            source.GetNormals(ReadNormals);
+            source.GetUVs(0, ReadUvs);
             int offset = bucket.Vertices.Count;
-            bool hasNormals = normals != null && normals.Length == vertices.Length;
-            bool hasUvs = uvs != null && uvs.Length == vertices.Length;
+            bool hasNormals = ReadNormals.Count == ReadVertices.Count;
+            bool hasUvs = ReadUvs.Count == ReadVertices.Count;
             if (!hasNormals) bucket.NeedsNormals = true;
             // Échelle négative (miroir) : inverser l'ordre des triangles.
             Vector3 colX = new Vector3(matrix.m00, matrix.m10, matrix.m20);
             Vector3 colY = new Vector3(matrix.m01, matrix.m11, matrix.m21);
             Vector3 colZ = new Vector3(matrix.m02, matrix.m12, matrix.m22);
             bool mirrored = Vector3.Dot(colX, Vector3.Cross(colY, colZ)) < 0f;
-            for (int i = 0; i < vertices.Length; i++)
+            for (int i = 0; i < ReadVertices.Count; i++)
             {
-                bucket.Vertices.Add(matrix.MultiplyPoint3x4(vertices[i]));
+                bucket.Vertices.Add(matrix.MultiplyPoint3x4(ReadVertices[i]));
                 Vector3 n = hasNormals
-                    ? normalMatrix.MultiplyVector(normals[i]).normalized
+                    ? normalMatrix.MultiplyVector(ReadNormals[i]).normalized
                     : Vector3.up;
                 bucket.Normals.Add(n);
                 // Sans UV source : UV planaires XZ depuis la position
@@ -394,21 +423,25 @@ namespace PereNoelDash
                 // de (0,0) partout, qui rendait les tangentes
                 // dégénérées et le detail/normal invisible (P0-4).
                 Vector3 mergedPos = bucket.Vertices[bucket.Vertices.Count - 1];
-                bucket.Uvs.Add(hasUvs ? uvs[i]
+                bucket.Uvs.Add(hasUvs ? ReadUvs[i]
                     : new Vector2(mergedPos.x * 0.5f, mergedPos.z * 0.5f));
             }
-            if (!mirrored)
+            for (int sub = 0; sub < source.subMeshCount; sub++)
             {
-                for (int i = 0; i < triangles.Length; i++)
-                    bucket.Triangles.Add(offset + triangles[i]);
-            }
-            else
-            {
-                for (int i = 0; i + 2 < triangles.Length; i += 3)
+                source.GetTriangles(ReadTriangles, sub);
+                if (!mirrored)
                 {
-                    bucket.Triangles.Add(offset + triangles[i]);
-                    bucket.Triangles.Add(offset + triangles[i + 2]);
-                    bucket.Triangles.Add(offset + triangles[i + 1]);
+                    for (int i = 0; i < ReadTriangles.Count; i++)
+                        bucket.Triangles.Add(offset + ReadTriangles[i]);
+                }
+                else
+                {
+                    for (int i = 0; i + 2 < ReadTriangles.Count; i += 3)
+                    {
+                        bucket.Triangles.Add(offset + ReadTriangles[i]);
+                        bucket.Triangles.Add(offset + ReadTriangles[i + 2]);
+                        bucket.Triangles.Add(offset + ReadTriangles[i + 1]);
+                    }
                 }
             }
         }
@@ -424,12 +457,33 @@ namespace PereNoelDash
         /// <summary>Nombre de matériaux de palette créés (mesure).</summary>
         public static int PaletteMaterialCount { get { return PaletteCache.Count; } }
 
+        // Résolution cachée par matériau source (audit perf 5.0.1) :
+        // la clé palette complète (concaténations + string.Join des
+        // keywords) était reconstruite pour CHAQUE pièce fusionnée
+        // (400-870 par segment). Les matériaux de bibliothèque sont
+        // immuables après création (seuls les pulsants mutent, exclus
+        // ci-dessus ; la dégradation par palier s'applique au clone
+        // enregistré, pas au source) : le premier résultat fait foi.
+        private static readonly Dictionary<int, Material> ResolvedCache =
+            new Dictionary<int, Material>();
+
         private static Material ResolveMaterial(Material source, bool quantize)
         {
             if (source == null) return null;
             if (source.name.StartsWith("PND_Pulse_"))
                 return RemapPulsing(source);
             if (!quantize) return source;
+            Material resolved;
+            if (ResolvedCache.TryGetValue(source.GetInstanceID(),
+                    out resolved) && resolved != null)
+                return resolved;
+            resolved = ResolveQuantized(source);
+            ResolvedCache[source.GetInstanceID()] = resolved;
+            return resolved;
+        }
+
+        private static Material ResolveQuantized(Material source)
+        {
             if (source.renderQueue >= 3000) return source; // transparent : exact
 
             Color baseColor = source.HasProperty("_BaseColor")

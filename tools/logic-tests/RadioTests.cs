@@ -42,7 +42,7 @@ public static class RadioTests
         check("radio mapping montagnes", RadioCatalog.StationIdForTrack(TrackId.FantasyMountains) == "aurora-lounge");
         check("radio mapping glace", RadioCatalog.StationIdForTrack(TrackId.IceKingdom) == "frost-fm");
         check("radio prix FR", RadioCatalog.PriceLabel(199, true) == "1,99 \u20ac");
-        check("radio prix EN", RadioCatalog.PriceLabel(249, false) == "$2.49");
+        check("radio prix EN", RadioCatalog.PriceLabel(249, false) == "€2.49");
         check("radio aperçu premium 1 par session",
             RadioCatalog.PreviewAllowed(0)
             && !RadioCatalog.PreviewAllowed(1)

@@ -259,7 +259,7 @@ namespace PereNoelDash
                 // (bandeau bleu, queue de cheval, sac étoilé).
                 if (skin == 1) return P(0xF04E8C, 0x14B8C4, 0xFFC247, 0x6B3A22, 0x14B8C4, 0xFFF8EC, 0xFFD9B8, 0xD63D7A, 0x5B3418);
                 if (skin == 2) return P(0x7C5CD6, 0xF04E8C, 0x43C8FF, 0x5C3220, 0xF04E8C, 0xFFF8EC, 0xFFD9B8, 0x6448B8, 0x5B3418);
-                return P(0x12B5C9, 0xF04E8C, 0xF97316, 0x6B3A22, 0xF04E8C, 0xFFF8EC, 0xFFD9B8, 0x0E9DB0, 0x5B3418);
+                return P(0x12B5C9, 0xF04E8C, 0xF97316, 0x6B3A22, 0xFF5FA2, 0xFFF8EC, 0xFFD9B8, 0x0E9DB0, 0x5B3418); // short rose éclairci (lisait bordeaux en sélection)
             }
             if (IsArsalan(id))
             {
@@ -267,7 +267,7 @@ namespace PereNoelDash
                 // short et sac bleus, baskets bleues/orange, cheveux bruns.
                 if (skin == 1) return P(0xF97316, 0x1E9BD7, 0xFFC247, 0x7A4A28, 0x1E6FB8, 0x1D6FB8, 0xFFD2AE, 0xE06410, 0x4E2E16);
                 if (skin == 2) return P(0x1456A0, 0xF04E8C, 0x43C8FF, 0x6E4226, 0x123E73, 0x1456A0, 0xFFD2AE, 0x0F4684, 0x4E2E16);
-                return P(0x1E9BD7, 0xF97316, 0xF97316, 0x7A4A28, 0x2563A8, 0x1D6FB8, 0xFFD2AE, 0x1783BC, 0x4E2E16);
+                return P(0x1E9BD7, 0xF97316, 0xF97316, 0x7A4A28, 0x2E7CC4, 0x2B8FD6, 0xFFD2AE, 0x1783BC, 0x4E2E16); // short/baskets bleus éclaircis (lisaient noirs)
             }
             switch (id)
             {
@@ -754,7 +754,7 @@ namespace PereNoelDash
                     OpenMouth(mouth, cavity, tongueMat, 0.096f, 0.064f, false);
                     break;
                 default: // OpenSmile (Niko) : sourire d'enfant mesuré.
-                    OpenMouth(mouth, cavity, tongueMat, 0.116f, 0.080f, true);
+                    OpenMouth(mouth, cavity, tongueMat, 0.150f, 0.092f, true); // élargie : à 0,116 elle lisait « tétine » sur Elaphe/Arsalan
                     break;
             }
 
@@ -828,8 +828,8 @@ namespace PereNoelDash
                     new Vector3(width * 0.68f, height * 0.26f, 0.016f), 0.010f,
                     MaterialLibrary.GetEyeWhite(), Vector3.zero, false);
             PrimitiveBuilder.Blob(mouth, "Tongue",
-                new Vector3(0f, -height * 0.52f, 0.012f),
-                new Vector3(width * 0.58f, height * 0.36f, 0.026f), tongueMat,
+                new Vector3(0f, -height * 0.58f, 0.010f),
+                new Vector3(width * 0.46f, height * 0.28f, 0.024f), tongueMat,
                 Vector3.zero, 0f, 0f, false);
         }
         /// <summary>Assombrit une couleur (anneau limbique, ombres de mèches).</summary>
@@ -2385,9 +2385,10 @@ namespace PereNoelDash
             Color starColor, float tiltZ, bool snowflakes)
         {
             Transform band = PrimitiveBuilder.Group(rig.Head, "Hat",
-                new Vector3(0f, 0.270f, 0.005f), new Vector3(-9f, 0f, tiltZ));
+                new Vector3(0f, 0.302f, 0.005f), new Vector3(-9f, 0f, tiltZ));
             Material bandMat = MaterialLibrary.GetSurface(bandColor, 0.45f);
-            PrimitiveBuilder.Torus(band, "Headband", Vector3.zero, 0.322f, 0.066f,
+            // Bandeau affiné et remonté : il mangeait les sourcils (5.0.0).
+            PrimitiveBuilder.Torus(band, "Headband", Vector3.zero, 0.322f, 0.054f,
                 bandMat, new Vector3(90f, 0f, 0f));
             PrimitiveBuilder.Torus(band, "HeadbandEdge", new Vector3(0f, -0.042f, 0f),
                 0.322f, 0.016f, Fabric(Darken(bandColor, 0.72f)),
@@ -2439,8 +2440,10 @@ namespace PereNoelDash
                 new Vector3(0f, 0.545f, -0.325f), 0.185f, 0.042f,
                 Fabric(Darken(hoodColor, 0.88f)), new Vector3(18f, 0f, 0f), false);
             hoodRim.transform.localScale = new Vector3(1.28f, 1f, 1f);
+            // Col abaissé/élargi : à 0,505 il était avalé par les
+            // trapèzes, l'orange d'Arsalan invisible de face (5.0.0).
             PrimitiveBuilder.Torus(rig.Hips, "HoodieCollar",
-                new Vector3(0f, 0.505f, 0.015f), 0.190f, 0.048f,
+                new Vector3(0f, 0.462f, 0.030f), 0.212f, 0.056f,
                 MaterialLibrary.GetSurface(hoodColor, 0.42f),
                 new Vector3(90f, 0f, 0f), false);
             // Épaules colorées des planches : panneau sur l'épaule + bande
@@ -2470,25 +2473,27 @@ namespace PereNoelDash
                 },
                 0.018f, 0.018f, Fabric(Darken(pal.Primary, 0.66f)), 8, false);
             PrimitiveBuilder.RoundedBox(rig.Hips, "ZipPull",
-                new Vector3(0f, 0.400f, 0.272f),
+                new Vector3(0f, 0.318f, 0.282f), // sous le menton (était à hauteur de bouche)
                 new Vector3(0.035f, 0.065f, 0.020f), 0.008f,
                 Fabric(Hex(0xF97316)), Vector3.zero, false);
             // Cordons orange à perles (planches : 2 perles par cordon).
             for (int side = -1; side <= 1; side += 2)
             {
+                // Cordons abaissés sous le menton : départ à 0,465 =
+                // hauteur de bouche, effet « langue » sur les captures.
                 PrimitiveBuilder.Tube(rig.Hips, "Drawstring",
                     new[]
                     {
-                        new Vector3(side * 0.075f, 0.465f, 0.230f),
-                        new Vector3(side * 0.105f, 0.315f, 0.290f),
-                        new Vector3(side * 0.088f, 0.200f, 0.295f)
+                        new Vector3(side * 0.095f, 0.355f, 0.252f),
+                        new Vector3(side * 0.118f, 0.255f, 0.292f),
+                        new Vector3(side * 0.102f, 0.165f, 0.295f)
                     },
                     0.017f, 0.015f, Fabric(Hex(0xF97316)), 8, false);
                 PrimitiveBuilder.Sphere(rig.Hips, "DrawstringBead",
-                    new Vector3(side * 0.096f, 0.255f, 0.296f), 0.042f,
+                    new Vector3(side * 0.110f, 0.212f, 0.296f), 0.042f,
                     Fabric(Hex(0xE06410)), Vector3.zero, false);
                 PrimitiveBuilder.Sphere(rig.Hips, "DrawstringBead",
-                    new Vector3(side * 0.088f, 0.180f, 0.298f), 0.046f,
+                    new Vector3(side * 0.102f, 0.148f, 0.298f), 0.046f,
                     Fabric(Hex(0xF97316)), Vector3.zero, false);
                 // Bracelets : magenta épais (Elaphe) / doubles bleus (Arsalan).
                 Transform forearm = side < 0 ? rig.ForearmL : rig.ForearmR;
@@ -2786,7 +2791,7 @@ namespace PereNoelDash
             for (int i = 0; i < spikeX.Length; i++)
                 PrimitiveBuilder.Teardrop(rig.Head, "HairSpike",
                     new Vector3(spikeX[i], spikeY[i], -0.05f - Mathf.Abs(spikeX[i]) * 0.18f),
-                    new Vector3(0.205f, 0.42f, 0.205f),
+                    new Vector3(0.235f, 0.35f, 0.235f), // moins « couronne », plus masse de cheveux
                     i % 2 == 0 ? hair : hairShade,
                     new Vector3(-14f, 0f, spikeTilt[i]));
             float[] tuftX = { -0.16f, 0.02f, 0.18f };

@@ -76,3 +76,17 @@ tools/validation/out/
 tools/**/bin/
 tools/**/obj/
 save.json
+
+# Données joueur locales (jamais dans le repo : progression, PIN hashé,
+# journal analytics) — audit 5.0.1
+save.json.bak
+save.json.tmp
+meta.json
+meta.json.bak
+meta.json.tmp
+owner_admin.json
+owner_admin.json.bak
+owner_admin.json.tmp
+analytics_local.jsonl
+analytics_local.jsonl.1
+tools/logic-tests/entitlement_install_secret.bin

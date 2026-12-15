@@ -780,10 +780,10 @@ namespace PereNoelDash
             }
 
             Body(root, T("Tout se débloque en jouant (étoiles de course et missions). "
-                         + "Le prix $ n'est qu'un raccourci TEST, jamais une exclusivité, "
+                         + "Le prix € n'est qu'un raccourci TEST, jamais une exclusivité, "
                          + "et aucun traîneau ne donne de pouvoir.",
                          "Everything unlocks by playing (run and mission stars). "
-                         + "The $ price is only a TEST shortcut, never exclusive, "
+                         + "The € price is only a TEST shortcut, never exclusive, "
                          + "and no sled grants power."),
                 1212f, 880f, 130f, 30, DesignSystem.MutedBlue);
         }
@@ -864,11 +864,11 @@ namespace PereNoelDash
                 {
                     string price = (sled.PriceUsdCents / 100.0).ToString("0.00");
                     UiFactory.ButtonAt(card, "BuyTest",
-                        "TEST " + (Fr ? price.Replace('.', ',') + " $" : "$" + price),
+                        "TEST " + (Fr ? price.Replace('.', ',') + " €" : "€" + price),
                         DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.45f),
                         DesignSystem.SoftWhite, 0.5f, 0f, 124f, 52f, 216f, 80f, 32, () =>
                         {
-                            string label = Fr ? price.Replace('.', ',') + " $" : "$" + price;
+                            string label = Fr ? price.Replace('.', ',') + " €" : "€" + price;
                             ShowConfirm(T("Confirmer l'achat TEST ?", "Confirm TEST purchase?"),
                                 sled.Name(Fr) + "\n" + label
                                 + T(" — simulation TEST, aucun paiement réel.",

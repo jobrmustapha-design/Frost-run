@@ -1181,6 +1181,12 @@ namespace UnityEngine
         public void SetTriangles(int[] triangles, int submesh) { this.triangles = triangles; }
         public void SetTriangles(List<int> triangles, int submesh) { this.triangles = triangles.ToArray(); }
         public int[] GetTriangles(int submesh) { return triangles; }
+        // Variantes buffer réutilisable (audit perf 5.0.1, signatures Unity réelles).
+        public void GetVertices(List<Vector3> vertices) { vertices.Clear(); if (this.vertices != null) vertices.AddRange(this.vertices); }
+        public void GetNormals(List<Vector3> normals) { normals.Clear(); if (this.normals != null) normals.AddRange(this.normals); }
+        public void GetUVs(int channel, List<Vector2> uvs) { uvs.Clear(); if (uv != null) uvs.AddRange(uv); }
+        public void GetTriangles(List<int> triangles, int submesh) { triangles.Clear(); if (this.triangles != null) triangles.AddRange(this.triangles); }
+        public uint GetIndexCount(int submesh) { return triangles != null ? (uint)triangles.Length : 0u; }
         public void SetIndices(int[] indices, MeshTopology topology, int submesh) { }
     }
     public class Font : Object

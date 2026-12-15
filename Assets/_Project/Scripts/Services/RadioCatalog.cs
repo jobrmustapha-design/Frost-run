@@ -348,9 +348,13 @@ namespace PereNoelDash
         {
             if (priceCents <= 0) return french ? "Gratuit" : "Free";
             float price = priceCents / 100f;
+            // Devise unique du catalogue : EUR (comme la boutique,
+            // EconomyManager). Le store localisera le prix réel au
+            // branchement billing ; ne jamais afficher $ ici et € là
+            // pour la même station (audit 5.0.1).
             return french
                 ? price.ToString("0.00").Replace('.', ',') + " €"
-                : "$" + price.ToString("0.00");
+                : "€" + price.ToString("0.00");
         }
     }
 }

@@ -65,6 +65,7 @@ public static class Program
         GameplayV4Tests.Run(Check);
         CollisionTests.Run(Check);
         OwnerAdminTests.Run(Check);
+        OwnerGateTests.Run(Check);
 
         CircuitTests.Run(Check);
         FrameRatePolicyTests.Run(Check);
@@ -74,6 +75,7 @@ public static class Program
         Economy401Tests.Run(Check);
         ElapheArsalanTests.Run(Check); // ajout minimal Agent 4
         VipHeroesTests.Run(Check);
+        EntitlementIntegrityTests.Run(Check);
         Console.WriteLine("----------------------------------------");
         Console.WriteLine("RÉSULTAT : " + _passed + " OK, " + _failed + " échec(s).");
         return _failed == 0 ? 0 : 1;

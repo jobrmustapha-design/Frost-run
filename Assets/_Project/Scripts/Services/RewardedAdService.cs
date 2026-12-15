@@ -124,6 +124,9 @@ namespace PereNoelDash
             {
                 try
                 {
+                    // PRODUCTION : réglage OWNER inerte, limite catalogue.
+                    if (!EnvironmentConfig.OwnerToolsAllowed)
+                        return DefaultDailyLimit;
                     int configured = AdminStore.Data.Economy.RewardedAdDailyLimit;
                     return Mathf.Clamp(configured, 0, 20);
                 }

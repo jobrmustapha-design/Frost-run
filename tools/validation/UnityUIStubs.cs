@@ -493,6 +493,9 @@ namespace UnityEngine.UI
         public Graphic placeholder;
         public string text { get; set; }
         public int characterLimit;
+        public Color caretColor { get; set; }
+        public int caretWidth { get; set; }
+        public Color selectionColor { get; set; }
         public ContentType contentType;
         public InputType inputType;
         public LineType lineType;

@@ -18,7 +18,14 @@
     <Compile Include="CollisionTests.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/CollisionLogic.cs" />
     <Compile Include="OwnerAdminTests.cs" />
+    <Compile Include="OwnerGateTests.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Core/EnvironmentConfig.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Services/DevTools.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Services/SubscriptionService.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Services/EntitlementIntegrity.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Services/BillingReceiptValidation.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Services/DeviceEntitlementKeyProvider.cs" />
+    <Compile Include="EntitlementIntegrityTests.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Services/AuthService.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Admin/OwnerSecurity.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/TrackPlanner.cs" />

@@ -1270,7 +1270,7 @@ namespace PereNoelDash
             arch.localScale = new Vector3(1f, 0.92f, 1f);
             Material white = PrimitiveBuilder.Mat(DesignSystem.SoftWhite);
             Material red = PrimitiveBuilder.MatHex(0xD62839);
-            Material pine = PrimitiveBuilder.MatHex(0x14532D);
+            Material pine = PrimitiveBuilder.MatHex(0x1E7A46); // éclairci : touffes noires plein cadre au passage caméra
             for (int side = -1; side <= 1; side += 2)
             {
                 PrimitiveBuilder.Cylinder(arch, "CandyPole", new Vector3(side * 4.35f, 2.10f, 0f),
@@ -1290,7 +1290,7 @@ namespace PereNoelDash
             for (int i = 0; i < 7; i++)
             {
                 float x = -3.9f + i * 1.30f;
-                PrimitiveBuilder.Sphere(arch, "GarlandTuft", new Vector3(x, 4.28f, 0f), 0.62f, pine,
+                PrimitiveBuilder.Sphere(arch, "GarlandTuft", new Vector3(x, 4.28f, 0f), 0.48f, pine,
                     Vector3.zero, false);
                 SmallSphere(arch, "GarlandBulb", new Vector3(x, 3.96f, -0.20f), 0.17f,
                     MaterialLibrary.GetPulsing(bulbs[i % 4], i * 0.15f, 2.3f), Vector3.zero, false);

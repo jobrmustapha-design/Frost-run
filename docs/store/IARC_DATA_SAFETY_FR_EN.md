@@ -1,6 +1,6 @@
 # Google Play — IARC + Data Safety : réponses prêtes à saisir
 
-État réel 3.1 au 13 décembre 2026 : aucun compte, aucun backend,
+État réel 5.0.0 au 15 décembre 2026 (audit 5.0.1) : aucun compte, aucun backend,
 aucun achat réel branché (boutiques/abonnements/radio payante =
 simulations étiquetées TEST), **publicité récompensée volontaire
 AdMob branchée** (SDK Google Mobile Ads 11.7.0 + UMP, classification
@@ -31,10 +31,10 @@ La classification finale est décidée par IARC/Google, pas par l'équipe.
 
 ## Data Safety (Sécurité des données)
 
-### État actuel 3.1 (AdMob branché, pas de billing)
+### État actuel 5.0.0 (AdMob branché, pas de billing)
 
 - **Collecte par le jeu : Non.** Aucune donnée utilisateur collectée
-  par Frost Run ni transmise à un serveur de l'éditeur.
+  par ELARUSH ni transmise à un serveur de l'éditeur.
 - **SDK tiers AdMob : Oui, à déclarer.** Le SDK Google Mobile Ads peut
   collecter/partager, selon consentement UMP : identifiant
   publicitaire et identifiants d'appareil, adresse IP (localisation
@@ -46,7 +46,8 @@ La classification finale est décidée par IARC/Google, pas par l'équipe.
   les pubs, aucune vraie pub demandée (repli simulation TEST locale).
 - Chiffrement en transit : oui pour les échanges du SDK (HTTPS).
 - Données stockées localement uniquement : progression, records,
-  réglages, calendrier quotidien, station radio. Aucun prénom, aucune
+  réglages, calendrier quotidien, station radio, pseudo choisi par le
+  joueur dans son profil (local uniquement, jamais transmis). Aucune
   voix/TTS (retirés en 3.1). Elles ne quittent pas l'appareil et sont supprimées
   à la désinstallation.
 - Journal gameplay local optionnel/désactivable : stocké sur l'appareil,

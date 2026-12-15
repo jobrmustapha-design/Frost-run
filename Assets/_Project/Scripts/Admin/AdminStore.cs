@@ -116,6 +116,12 @@ namespace PereNoelDash
             _data = null;
             _subscriptions = null;
             _auth = null;
+            if (!string.IsNullOrEmpty(path))
+            {
+                string dir = Path.GetDirectoryName(path);
+                DeviceEntitlementKeyProvider.SetSecretPathForTests(
+                    Path.Combine(dir ?? "", "entitlement_install_secret.bin"));
+            }
         }
 
         public static AdminData Data
@@ -142,6 +148,8 @@ namespace PereNoelDash
             _priceHooksWired = true;
             CharacterCatalog.OwnerUnlockPriceOverride = (id, currency) =>
             {
+                // PRODUCTION : surcharge prix OWNER inerte (catalogue).
+                if (!EnvironmentConfig.OwnerToolsAllowed) return -1;
                 HeroOverride o = OwnerOverrides.Hero(id);
                 if (o == null) return -1;
                 return currency == UnlockCurrency.Gifts
@@ -149,6 +157,7 @@ namespace PereNoelDash
             };
             EconomyManager.OwnerSkinPriceOverride = skinIndex =>
             {
+                if (!EnvironmentConfig.OwnerToolsAllowed) return -1;
                 EconomyConfig e = Data.Economy;
                 if (skinIndex == 1) return e.SkinPrice1Override;
                 if (skinIndex == 2) return e.SkinPrice2Override;
@@ -162,8 +171,13 @@ namespace PereNoelDash
             {
                 if (_subscriptions == null)
                 {
+                    // Simulation TEST : DEV/STAGING uniquement, jamais
+                    // PRODUCTION ; état scellé HMAC lié à l'appareil.
                     _subscriptions = new LocalSimulatedSubscriptionService(Data.Subscription,
-                        onPersist: state => { Data.Subscription = state; Save(); });
+                        clockUtc: null,
+                        onPersist: state => { Data.Subscription = state; Save(); },
+                        simulationAllowed: EnvironmentConfig.OwnerToolsAllowed,
+                        keyProvider: DeviceEntitlementKeyProvider.Instance);
                     PremiumAccess.Bind(_subscriptions);
                     // P0-1 : TOUTE transition d'abonnement (activation,
                     // annulation échue, expiration Refresh, remboursement,
@@ -207,6 +221,9 @@ namespace PereNoelDash
         /// </summary>
         private static void MigrateLegacyMetaSubscription()
         {
+            // PRODUCTION : ne jamais créer un droit TEST depuis l'ancien
+            // système (les champs legacy restent tels quels, inertes).
+            if (EnvironmentConfig.IsProduction) return;
             try
             {
                 MetaData meta = MetaStore.Data;
@@ -243,35 +260,188 @@ namespace PereNoelDash
             }
         }
 
+        /// <summary>Enveloppe signée du fichier admin (audit 5.0.0) :
+        /// Payload = JSON AdminData, Tag = HMAC-SHA256 du payload avec
+        /// la clé dérivée du secret d'installation lié à l'appareil.
+        /// Avant : aucun checksum, éditer le JSON suffisait à forger
+        /// Premium Lifetime / mode TEST / déblocages forcés.</summary>
+        [Serializable]
+        private class AdminFileEnvelope
+        {
+            public int Version = 2;
+            public string Payload = "";
+            public string Tag = "";
+        }
+
+        /// <summary>Parse vérifié. legacy=true pour l'ancien format non
+        /// signé (migration unique, voir Load). False si tag invalide,
+        /// JSON illisible ou downgrade legacy après migration.</summary>
+        private static bool TryParseAdmin(string json, out AdminData data, out bool legacy)
+        {
+            data = null;
+            legacy = false;
+            if (string.IsNullOrEmpty(json)) return false;
+            AdminFileEnvelope envelope = JsonUtility.FromJson<AdminFileEnvelope>(json);
+            if (envelope != null && !string.IsNullOrEmpty(envelope.Payload))
+            {
+                if (!EntitlementIntegrity.VerifyTag(envelope.Payload, envelope.Tag,
+                        DeviceEntitlementKeyProvider.Instance.DerivedKey))
+                    return false; // altéré, copié d'un autre appareil, ou secret perdu
+                data = JsonUtility.FromJson<AdminData>(envelope.Payload);
+                return data != null;
+            }
+            // Ancien format non signé : accepté UNE fois, uniquement si
+            // le secret d'installation n'existait pas encore au premier
+            // accès du processus (première mise à jour vers le build
+            // durci). Ensuite, un fichier non signé est un downgrade.
+            if (DeviceEntitlementKeyProvider.SecretExistedAtFirstAccess)
+                return false;
+            data = JsonUtility.FromJson<AdminData>(json);
+            legacy = data != null;
+            return legacy;
+        }
+
+        /// <summary>Migration legacy : le PIN et l'audit sont conservés,
+        /// mais aucun privilège non signé n'est honoré (mode TEST,
+        /// surcharges prix/déblocage, clés octroyées retirées de la
+        /// sauvegarde). L'abonnement non signé sera révoqué par le
+        /// service ; le OWNER le ré-accorde depuis le dashboard
+        /// DEV/STAGING, puis tout est scellé.</summary>
+        private static void StripLegacyPrivileges(AdminData d)
+        {
+            d.TestModeEnabled = false;
+            d.Heroes = new List<HeroOverride>();
+            d.Tracks = new List<TrackOverride>();
+            d.Economy = new EconomyConfig();
+            d.RadioStations = new List<RadioStationOverride>();
+            if (d.PremiumTestGrantedKeys.Count > 0 || d.OwnerGrantedKeys.Count > 0)
+            {
+                List<string> owned = SaveManager.Data.OwnedSkins;
+                foreach (string key in d.PremiumTestGrantedKeys) owned.Remove(key);
+                foreach (string key in d.OwnerGrantedKeys) owned.Remove(key);
+                d.PremiumTestGrantedKeys.Clear();
+                d.OwnerGrantedKeys.Clear();
+                SaveManager.Save();
+            }
+            AuditLog.Add(d.Audit, "admin_legacy_migrated",
+                "Ancien owner_admin.json non signé migré : privilèges non signés retirés, fichier scellé HMAC.",
+                DateTime.UtcNow);
+        }
+
         public static AdminData Load()
         {
             _loaded = true;
+            bool fileExisted = false;
             try
             {
-                string json = EconomySaveIntegrity.ReadWithBackup(FilePath);
-                if (json != null)
+                string main = File.Exists(FilePath) ? File.ReadAllText(FilePath) : null;
+                string bak = EconomySaveIntegrity.ReadBackup(FilePath);
+                fileExisted = main != null || bak != null;
+                AdminData parsed;
+                bool legacy;
+                if (TryParseAdmin(main, out parsed, out legacy))
                 {
-                    AdminData parsed = JsonUtility.FromJson<AdminData>(json);
-                    if (parsed != null) { _data = Sanitize(parsed); return _data; }
-                    string bak = EconomySaveIntegrity.ReadBackup(FilePath);
-                    AdminData backup = bak != null
-                        ? JsonUtility.FromJson<AdminData>(bak) : null;
-                    if (backup != null)
-                    {
-                        Debug.LogWarning("[AdminStore] owner_admin.json corrompu : restauré depuis la copie de secours.");
-                        _data = Sanitize(backup);
-                        Save();
-                        return _data;
-                    }
-                    Debug.LogWarning("[AdminStore] owner_admin.json illisible, état admin réinitialisé.");
+                    _data = Sanitize(parsed);
+                    if (legacy) { StripLegacyPrivileges(_data); Save(); }
+                    NeutralizeTestStateInProduction();
+                    return _data;
                 }
+                if (TryParseAdmin(bak, out parsed, out legacy))
+                {
+                    Debug.LogWarning("[AdminStore] owner_admin.json corrompu/altéré : restauré depuis la copie de secours signée.");
+                    _data = Sanitize(parsed);
+                    if (legacy) StripLegacyPrivileges(_data);
+                    NeutralizeTestStateInProduction();
+                    Save();
+                    return _data;
+                }
+                if (fileExisted)
+                    Debug.LogWarning("[AdminStore] owner_admin.json rejeté (intégrité) : quarantaine.");
             }
             catch (Exception e)
             {
                 Debug.LogWarning("[AdminStore] Lecture impossible (" + e.Message + "), état admin réinitialisé.");
             }
             _data = Sanitize(new AdminData());
+            if (fileExisted)
+            {
+                // Quarantaine fail-closed : un fichier présent mais non
+                // vérifiable ne doit ni donner de droits, ni permettre de
+                // définir un nouveau PIN (sinon forger le fichier =
+                // prendre le dashboard). PIN factice jamais vérifiable ;
+                // récupération = effacer les données de l'app.
+                _data.Pin = new OwnerPinRecord
+                {
+                    SaltBase64 = Convert.ToBase64String(new byte[16]),
+                    HashBase64 = Convert.ToBase64String(new byte[32]),
+                    Iterations = 100000,
+                    CreatedUtcTicks = DateTime.UtcNow.Ticks
+                };
+                AuditLog.Add(_data.Audit, "admin_integrity_quarantine",
+                    "owner_admin.json non vérifiable rejeté : aucun privilège, PIN verrouillé.",
+                    DateTime.UtcNow);
+                Save();
+            }
             return _data;
+        }
+
+        /// <summary>
+        /// PRODUCTION : neutralise tout état OWNER/TEST persisté par un
+        /// build DEV/STAGING installé avant (même package, données
+        /// conservées lors d'une mise à jour) ou par l'ancien dashboard
+        /// accessible au joueur. Sans cela, fermer le dashboard ne
+        /// suffirait pas : mode TEST, Premium simulé et clés unlock
+        /// octroyées resteraient effectifs en production.
+        /// - TestModeEnabled forcé à false ;
+        /// - abonnement SIMULÉ (IsTest) effacé (un futur droit store
+        ///   réel, IsTest=false, n'est jamais touché) ;
+        /// - clés unlock suivies Premium TEST / OWNER retirées de la
+        ///   sauvegarde (GrantKey ne suit que des clés non acquises par
+        ///   le joueur : aucun acquis légitime n'est retiré).
+        /// Les surcharges (prix/circuits/météo/radio) ne sont pas
+        /// effacées mais rendues inertes à la lecture (OwnerOverrides,
+        /// hooks prix, RadioManager) : réinstaller un build DEV les
+        /// retrouve, un build PRODUCTION ne les applique jamais.
+        /// Idempotent ; journalisé une seule fois quand il agit.
+        /// </summary>
+        private static void NeutralizeTestStateInProduction()
+        {
+            if (!EnvironmentConfig.IsProduction || _data == null) return;
+            bool changed = false;
+            if (_data.TestModeEnabled) { _data.TestModeEnabled = false; changed = true; }
+            SubscriptionState sub = _data.Subscription;
+            if (sub != null && sub.IsTest
+                && sub.StatusEnum != SubscriptionStatus.None)
+            {
+                sub.PlanId = (int)SubscriptionPlanId.None;
+                sub.Status = (int)SubscriptionStatus.None;
+                sub.StartedUtcTicks = 0;
+                sub.CurrentPeriodEndUtcTicks = 0;
+                sub.GraceEndUtcTicks = 0;
+                sub.AutoRenew = false;
+                sub.IsTest = false;
+                sub.Source = "";
+                sub.TransactionId = "";
+                changed = true;
+            }
+            if (_data.PremiumTestGrantedKeys.Count > 0
+                || _data.OwnerGrantedKeys.Count > 0)
+            {
+                List<string> owned = SaveManager.Data.OwnedSkins;
+                foreach (string key in _data.PremiumTestGrantedKeys)
+                    owned.Remove(key);
+                foreach (string key in _data.OwnerGrantedKeys)
+                    owned.Remove(key);
+                _data.PremiumTestGrantedKeys.Clear();
+                _data.OwnerGrantedKeys.Clear();
+                SaveManager.Save();
+                changed = true;
+            }
+            if (!changed) return;
+            AuditLog.Add(_data.Audit, "prod_test_state_neutralized",
+                "État OWNER/TEST persisté neutralisé au démarrage PRODUCTION.",
+                DateTime.UtcNow);
+            Save();
         }
 
         public static void Save()
@@ -279,8 +449,16 @@ namespace PereNoelDash
             if (!_loaded) Load();
             try
             {
+                string payload = JsonUtility.ToJson(_data, true);
+                var envelope = new AdminFileEnvelope
+                {
+                    Version = 2,
+                    Payload = payload,
+                    Tag = EntitlementIntegrity.ComputeTag(payload,
+                        DeviceEntitlementKeyProvider.Instance.DerivedKey)
+                };
                 EconomySaveIntegrity.WriteAtomicWithBackup(
-                    FilePath, JsonUtility.ToJson(_data, true));
+                    FilePath, JsonUtility.ToJson(envelope, true));
             }
             catch (Exception e)
             {
@@ -341,6 +519,10 @@ namespace PereNoelDash
             List<string> desired = new List<string>();
             PremiumEntitlements ent = PremiumAccess.Entitlements;
             if (!ent.IsPremium) return desired;
+            // PRODUCTION : un droit simulé TEST ne garantit aucune clé
+            // (défense en profondeur, la neutralisation au Load a déjà
+            // effacé l'état ; un droit store réel IsTest=false passe).
+            if (EnvironmentConfig.IsProduction && ent.IsTest) return desired;
             foreach (CharacterId id in Enum.GetValues(typeof(CharacterId)))
             {
                 if (CharacterCatalog.Get(id).IsFree) continue;
@@ -381,6 +563,9 @@ namespace PereNoelDash
         /// Lifetime TEST), comme un abonnement actif.</summary>
         public static void GrantAllForOwner()
         {
+            // PRODUCTION : aucun grant OWNER, quel que soit l'appelant
+            // (dashboard fermé, QA fermés, futur code joueur).
+            if (!EnvironmentConfig.OwnerToolsAllowed) return;
             List<string> owned = SaveManager.Data.OwnedSkins;
             foreach (CharacterId id in Enum.GetValues(typeof(CharacterId)))
             {
@@ -516,6 +701,15 @@ namespace PereNoelDash
     /// </summary>
     public static class OwnerOverrides
     {
+        /// <summary>PRODUCTION : toutes les surcharges ci-dessous sont
+        /// inertes et renvoient le comportement catalogue, même si un
+        /// owner_admin.json de build DEV traîne sur l'appareil. Seuls
+        /// DEV/STAGING (dashboard accessible) les appliquent.</summary>
+        private static bool Active
+        {
+            get { return EnvironmentConfig.OwnerToolsAllowed; }
+        }
+
         public static HeroOverride Hero(CharacterId id)
         {
             return AdminStore.Data.Heroes.Find(h => h.CharacterId == (int)id);
@@ -528,12 +722,14 @@ namespace PereNoelDash
 
         public static bool IsHeroEnabled(CharacterId id)
         {
+            if (!Active) return true;
             HeroOverride o = Hero(id);
             return o == null || o.Enabled;
         }
 
         public static bool IsHeroForceUnlocked(CharacterId id)
         {
+            if (!Active) return false;
             HeroOverride o = Hero(id);
             return o != null && o.ForceUnlocked;
         }
@@ -541,8 +737,9 @@ namespace PereNoelDash
         public static int HeroPriceStars(CharacterId id)
         {
             // MYTHIQUE : valeur catalogue fixe, surcharge ignorée
-            // (aligné CharacterDefinition.UnlockCost).
-            if (CharacterCatalog.RequiresSubscription(id))
+            // (aligné CharacterDefinition.UnlockCost). PRODUCTION :
+            // surcharge ignorée pour tous les héros.
+            if (!Active || CharacterCatalog.RequiresSubscription(id))
                 return CharacterCatalog.Get(id).UnlockCostStars;
             HeroOverride o = Hero(id);
             return o != null && o.PriceStarsOverride >= 0
@@ -551,7 +748,7 @@ namespace PereNoelDash
 
         public static int HeroPriceGifts(CharacterId id)
         {
-            if (CharacterCatalog.RequiresSubscription(id))
+            if (!Active || CharacterCatalog.RequiresSubscription(id))
                 return CharacterCatalog.Get(id).UnlockCostGifts;
             HeroOverride o = Hero(id);
             return o != null && o.PriceGiftsOverride >= 0
@@ -560,56 +757,71 @@ namespace PereNoelDash
 
         public static float HeroSpeedMultiplier(CharacterId id)
         {
+            if (!Active) return 1f;
             HeroOverride o = Hero(id);
             return o != null ? Mathf.Clamp(o.SpeedMultiplier, 0.5f, 2f) : 1f;
         }
 
         public static float HeroPowerMultiplier(CharacterId id)
         {
+            if (!Active) return 1f;
             HeroOverride o = Hero(id);
             return o != null ? Mathf.Clamp(o.PowerMultiplier, 0.25f, 4f) : 1f;
         }
 
         public static bool IsTrackEnabled(TrackId id)
         {
+            if (!Active) return true;
             TrackOverride o = Track(id);
             return o == null || o.Enabled;
         }
 
         public static bool IsTrackForceUnlocked(TrackId id)
         {
+            if (!Active) return false;
             TrackOverride o = Track(id);
             return o != null && o.ForceUnlocked;
         }
 
         public static float TrackDifficultyMultiplier(TrackId id)
         {
+            if (!Active) return 1f;
             TrackOverride o = Track(id);
             return o != null ? Mathf.Clamp(o.DifficultyMultiplier, 0.5f, 2f) : 1f;
         }
 
         public static float TrackRewardMultiplier(TrackId id)
         {
-            TrackOverride o = Track(id);
-            float trackMul = o != null ? Mathf.Clamp(o.RewardMultiplier, 0f, 5f) : 1f;
-            return trackMul * Mathf.Clamp(AdminStore.Data.Economy.GlobalRewardMultiplier, 0f, 5f)
-                * PremiumAccess.Entitlements.RewardMultiplier;
+            // PRODUCTION : multiplicateurs OWNER (circuit + global)
+            // inertes ; seul le multiplicateur Premium réel s'applique.
+            float ownerMul = 1f;
+            if (Active)
+            {
+                TrackOverride o = Track(id);
+                float trackMul = o != null ? Mathf.Clamp(o.RewardMultiplier, 0f, 5f) : 1f;
+                ownerMul = trackMul
+                    * Mathf.Clamp(AdminStore.Data.Economy.GlobalRewardMultiplier, 0f, 5f);
+            }
+            return ownerMul * PremiumAccess.Entitlements.RewardMultiplier;
         }
 
         public static bool WeatherEnabledFor(TrackId id)
         {
+            if (!Active) return true;
             TrackOverride o = Track(id);
             return o == null || o.WeatherEnabled;
         }
 
         public static bool EffectsEnabledFor(TrackId id)
         {
+            if (!Active) return true;
             TrackOverride o = Track(id);
             return o == null || o.EffectsEnabled;
         }
 
         public static WeatherMode WeatherModeFor(TrackId id)
         {
+            if (!Active) return WeatherMode.Auto;
             TrackOverride o = Track(id);
             return o != null ? (WeatherMode)o.WeatherMode : WeatherMode.Auto;
         }
@@ -622,7 +834,13 @@ namespace PereNoelDash
             return EconomyManager.GetSkinPrice(skinIndex);
         }
 
-        /// <summary>Mode TEST OWNER actif (premium complet + tout débloqué, badge TEST).</summary>
-        public static bool TestModeEnabled { get { return AdminStore.Data.TestModeEnabled; } }
+        /// <summary>Mode TEST OWNER actif (premium complet + tout
+        /// débloqué, badge TEST). Toujours faux en PRODUCTION, même si
+        /// le flag persisté d'un build DEV traînait (neutralisé au
+        /// Load, et ce garde couvre toute lecture directe).</summary>
+        public static bool TestModeEnabled
+        {
+            get { return Active && AdminStore.Data.TestModeEnabled; }
+        }
     }
 }

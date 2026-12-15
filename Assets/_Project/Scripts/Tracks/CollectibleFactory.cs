@@ -515,8 +515,12 @@ namespace PereNoelDash
         private static void MergeVisual(Transform visual)
         {
             if (visual == null) return;
+            MergeOptions options = MergeOptions.Decor;
+            // Pas de tier détail : culling item global, le split
+            // ajoutait un bucket par matériau mixte (audit 5.0.1).
+            options.SplitDetailTier = false;
             EnvironmentMeshMerger.MergeStaticDecor(visual.gameObject,
-                MergeOptions.Decor);
+                options);
         }
     }
 }

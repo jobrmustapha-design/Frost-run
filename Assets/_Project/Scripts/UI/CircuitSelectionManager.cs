@@ -72,6 +72,11 @@ namespace PereNoelDash
             BuildDetailPanel(screen);
             BuildGrid(screen);
 
+            // Pastille sombre sous le hint : blanc sur piste claire
+            // (Paris/NY) illisible sur les captures 5.0.0.
+            UiFactory.PanelAt(screen, "CircuitHintBg",
+                0.5f, 1f, 0f, -523f, 880f, 54f, // centre aligné sur le label (pivot haut)
+                DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.62f), 27);
             Text hint = UiFactory.LabelAt(screen, "CircuitHint",
                 Localization.T("circuit_tap_hint"), 34,
                 DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.92f),
@@ -148,24 +153,29 @@ namespace PereNoelDash
             // -104..-168, méta 3 lignes max -168..-252, signature/condition
             // -252..-308. Avant, la méta 3 lignes (avec record) débordait
             // sur la condition de déblocage.
-            _detailTagline = UiFactory.LabelAt(panel, "DetailTagline", string.Empty, 34,
-                DesignSystem.ElectricCyan, 0f, 1f, 396f, -104f, 560f, 64f,
+            // Audit visuel 5.0.0 : méta Paris/NY (météo + recommandé)
+            // et signature débordaient de leurs boîtes (texte coupé en
+            // pleine phrase sur les captures). Zones rééquilibrées :
+            // tagline 1-2 lignes, méta 3 lignes, signature 2 lignes.
+            _detailTagline = UiFactory.LabelAt(panel, "DetailTagline", string.Empty, 32,
+                DesignSystem.ElectricCyan, 0f, 1f, 396f, -100f, 560f, 52f,
                 TextAnchor.UpperLeft);
-            UiFactory.FitTextMultiline(_detailTagline, 24);
+            UiFactory.FitTextMultiline(_detailTagline, 23);
 
-            _detailMeta = UiFactory.LabelAt(panel, "DetailMeta", string.Empty, 32,
-                DesignSystem.SoftWhite, 0f, 1f, 396f, -168f, 560f, 84f,
+            _detailMeta = UiFactory.LabelAt(panel, "DetailMeta", string.Empty, 29,
+                DesignSystem.SoftWhite, 0f, 1f, 396f, -152f, 560f, 86f,
                 TextAnchor.UpperLeft);
-            UiFactory.FitTextMultiline(_detailMeta, 22);
+            UiFactory.FitTextMultiline(_detailMeta, 21);
 
-            _detailHint = UiFactory.LabelAt(panel, "DetailHint", string.Empty, 30,
-                DesignSystem.PremiumGold, 0f, 1f, 396f, -252f, 560f, 56f,
+            _detailHint = UiFactory.LabelAt(panel, "DetailHint", string.Empty, 28,
+                DesignSystem.PremiumGold, 0f, 1f, 396f, -238f, 560f, 72f,
                 TextAnchor.UpperLeft);
             UiFactory.FitTextMultiline(_detailHint, 20);
 
+            // Badge resserré : à 264 il recouvrait un tiers de l'aperçu 3D.
             _detailBadge = UiFactory.Badge(panel, "DetailBadge",
                 Localization.T("circuit_selected"), DesignSystem.SuccessGreen,
-                DesignSystem.MidnightNavy, 0f, 1f, 150f, -44f, 264f, 56f, 30);
+                DesignSystem.MidnightNavy, 0f, 1f, 124f, -42f, 208f, 50f, 26);
             _detailBadgeText = _detailBadge.GetComponentInChildren<Text>();
         }
 
@@ -216,14 +226,19 @@ namespace PereNoelDash
                 // condition n'était lisible que dans le détail).
                 RectTransform lockHost = UiFactory.Stretch(card, "LockOverlay");
                 Image lockDim = lockHost.gameObject.AddComponent<Image>();
-                lockDim.color = new Color(0.03f, 0.05f, 0.12f, 0.62f);
+                // Voile renforcé : à 0,62 les cartes verrouillées
+                // lisaient aussi lumineuses que les débloquées.
+                lockDim.color = new Color(0.03f, 0.05f, 0.12f, 0.72f);
                 lockDim.raycastTarget = false;
-                Text lockGlyph = UiFactory.LabelAt(lockHost, "LockGlyph", "🔒", 58,
-                    DesignSystem.SoftWhite, 0.5f, 0.5f, 0f, 44f, 160f, 76f);
-                UiFactory.AddShadow(lockGlyph, 0f, -4f, 0.6f);
+                // Audit 5.0.0 : le glyphe cadenas ne rendait pas (police)
+                // et la condition dorée chevauchait le nom du circuit.
+                // Condition en pastille basse, sous la méta, nom libre.
+                UiFactory.PanelAt(lockHost, "LockPill",
+                    0.5f, 0f, 0f, 26f, 288f, 42f,
+                    DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.88f), 23);
                 Text lockText = UiFactory.LabelAt(lockHost, "LockText",
-                    Localization.T("circuit_locked"), 33, DesignSystem.PremiumGold,
-                    0.5f, 0.5f, 0f, -30f, 292f, 48f);
+                    Localization.T("circuit_locked"), 30, DesignSystem.PremiumGold,
+                    0.5f, 0f, 0f, 5f, 284f, 42f); // pivot bas : aligné sur LockPill
                 UiFactory.ApplyButtonFont(lockText);
                 UiFactory.FitText(lockText, 20);
                 UiFactory.AddShadow(lockText, 0f, -3f, 0.6f);
@@ -239,11 +254,12 @@ namespace PereNoelDash
                     Localization.T("circuit_preview_badge"),
                     DesignSystem.ElectricCyan, DesignSystem.MidnightNavy,
                     0f, 1f, 86f, -34f, 156f, 48f, 27);
-                // Badge VIP doré permanent (Paris/NY), bas-droit, visible
-                // verrouillé comme débloqué : prestige + condition lisible.
+                // Badge VIP doré permanent (Paris/NY), haut-droit sur
+                // l'illustration : en bas il chevauchait la pastille de
+                // condition de déblocage (audit visuel 5.0.0).
                 RectTransform vipBadge = UiFactory.Badge(card, "VipBadge", "★ VIP",
                     DesignSystem.PremiumGold, DesignSystem.MidnightNavy,
-                    1f, 0f, -72f, 27f, 132f, 42f, 30);
+                    1f, 1f, -72f, -30f, 132f, 42f, 30);
                 vipBadge.gameObject.SetActive(def.RequiresSubscription);
 
                 TrackId captured = track;
@@ -515,6 +531,11 @@ namespace PereNoelDash
                 Vector2 pos = _hintLabel.rectTransform.anchoredPosition;
                 pos.y = Mathf.Lerp(-500f, -476f, t);
                 _hintLabel.rectTransform.anchoredPosition = pos;
+                Transform hintBg = _hintLabel.transform.parent != null
+                    ? _hintLabel.transform.parent.Find("CircuitHintBg") : null;
+                if (hintBg != null)
+                    ((RectTransform)hintBg).anchoredPosition =
+                        new Vector2(pos.x, pos.y - 23f);
             }
             foreach (CardRefs card in _cards)
             {

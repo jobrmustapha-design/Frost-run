@@ -263,7 +263,7 @@ namespace PereNoelDash
         };
         public static readonly string[] PassPerksEn =
         {
-            "All 7 heroes (including MYTHIC Elaphe and Arsalan) and all 9 tracks open for 30 days",
+            "5 classic heroes and 9 tracks open for 30 days (MYTHIC Elaphe/Arsalan and Paris/New York VIP not included)",
             "Premium seasonal progression: exclusive season tiers and rewards earned by playing",
             "Premium seasonal missions for 30 days",
             "2x stars and gifts in runs for 30 days",
@@ -391,6 +391,15 @@ namespace PereNoelDash
         public string Source = "";         // "local-simulation" | "google-play" | "app-store"
         public string TransactionId = "";  // id store futur ; "TEST-..." en simulation
         public int RenewalCount;
+        // Intégrité (audit 5.0.0) : tag HMAC-SHA256 de tous les champs
+        // de droits, clé dérivée du secret d'installation lié à
+        // l'appareil (EntitlementIntegrity). Un état donnant des droits
+        // sans tag valide est rejeté/révoqué, jamais honoré.
+        public int IntegrityVersion;
+        public string IntegrityTag = "";
+        // Dernière horloge UTC vue lors d'une écriture scellée : détecte
+        // le recul d'horloge destiné à prolonger Club/Pass.
+        public long LastSeenUtcTicks;
         public List<SubscriptionEvent> History = new List<SubscriptionEvent>();
 
         public SubscriptionPlanId Plan { get { return (SubscriptionPlanId)PlanId; } }
@@ -509,22 +518,99 @@ namespace PereNoelDash
     {
         private readonly Func<DateTime> _clockUtc;
         private readonly Action<SubscriptionState> _onPersist;
+        private readonly bool _simulationAllowed;
+        private readonly IEntitlementKeyProvider _keyProvider;
         private SubscriptionState _state;
 
         public event Action<SubscriptionState> OnChanged;
 
+        /// <summary>Raison du dernier rejet d'état non fiable (forgerie,
+        /// copie inter-appareils, simulation en PRODUCTION…), pour audit.
+        /// Null si aucun rejet.</summary>
+        public string LastRejectionReason { get; private set; }
+
+        /// <summary>Simulation autorisée dans cet environnement ?
+        /// DEV/STAGING uniquement, jamais PRODUCTION.</summary>
+        public bool SimulationAllowed { get { return _simulationAllowed; } }
+
+        // Environnement par défaut, fail-closed : un build release sans
+        // symbole explicite refuse la simulation même si un appelant
+        // oublie le gate. AdminStore passe explicitement l'environnement
+        // réel (EnvironmentConfig) + le provider lié à l'appareil.
+        private static bool DefaultSimulationAllowed
+        {
+            get
+            {
+#if FROST_PRODUCTION
+                return false;
+#elif FROST_DEV || FROST_STAGING || UNITY_EDITOR
+                return true;
+#else
+                return false;
+#endif
+            }
+        }
+
         public LocalSimulatedSubscriptionService(SubscriptionState restored,
             Func<DateTime> clockUtc = null, Action<SubscriptionState> onPersist = null)
+            : this(restored, clockUtc, onPersist,
+                   DefaultSimulationAllowed, EntitlementIntegrity.DefaultProvider)
+        {
+        }
+
+        public LocalSimulatedSubscriptionService(SubscriptionState restored,
+            Func<DateTime> clockUtc, Action<SubscriptionState> onPersist,
+            bool simulationAllowed, IEntitlementKeyProvider keyProvider)
         {
             _state = restored ?? new SubscriptionState();
             if (_state.History == null) _state.History = new List<SubscriptionEvent>();
+            if (_state.History.Count > 200)
+                _state.History.RemoveRange(0, _state.History.Count - 200);
             _clockUtc = clockUtc ?? (() => DateTime.UtcNow);
             _onPersist = onPersist;
+            _simulationAllowed = simulationAllowed;
+            _keyProvider = keyProvider ?? EntitlementIntegrity.DefaultProvider;
+            // Anti-forge dès la restauration : un état donnant des droits
+            // sans tag HMAC valide (édition JSON, copie d'un autre
+            // appareil, ancien état non signé, TEST en PRODUCTION) est
+            // révoqué immédiatement, avant tout accès aux droits.
+            string rejection = UntrustedReason();
+            if (rejection != null) RevokeUntrusted(rejection);
+        }
+
+        /// <summary>Null si l'état courant est fiable, sinon la raison du
+        /// rejet. Vérifié à la restauration ET à chaque Refresh : une
+        /// mutation en mémoire de l'état exposé est aussi détectée.</summary>
+        private string UntrustedReason()
+        {
+            string structural = EntitlementIntegrity.ValidateSimulationState(
+                _state, Now, _simulationAllowed);
+            if (structural != null) return structural;
+            if (EntitlementIntegrity.RequiresSeal(_state.StatusEnum)
+                && !EntitlementIntegrity.Verify(_state, _keyProvider))
+                return "tag_hmac_invalide";
+            return null;
+        }
+
+        private void RevokeUntrusted(string reason)
+        {
+            LastRejectionReason = reason;
+            _state.Status = (int)SubscriptionStatus.Revoked;
+            _state.AutoRenew = false;
+            Log("untrusted_entitlement_rejected",
+                "Droit local rejeté (" + reason + ") : révocation et reverrouillage.");
+            Commit();
+        }
+
+        private BillingResult SimulationRefused()
+        {
+            return BillingResult.Of(BillingResultCode.StoreUnavailable,
+                "Simulation TEST interdite en PRODUCTION : billing store réel requis.");
         }
 
         public string SourceName { get { return "local-simulation"; } }
         public bool IsSimulation { get { return true; } }
-        public bool IsAvailable { get { return true; } }
+        public bool IsAvailable { get { return _simulationAllowed; } }
         public SubscriptionState State { get { Refresh(); return _state; } }
 
         private DateTime Now { get { return _clockUtc(); } }
@@ -534,6 +620,10 @@ namespace PereNoelDash
             get
             {
                 Refresh();
+                // Défense en profondeur : aucun droit TEST en PRODUCTION,
+                // même si l'état était muté en mémoire après restauration.
+                if (_state.IsTest && !_simulationAllowed)
+                    return PremiumEntitlements.None;
                 bool active = _state.StatusEnum == SubscriptionStatus.Trial
                     || _state.StatusEnum == SubscriptionStatus.Active
                     || _state.StatusEnum == SubscriptionStatus.Cancelled
@@ -573,6 +663,7 @@ namespace PereNoelDash
         /// </summary>
         public BillingResult Subscribe(SubscriptionPlanId planId, bool withTrial)
         {
+            if (!_simulationAllowed) return SimulationRefused();
             SubscriptionPlan plan = SubscriptionCatalog.Get(planId);
             if (plan == null) return BillingResult.Of(BillingResultCode.Error, "Formule inconnue.");
             Refresh();
@@ -593,6 +684,7 @@ namespace PereNoelDash
             _state.PlanId = (int)planId;
             _state.Status = (int)(trial ? SubscriptionStatus.Trial : SubscriptionStatus.Active);
             _state.StartedUtcTicks = now.Ticks;
+            _state.LastSeenUtcTicks = now.Ticks; // nouveau droit : horloge de référence réinitialisée
             int days = trial ? plan.TrialDays : plan.PeriodDays;
             _state.CurrentPeriodEndUtcTicks = plan.PeriodDays == 0 && !trial
                 ? 0 : now.AddDays(days).Ticks;
@@ -633,6 +725,7 @@ namespace PereNoelDash
 
         public BillingResult Restore()
         {
+            if (!_simulationAllowed) return SimulationRefused();
             // En production : interroger le store puis vérifier les reçus
             // côté serveur. Ici : on relit simplement l'état local simulé.
             Refresh();
@@ -657,6 +750,7 @@ namespace PereNoelDash
         /// inconnue/non vendable (annuel legacy, TEST OWNER).</summary>
         public PurchaseConfirmation BeginPurchase(SubscriptionPlanId planId, bool withTrial)
         {
+            if (!_simulationAllowed) { _pendingPurchase = null; return null; }
             SubscriptionPlan plan = SubscriptionCatalog.Get(planId);
             if (plan == null || !plan.Sellable) { _pendingPurchase = null; return null; }
             _pendingNonce++;
@@ -705,6 +799,8 @@ namespace PereNoelDash
         /// <summary>Renouvellement réussi : prolonge d'une période.</summary>
         public BillingResult SimulateRenewal()
         {
+            if (!_simulationAllowed) return SimulationRefused();
+            Refresh();
             if (SubscriptionCatalog.IsLifetimePlan(_state.Plan))
                 return BillingResult.Of(BillingResultCode.AlreadyOwned,
                     "ELARUSH à vie : aucun renouvellement, droits définitifs (TEST).");
@@ -736,8 +832,16 @@ namespace PereNoelDash
         /// <summary>Échec de paiement au renouvellement : période de grâce (droits maintenus).</summary>
         public BillingResult SimulatePaymentFailure(int graceDays = 7)
         {
+            if (!_simulationAllowed) return SimulationRefused();
             if (!Entitlements.IsPremium)
                 return BillingResult.Of(BillingResultCode.NotOwned, "Aucun abonnement actif.");
+            // Grâce = échec de renouvellement : seuls les abonnements
+            // récurrents (Club) y ont droit. Lifetime/Pass sont des
+            // achats uniques, un "échec" ne doit jamais les suspendre.
+            SubscriptionPlan current = SubscriptionCatalog.Get(_state.Plan);
+            if (current == null || !current.Recurring)
+                return BillingResult.Of(BillingResultCode.AlreadyOwned,
+                    "Achat unique (Pass/Lifetime) : aucune période de grâce, droits inchangés (TEST).");
             _state.Status = (int)SubscriptionStatus.GracePeriod;
             _state.GraceEndUtcTicks = Now.AddDays(Math.Max(1, graceDays)).Ticks;
             Log("grace", "Échec de paiement simulé : période de grâce " + graceDays + " j (TEST).");
@@ -748,6 +852,7 @@ namespace PereNoelDash
         /// <summary>Expiration immédiate (fin de période sans renouvellement).</summary>
         public BillingResult SimulateExpiration()
         {
+            if (!_simulationAllowed) return SimulationRefused();
             if (_state.StatusEnum == SubscriptionStatus.None)
                 return BillingResult.Of(BillingResultCode.NotOwned, "Aucun abonnement.");
             if (SubscriptionCatalog.IsLifetimePlan(_state.Plan))
@@ -763,6 +868,7 @@ namespace PereNoelDash
         /// <summary>Remboursement : droits retirés immédiatement (comme les stores).</summary>
         public BillingResult SimulateRefund()
         {
+            if (!_simulationAllowed) return SimulationRefused();
             if (_state.StatusEnum == SubscriptionStatus.None)
                 return BillingResult.Of(BillingResultCode.NotOwned, "Aucun abonnement.");
             _state.Status = (int)SubscriptionStatus.Refunded;
@@ -790,6 +896,7 @@ namespace PereNoelDash
         /// </summary>
         public BillingResult ImportLegacyTestEntitlement(SubscriptionPlanId planId, long endUtcTicks)
         {
+            if (!_simulationAllowed) return SimulationRefused();
             SubscriptionPlan plan = SubscriptionCatalog.Get(planId);
             if (plan == null || endUtcTicks <= Now.Ticks)
                 return BillingResult.Of(BillingResultCode.Error, "Droit legacy expiré ou formule inconnue.");
@@ -808,6 +915,7 @@ namespace PereNoelDash
             _state.PlanId = (int)planId;
             _state.Status = (int)SubscriptionStatus.Active;
             _state.StartedUtcTicks = Now.Ticks;
+            _state.LastSeenUtcTicks = Now.Ticks;
             _state.CurrentPeriodEndUtcTicks = endUtcTicks;
             _state.GraceEndUtcTicks = 0;
             _state.AutoRenew = false;
@@ -834,9 +942,32 @@ namespace PereNoelDash
 
         public void Refresh()
         {
+            // Anti-forge continu : tag/structure revérifiés à chaque
+            // lecture des droits, pas seulement au chargement.
+            string rejection = UntrustedReason();
+            if (rejection != null) { RevokeUntrusted(rejection); return; }
+
             DateTime now = Now;
             bool changed = false;
             SubscriptionStatus s = _state.StatusEnum;
+
+            // Recul d'horloge > 1 jour par rapport à la dernière écriture
+            // scellée : tentative de prolonger Club/Pass en trichant sur
+            // la date. Expiration immédiate (Lifetime non concerné : il
+            // n'a pas de date de fin à protéger). Un vrai abonnement se
+            // revaliderait auprès du store/serveur.
+            if (EntitlementIntegrity.RequiresSeal(s)
+                && !SubscriptionCatalog.IsLifetimePlan(_state.Plan)
+                && _state.LastSeenUtcTicks > 0
+                && now.Ticks < _state.LastSeenUtcTicks - TimeSpan.TicksPerDay)
+            {
+                _state.Status = (int)SubscriptionStatus.Expired;
+                _state.AutoRenew = false;
+                Log("clock_rollback_expired",
+                    "Recul d'horloge détecté (TEST) ; droits expirés et reverrouillés.");
+                Commit();
+                return;
+            }
 
             if (s == SubscriptionStatus.GracePeriod && _state.GraceEndUtcTicks > 0
                 && now.Ticks > _state.GraceEndUtcTicks)
@@ -854,13 +985,19 @@ namespace PereNoelDash
             {
                 // V4 : l'annuel legacy ne se renouvelle plus, même si un
                 // ancien état porte encore AutoRenew=true.
+                SubscriptionPlan plan = SubscriptionCatalog.Get(_state.Plan);
+                int days = plan != null && plan.PeriodDays > 0 ? plan.PeriodDays : 30;
+                // Rattrapage borné : au-delà de 2 périodes sans aucune
+                // revalidation, l'horloge locale ne prolonge plus rien
+                // (avant : boucle infinie, Club éternel hors-ligne).
+                bool withinCatchUp = now.Ticks
+                    <= _state.CurrentPeriodEndUtcTicks + 2L * days * TimeSpan.TicksPerDay;
                 if (_state.AutoRenew && s != SubscriptionStatus.Cancelled
-                    && _state.Plan != SubscriptionPlanId.PremiumYearly)
+                    && _state.Plan != SubscriptionPlanId.PremiumYearly
+                    && withinCatchUp)
                 {
                     // En production, ce renouvellement viendrait du store +
                     // vérification serveur, jamais d'une horloge locale.
-                    SubscriptionPlan plan = SubscriptionCatalog.Get(_state.Plan);
-                    int days = plan != null && plan.PeriodDays > 0 ? plan.PeriodDays : 30;
                     DateTime end = new DateTime(_state.CurrentPeriodEndUtcTicks, DateTimeKind.Utc);
                     while (end.Ticks <= now.Ticks) { end = end.AddDays(days); _state.RenewalCount++; }
                     _state.CurrentPeriodEndUtcTicks = end.Ticks;
@@ -889,6 +1026,11 @@ namespace PereNoelDash
 
         private void Commit()
         {
+            // Toute écriture est scellée AVANT persistance : aucun état
+            // donnant des droits ne touche le disque sans tag HMAC.
+            if (Now.Ticks > _state.LastSeenUtcTicks)
+                _state.LastSeenUtcTicks = Now.Ticks;
+            EntitlementIntegrity.Seal(_state, _keyProvider);
             if (_onPersist != null) _onPersist(_state);
             Action<SubscriptionState> handler = OnChanged;
             if (handler != null) handler(_state);
@@ -912,11 +1054,26 @@ namespace PereNoelDash
     ///     annulations, remboursements, période de grâce.
     /// Tant que 1-4 n'existent pas, ce stub ne vend rien.
     /// </summary>
-    public class GooglePlayBillingStub : IBillingService
+    public class GooglePlayBillingStub : IBillingService, IStoreBillingProvider
     {
+        private readonly GooglePlayReceiptValidator _validator;
+
+        public GooglePlayBillingStub(IServerReceiptVerifier serverVerifier = null)
+        {
+            _validator = new GooglePlayReceiptValidator(serverVerifier);
+        }
+
         public string SourceName { get { return "google-play"; } }
         public bool IsSimulation { get { return false; } }
         public bool IsAvailable { get { return false; } }
+
+        /// <summary>Contrôles structurels client + délégation serveur.
+        /// Sans backend configuré : VerificationRequired, jamais Valid.</summary>
+        public ReceiptValidationResult ValidateReceipt(
+            StoreReceipt receipt, SubscriptionPlanId expectedPlan, DateTime nowUtc)
+        {
+            return _validator.Validate(receipt, expectedPlan, nowUtc);
+        }
         public BillingResult Purchase(SubscriptionPlanId plan)
         {
             return BillingResult.Of(BillingResultCode.StoreUnavailable,
@@ -939,11 +1096,19 @@ namespace PereNoelDash
     ///     V2 (signedPayload JWS) avant tout octroi Premium.
     /// Tant que 1-3 n'existent pas, ce stub ne vend rien.
     /// </summary>
-    public class StoreKitBillingStub : IBillingService
+    public class StoreKitBillingStub : IBillingService, IStoreBillingProvider
     {
         public string SourceName { get { return "app-store"; } }
         public bool IsSimulation { get { return false; } }
         public bool IsAvailable { get { return false; } }
+        public ReceiptValidationResult ValidateReceipt(
+            StoreReceipt receipt, SubscriptionPlanId expectedPlan, DateTime nowUtc)
+        {
+            return ReceiptValidationResult.Of(
+                ReceiptValidationStatus.ProviderUnavailable,
+                "StoreKit non branché : vérification serveur App Store requise.",
+                expectedPlan);
+        }
         public BillingResult Purchase(SubscriptionPlanId plan)
         {
             return BillingResult.Of(BillingResultCode.StoreUnavailable,
