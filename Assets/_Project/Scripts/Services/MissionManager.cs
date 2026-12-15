@@ -50,6 +50,13 @@ namespace PereNoelDash
             get { return _instance ?? (_instance = new MissionManager()); }
         }
 
+        /// <summary>Instance existante sans la créer (flush de fermeture :
+        /// ne pas instancier les missions juste pour quitter).</summary>
+        public static MissionManager InstanceIfCreated
+        {
+            get { return _instance; }
+        }
+
         private enum Metric { Gifts, Stars, Distance, SingleRunDistance, NearMisses, Jumps, Abilities, Runs, SingleRunGifts, SingleRunStars, SingleRunNearMisses, SingleRunScore }
 
         private class Definition
@@ -213,39 +220,115 @@ namespace PereNoelDash
 
         // ---------------- Notifications de jeu ----------------
 
+        // ---- Anti-double comptage CONTINUER (4.0.1) ----
+        // GameOver appelle NotifyRun à CHAQUE crash, y compris ceux
+        // suivis d'un CONTINUER : distance/cadeaux/étoiles/frôlements
+        // sont les totaux CUMULÉS de la course, donc les ré-ajouter à
+        // chaque crash comptait la même course 2 à 4 fois (stats,
+        // missions, XP). On ne comptabilise désormais que le DELTA
+        // depuis le dernier NotifyRun de la même course ; TotalRuns,
+        // la mission "courses" et les +5 XP de saison ne comptent
+        // qu'une fois par course. BeginRun() (à appeler au départ de
+        // chaque course, GameManager.StartRun) rend le découpage
+        // exact ; sans lui, une baisse des compteurs signale une
+        // nouvelle course (repli, voir NotifyRun).
+        private bool _runSnapshotValid;
+        private bool _runCounted;
+        private float _snapDistance;
+        private int _snapGifts, _snapStars, _snapNearMisses, _snapRunXp;
+
+        /// <summary>Départ d'une nouvelle course : réarme le delta
+        /// anti-double de NotifyRun. Idempotent.</summary>
+        public void BeginRun()
+        {
+            _runSnapshotValid = true;
+            _runCounted = false;
+            _snapDistance = 0f;
+            _snapGifts = _snapStars = _snapNearMisses = _snapRunXp = 0;
+        }
+
+        /// <summary>XP de course (plafonnée anti-farm), formule unique
+        /// partagée avec l'écran de fin : distance/50 (max 40) +
+        /// cadeaux (max 20).</summary>
+        public static int RunXpFor(float distance, int gifts)
+        {
+            return Mathf.Min(40, Mathf.FloorToInt(Mathf.Max(0f, distance) / 50f))
+                + Mathf.Min(20, Mathf.Max(0, gifts));
+        }
+
+        /// <summary>Pièces bonus d'une mission réclamée (annoncées par
+        /// l'UI : max(10, étoiles/2)). Créditées par Claim dans la même
+        /// écriture que les étoiles : annoncé = crédité, une seule fois.</summary>
+        public static int MissionCoinReward(int rewardStars)
+        {
+            return Mathf.Max(10, rewardStars / 2);
+        }
+
         /// <summary>
-        /// Fin de course : met à jour statistiques cumulées, records et missions,
-        /// puis persiste. Les sauts/pouvoirs sont comptés en direct (NotifyJump/NotifyAbility),
-        /// les monnaies ramassées sont créditées par GameManager via EconomyManager.
+        /// Fin de course (ou crash suivi d'un CONTINUER) : met à jour
+        /// statistiques cumulées, records et missions, puis persiste.
+        /// Les valeurs reçues sont les totaux cumulés de la course ;
+        /// seul le delta depuis le dernier appel de la même course est
+        /// comptabilisé. Les sauts/pouvoirs sont comptés en direct
+        /// (NotifyJump/NotifyAbility), les monnaies ramassées sont
+        /// créditées par GameManager via EconomyManager.
         /// </summary>
         public void NotifyRun(float distance, int gifts, int stars, int nearMisses, int score = 0)
         {
             CheckDailyReset();
             SaveData d = SaveManager.Data;
-            d.TotalRuns++;
-            d.TotalDistance += Mathf.Max(0f, distance);
-            d.TotalGifts += Mathf.Max(0, gifts);
-            d.TotalStars += Mathf.Max(0, stars);
-            d.TotalNearMisses += Mathf.Max(0, nearMisses);
+            distance = Mathf.Max(0f, distance);
+            gifts = Mathf.Max(0, gifts);
+            stars = Mathf.Max(0, stars);
+            nearMisses = Mathf.Max(0, nearMisses);
+
+            // Nouvelle course sans BeginRun (repli) : les compteurs
+            // cumulés repartent de 0, donc une baisse = nouvelle course.
+            if (_runSnapshotValid && (distance < _snapDistance - 0.01f
+                    || gifts < _snapGifts || stars < _snapStars
+                    || nearMisses < _snapNearMisses))
+                BeginRun();
+            if (!_runSnapshotValid) BeginRun();
+
+            float deltaDistance = Mathf.Max(0f, distance - _snapDistance);
+            int deltaGifts = Mathf.Max(0, gifts - _snapGifts);
+            int deltaStars = Mathf.Max(0, stars - _snapStars);
+            int deltaNearMisses = Mathf.Max(0, nearMisses - _snapNearMisses);
+            bool firstOfRun = !_runCounted;
+
+            if (firstOfRun) d.TotalRuns++;
+            d.TotalDistance += deltaDistance;
+            d.TotalGifts += deltaGifts;
+            d.TotalStars += deltaStars;
+            d.TotalNearMisses += deltaNearMisses;
             if (score > d.BestScore) d.BestScore = score;
             if (distance > d.BestDistance) d.BestDistance = distance;
 
-            AddProgress(Metric.Gifts, gifts);
-            AddProgress(Metric.Stars, stars);
-            AddProgress(Metric.Distance, Mathf.FloorToInt(distance));
-            AddProgress(Metric.NearMisses, nearMisses);
-            AddProgress(Metric.Runs, 1);
+            AddProgress(Metric.Gifts, deltaGifts);
+            AddProgress(Metric.Stars, deltaStars);
+            AddProgress(Metric.Distance, Mathf.FloorToInt(deltaDistance));
+            AddProgress(Metric.NearMisses, deltaNearMisses);
+            if (firstOfRun) AddProgress(Metric.Runs, 1);
             SetProgressAtLeast(Metric.SingleRunDistance, Mathf.FloorToInt(distance));
             SetProgressAtLeast(Metric.SingleRunGifts, gifts);
             SetProgressAtLeast(Metric.SingleRunStars, stars);
             SetProgressAtLeast(Metric.SingleRunNearMisses, nearMisses);
             SetProgressAtLeast(Metric.SingleRunScore, score);
 
-            // XP de course (plafonnée anti-farm) + XP de saison par course.
-            int runXp = Mathf.Min(40, Mathf.FloorToInt(distance / 50f))
-                + Mathf.Min(20, gifts);
-            d.PlayerXp += runXp;
-            d.SeasonXp += 5;
+            // XP de course en delta aussi : la formule plafonnée est
+            // calculée sur les totaux, on ne verse que l'écart.
+            int totalRunXp = RunXpFor(distance, gifts);
+            int deltaXp = Mathf.Max(0, totalRunXp - _snapRunXp);
+            d.PlayerXp = Mathf.Min(SaveManager.MaxBalance,
+                d.PlayerXp + deltaXp);
+            if (firstOfRun) d.SeasonXp += 5;
+
+            _snapDistance = distance;
+            _snapGifts = gifts;
+            _snapStars = stars;
+            _snapNearMisses = nearMisses;
+            _snapRunXp = Mathf.Max(_snapRunXp, totalRunXp);
+            _runCounted = true;
 
             PersistProgress();
             SaveManager.Save();
@@ -298,6 +381,16 @@ namespace PereNoelDash
         /// </summary>
         public int Claim(string id)
         {
+            int coins;
+            return Claim(id, out coins);
+        }
+
+        /// <summary>Claim complet : étoiles + pièces bonus + XP (+ XP de
+        /// saison) dans une seule écriture anti-double. coinsGranted =
+        /// pièces réellement créditées (0 si refus) pour l'affichage.</summary>
+        public int Claim(string id, out int coinsGranted)
+        {
+            coinsGranted = 0;
             CheckDailyReset();
             Mission m = GetMission(id);
             if (m == null)
@@ -309,24 +402,31 @@ namespace PereNoelDash
             if (m.PremiumOnly && !PremiumAccess.HasSeasonPremiumTrack) return 0;
 
             string rewardId = "mission:" + m.Id + ":" + PeriodKeyFor(m.Kind);
+            int coins = MissionCoinReward(m.RewardStars);
             // Marquer réclamée AVANT le crédit, persisté avec lui.
             m.Claimed = true;
             List<string> claimed = ClaimedListFor(m.Kind);
             if (!claimed.Contains(m.Id)) claimed.Add(m.Id);
-            if (m.RewardSeasonXp > 0)
-                SaveManager.Data.SeasonXp += m.RewardSeasonXp;
             PersistProgress();
             bool credited = EconomyManager.Instance.TryCreditRewardOnce(
-                rewardId, m.RewardStars, 0, m.RewardXp);
+                rewardId, m.RewardStars, 0, m.RewardXp, coins);
             if (!credited)
             {
-                // Déjà crédité (registre) : ne jamais re-créditer.
+                // Déjà crédité (registre) : ne jamais re-créditer, et
+                // l'XP de saison n'est pas versé une seconde fois.
                 SaveManager.Save();
                 NotifyChanged();
                 return 0;
             }
+            if (m.RewardSeasonXp > 0)
+            {
+                SaveManager.Data.SeasonXp += m.RewardSeasonXp;
+                SaveManager.Save();
+            }
+            coinsGranted = coins;
             Debug.Log("[MissionManager] Mission réclamée : " + m.Id
-                + " (+" + m.RewardStars + " étoiles, +" + m.RewardXp + " XP).");
+                + " (+" + m.RewardStars + " étoiles, +" + coins
+                + " pièces, +" + m.RewardXp + " XP).");
             NotifyChanged();
             return m.RewardStars;
         }
@@ -450,11 +550,23 @@ namespace PereNoelDash
             }
         }
 
+        // Cache du contrôle de période : CheckDailyReset est appelé à
+        // chaque saut/pouvoir et à chaque lecture UI ; sans cache il
+        // allouait 2 chaînes de date + clé semaine par appel. Le cache
+        // expire au plus tard à minuit UTC (toutes les frontières de
+        // période sont à minuit UTC), donc aucun reset n'est retardé.
+        private DateTime _nextPeriodCheckUtc = DateTime.MinValue;
+
         /// <summary>Resets de période : jour UTC, semaine ISO, saison
         /// (mois UTC). Nom historique conservé (appelants internes).</summary>
         private void CheckDailyReset()
         {
             DateTime now = DateTime.UtcNow;
+            if (now < _nextPeriodCheckUtc) return;
+            DateTime nextMidnight = now.Date.AddDays(1);
+            DateTime inThirtySeconds = now.AddSeconds(30);
+            _nextPeriodCheckUtc = inThirtySeconds < nextMidnight
+                ? inThirtySeconds : nextMidnight;
             SaveData d = SaveManager.Data;
             bool changed = false;
 

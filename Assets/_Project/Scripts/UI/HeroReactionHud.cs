@@ -14,10 +14,26 @@
 // Auto-bootstrapé (RuntimeInitializeOnLoadMethod) : aucun branchement requis
 // dans UIManager/GameBootstrap. Canvas propre sortingOrder 90, SOUS l'UI
 // joueur (100) : l'alerte poursuivant et le HUD restent toujours au-dessus
-// (priorité absolue). Position coin gauche, ~1/3 bas : au-dessus de l'alerte
-// poursuivant (bas-gauche), sous le score (haut-gauche), loin du bouton
-// pouvoir (bas-droite). Transitoire (2,2 s), raycast désactivé partout :
-// ne masque ni ne bloque jamais le gameplay.
+// (priorité absolue). AUCUN GraphicRaycaster : ne bloque jamais un toucher
+// (bouton pouvoir compris).
+//
+// Emplacement 4.0.1 (bug captures 4.0.0 : la bulle à 58 % de hauteur,
+// large de 484, recouvrait voie/badges et le portrait pouvait rester un
+// cercle rouge vide) : pastille compacte haut-gauche dans la seule bande
+// libre du HUD de course, ancrée au HAUT (stable 540x960 -> 1080x2400) :
+// x 16..356, y 452..556 depuis le haut (unités réf. 1080 de large).
+// Voisins vérifiés : pièces y<=314, barre bonus y 340..444 (x>=250),
+// combo x>=360, bannière/événement y>=602, phrase bas y 406..498 du bas,
+// poursuite bas-gauche, pouvoir bas-droite x>=786 : aucun recouvrement.
+// À cette hauteur la voie est au centre (point de fuite) : le joueur,
+// les obstacles proches et les badges restent entièrement visibles.
+// Safe area réelle (UiSafeArea) + match adaptatif identique à UIManager.
+//
+// Perf visuelle sobre (remarques Mustapha 4.0.1, Redmi) : canvas séparé
+// de 6 graphiques (le fondu ne reconstruit jamais le canvas HUD entier),
+// aucune particule/étincelle, aucune ombre portée, portrait 256 px
+// (affiché <=104) pré-rendu en menu une expression à la fois pour ne
+// jamais payer un rendu 3D pendant la course, contrôles d'écran à 4 Hz.
 //
 // Déclencheurs (événements existants, lecture seule) :
 //  - GameManager.OnPowerUpActivated / OnAbilityActivated -> PowerUp
@@ -78,16 +94,23 @@ namespace PereNoelDash
         }
 
         // ---------- état ----------
+        // Géométrie 4.0.1 (unités référence, voir en-tête) : racine
+        // 340x104 ancrée haut-gauche, pivot bord gauche/centre.
+        private const float RootX = 16f;
+        private const float RootTopY = -504f; // centre, depuis le haut
+        private const float RootWidth = 340f;
+        private const float RootHeight = 104f;
+
         private Canvas _canvas;
+        private CanvasScaler _scaler;
         private RectTransform _root;
         private CanvasGroup _group;
         private Image _disc;
         private Image _ring;
         private Image _portrait;
+        private Text _fallbackGlyph;
         private Image _bubble;
-        private Image _bubbleTail;
         private Text _title;
-        private readonly Image[] _sparkles = new Image[4];
 
         private GameManager _game;
         private bool _wired;
@@ -98,11 +121,16 @@ namespace PereNoelDash
         private float _powerCooldownUntil;
         private float _dangerCooldownUntil;
 
+        private float _nextMatchCheck;
+        private string _prewarmKey;
+        private int _prewarmIndex;
+        private float _prewarmNext;
+
         private bool _showing;
         private HeroReactionKind _currentKind;
         private float _showStart;
         private float _showDuration = 2.2f;
-        private const float FadeOutSeconds = 0.35f;
+        private const float FadeOutSeconds = 0.30f;
 
         private void Awake()
         {
@@ -127,72 +155,87 @@ namespace PereNoelDash
             _canvas = canvasGo.GetComponent<Canvas>();
             _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             // Sous l'UI joueur (100) : alerte poursuivant prioritaire.
+            // Pas de GraphicRaycaster : aucun toucher n'est intercepté.
             _canvas.sortingOrder = 90;
-            CanvasScaler scaler = canvasGo.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1080f, 1920f);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0f; // même réglage que UIManager
+            _scaler = canvasGo.GetComponent<CanvasScaler>();
+            _scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            _scaler.referenceResolution = new Vector2(1080f, 1920f);
+            _scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            UpdateCanvasMatch();
 
-            // Racine coin gauche, tiers bas (unités référence 1080 de large).
-            // Compacte, dans le coin gauche et semi-transparente : le héros
-            // et la voie centrale restent entièrement visibles.
-            _root = UiFactory.Rect(canvasGo.transform, "ReactionRoot",
-                0f, 0.58f, 16f, 0f, 484f, 132f);
+            // Safe area réelle (encoche/barre gestuelle), comme UIManager :
+            // la pastille ne peut pas sortir de la zone sûre.
+            RectTransform safe = UiFactory.Stretch(canvasGo.transform, "ReactionSafeArea");
+            safe.gameObject.AddComponent<UiSafeArea>();
+
+            _root = UiFactory.Rect(safe, "ReactionRoot",
+                0f, 1f, RootX, RootTopY, RootWidth, RootHeight);
             _root.pivot = new Vector2(0f, 0.5f);
             _group = _root.gameObject.AddComponent<CanvasGroup>();
             _group.interactable = false;
             _group.blocksRaycasts = false;
 
-            // Disque portrait : fond nuit + anneau accent + visage expressif.
+            // Disque portrait : fond nuit + anneau accent. SANS Mask
+            // (4.0.1) : le masque circulaire pouvait laisser un cercle
+            // vide ; on reprend la géométrie prouvée du portrait HUD
+            // d'UIManager (halo + image preserveAspect, fond transparent).
             _disc = UiFactory.PanelAt(_root, "PortraitDisc", 0f, 0.5f,
-                58f, 0f, 116f, 116f,
-                DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.88f), 58);
+                48f, 0f, 96f, 96f,
+                DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.92f), 48);
             _disc.sprite = UiFactory.CircleSprite();
             _disc.type = Image.Type.Simple;
+            _disc.raycastTarget = false;
 
-            // Masque circulaire : le portrait (tête+épaules, marges
-            // transparentes) est zoomé pour que le VISAGE remplisse le
-            // disque, découpé proprement par le cercle.
-            var mask = _disc.gameObject.AddComponent<Mask>();
-            mask.showMaskGraphic = true;
-            _portrait = UiFactory.PanelAt(_disc.rectTransform, "Portrait",
-                0.5f, 0.5f, 0f, -9f, 160f, 160f, Color.white, 58);
+            // Repli JAMAIS vide : initiale du héros, visible seulement si
+            // aucun portrait n'a pu être rendu (voir Present).
+            _fallbackGlyph = MakeLabel(_root, "PortraitFallback",
+                48, UiFactory.FontButton, DesignSystem.SoftWhite,
+                new Vector2(48f, 0f), new Vector2(92f, 92f),
+                TextAnchor.MiddleCenter);
+            _fallbackGlyph.rectTransform.anchorMin = new Vector2(0f, 0.5f);
+            _fallbackGlyph.rectTransform.anchorMax = new Vector2(0f, 0.5f);
+            _fallbackGlyph.rectTransform.anchoredPosition = new Vector2(48f, 0f);
+
+            // 104 px : le visage (tête+épaules, marges transparentes du
+            // sprite) remplit le disque sans toucher la bulle (x>=104).
+            _portrait = UiFactory.PanelAt(_root, "Portrait", 0f, 0.5f,
+                48f, 0f, 104f, 104f, Color.white, 52);
             _portrait.sprite = null;
             _portrait.type = Image.Type.Simple;
             _portrait.preserveAspect = true;
+            _portrait.raycastTarget = false;
+            _portrait.enabled = false;
 
             _ring = UiFactory.PanelAt(_root, "PortraitRing", 0f, 0.5f,
-                58f, 0f, 122f, 122f, DesignSystem.PremiumGold, 61);
+                48f, 0f, 104f, 104f, DesignSystem.PremiumGold, 52);
             _ring.sprite = UiFactory.RingSprite();
             _ring.type = Image.Type.Simple;
+            _ring.raycastTarget = false;
 
-            // Bulle libellé : crème arrondie + pointe vers le portrait.
-            _bubbleTail = UiFactory.PanelAt(_root, "BubbleTail", 0f, 0.5f,
-                126f, -10f, 28f, 28f,
-                DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.88f), 6);
-            _bubbleTail.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
-
+            // Bulle libellé compacte, sans pointe orpheline : x 104..340.
             _bubble = UiFactory.PanelAt(_root, "Bubble", 0f, 0.5f,
-                310f, 4f, 348f, 72f,
-                DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.88f), 34);
-            UiFactory.AddShadow(_bubble, 0f, -6f, 0.35f);
+                222f, 0f, 236f, 64f,
+                DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.92f), 32);
+            _bubble.raycastTarget = false;
 
             _title = MakeLabel(_bubble.rectTransform, "ReactionTitle",
-                30, UiFactory.FontButton, DesignSystem.CoralRed,
-                new Vector2(0f, 0f), new Vector2(304f, 56f),
-                TextAnchor.MiddleLeft);
-            _title.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _title.verticalOverflow = VerticalWrapMode.Truncate;
-            UiFactory.FitText(_title, 20);
+                36, UiFactory.FontButton, DesignSystem.CoralRed,
+                Vector2.zero, new Vector2(208f, 56f),
+                TextAnchor.MiddleCenter);
+            UiFactory.FitText(_title, 24);
+        }
 
-            for (int i = 0; i < _sparkles.Length; i++)
-            {
-                _sparkles[i] = UiFactory.PanelAt(_root, "Sparkle" + i, 0f, 0.5f,
-                    58f, 0f, 28f, 28f, DesignSystem.PremiumGold, 6);
-                _sparkles[i].sprite = UiFactory.SparkleSprite();
-                _sparkles[i].type = Image.Type.Simple;
-            }
+        // Même match adaptatif qu'UIManager : écran plus haut que 16:9
+        // -> match WIDTH, plus large/court -> match HEIGHT. Les deux
+        // canvas partagent ainsi exactement la même géométrie à tous
+        // les formats (540x960 .. 1080x2400 et au-delà).
+        private void UpdateCanvasMatch()
+        {
+            if (_scaler == null || Screen.height <= 0) return;
+            float aspect = Screen.width / (float)Screen.height;
+            float match = aspect > 1080f / 1920f ? 1f : 0f;
+            if (Mathf.Abs(_scaler.matchWidthOrHeight - match) > 0.01f)
+                _scaler.matchWidthOrHeight = match;
         }
 
         private static Text MakeLabel(Transform parent, string name, int size,
@@ -214,12 +257,31 @@ namespace PereNoelDash
         // ---------- branchement événements (lecture seule) ----------
         private void Update()
         {
+            // 4 Hz suffit pour rotation/redimensionnement (perf Redmi).
+            if (Time.unscaledTime >= _nextMatchCheck)
+            {
+                _nextMatchCheck = Time.unscaledTime + 0.25f;
+                UpdateCanvasMatch();
+            }
             if (!_wired)
             {
                 _game = GameManager.Instance;
                 if (_game != null) Wire();
             }
+            // Jamais d'élément orphelin hors course : une réaction de
+            // course disparaît dès qu'on quitte Playing/Countdown
+            // (pause, menus) ; la victoire ne vit qu'en course (capture)
+            // et au game over.
+            if (_showing && _game != null)
+            {
+                GameState state = _game.State;
+                bool allowed = _currentKind == HeroReactionKind.Victory
+                    ? state == GameState.Playing || state == GameState.GameOver
+                    : state == GameState.Playing || state == GameState.Countdown;
+                if (!allowed) SetVisible(false);
+            }
             PollDangerAndRecord();
+            PrewarmPortraitsInMenu();
             Animate();
         }
 
@@ -270,9 +332,51 @@ namespace PereNoelDash
 
         private void OnRunStarted(HeroId hero)
         {
+            SetVisible(false);
             _recordShownThisRun = false;
             _prevMultiplier = 1;
             _dangerArmed = true;
+        }
+
+        // Pré-rendu des portraits expressifs EN MENU, une expression
+        // toutes les 0,6 s : le premier DANGER/COMBO en course ne paie
+        // jamais un rendu 3D (à-coup Redmi). Clé héros+skin+tenue :
+        // un changement d'équipement relance le pré-rendu en menu.
+        private static readonly HeroExpression[] PrewarmExpressions =
+        {
+            HeroExpression.Fear, HeroExpression.Joy,
+            HeroExpression.Determined, HeroExpression.Smile
+        };
+
+        private void PrewarmPortraitsInMenu()
+        {
+            if (_game == null || _showing) return;
+            GameState state = _game.State;
+            if (state != GameState.Home &&
+                state != GameState.CharacterSelect &&
+                state != GameState.CircuitSelect) return;
+            if (Time.unscaledTime < _prewarmNext) return;
+
+            CharacterId hero = CurrentHero();
+            int skin = CurrentSkin(hero);
+            string outfit = string.Empty;
+            try { outfit = WardrobeCatalog.EffectiveOutfit(hero).Id; }
+            catch { /* tenue inconnue : clé héros+skin suffit */ }
+            string key = hero + "_" + skin + "_" + outfit;
+            if (key != _prewarmKey)
+            {
+                _prewarmKey = key;
+                _prewarmIndex = 0;
+            }
+            if (_prewarmIndex >= PrewarmExpressions.Length) return;
+            _prewarmNext = Time.unscaledTime + 0.6f;
+            try
+            {
+                HeroPortraitProvider.GetPortraitSprite(hero, skin, 256,
+                    PrewarmExpressions[_prewarmIndex]);
+            }
+            catch { /* repli initiale/sourire géré dans Present */ }
+            _prewarmIndex++;
         }
 
         private void PollDangerAndRecord()
@@ -365,7 +469,7 @@ namespace PereNoelDash
                 case HeroReactionKind.PowerUp:
                     expression = HeroExpression.Determined;
                     accent = DesignSystem.ElectricCyan;
-                    title = french ? "SUPER POUVOIR !" : "SUPER POWER!";
+                    title = french ? "POUVOIR !" : "POWER!";
                     break;
                 case HeroReactionKind.Combo:
                     expression = HeroExpression.Joy;
@@ -375,7 +479,7 @@ namespace PereNoelDash
                 case HeroReactionKind.Record:
                     expression = HeroExpression.Joy;
                     accent = DesignSystem.PremiumGold;
-                    title = french ? "NOUVEAU RECORD !" : "NEW RECORD!";
+                    title = "RECORD !";
                     break;
                 case HeroReactionKind.Danger:
                     expression = HeroExpression.Fear;
@@ -389,19 +493,48 @@ namespace PereNoelDash
                     break;
             }
 
-            Sprite portrait = HeroPortraitProvider.GetPortraitSprite(
-                hero, CurrentSkin(hero), 384, expression);
+            // Chaîne de repli anti-cercle-vide (4.0.1) : portrait
+            // expressif -> portrait sourire prouvé (même résolution que
+            // le HUD UIManager) -> initiale du héros. Chaque étape est
+            // protégée : une exception du rendu ne laisse plus jamais
+            // un anneau rouge sans visage.
+            int skin = CurrentSkin(hero);
+            Sprite portrait = null;
+            try
+            {
+                portrait = HeroPortraitProvider.GetPortraitSprite(
+                    hero, skin, 256, expression);
+            }
+            catch { portrait = null; }
+            if (portrait == null)
+            {
+                // Sourire du même héros/tenue (clé cache fidèle tenue),
+                // avant le repli générique UiFactory.
+                try
+                {
+                    portrait = HeroPortraitProvider.GetPortraitSprite(
+                        hero, skin, 256, HeroExpression.Smile);
+                }
+                catch { portrait = null; }
+            }
+            if (portrait == null)
+            {
+                try
+                {
+                    portrait = UiFactory.ResolveHeroPortraitSprite(
+                        HeroIdString(hero), skin);
+                }
+                catch { portrait = null; }
+            }
             _portrait.sprite = portrait;
             _portrait.enabled = portrait != null;
+            _fallbackGlyph.text = hero.ToString().Substring(0, 1);
+            _fallbackGlyph.color = accent;
+            _fallbackGlyph.enabled = portrait == null;
             _ring.color = accent;
             _title.text = title;
             _title.color = accent == DesignSystem.PremiumGold
                 ? DesignSystem.Hex(0xB97A0B) : accent;
-            for (int i = 0; i < _sparkles.Length; i++)
-            {
-                _sparkles[i].color = accent;
-                _sparkles[i].enabled = kind != HeroReactionKind.Danger;
-            }
             // Victoire au game over : passer brièvement au-dessus de l'UI
             // (sinon le panneau de fin masque la célébration). En course,
             // on reste sous le HUD, alerte poursuivant prioritaire.
@@ -410,9 +543,21 @@ namespace PereNoelDash
             _currentKind = kind;
             _showing = true;
             _showStart = Time.unscaledTime;
-            _showDuration = kind == HeroReactionKind.Danger ? 1.8f : 2.3f;
+            _showDuration = kind == HeroReactionKind.Danger ? 1.6f : 2.0f;
             SetVisible(true);
             Animate();
+        }
+
+        private static string HeroIdString(CharacterId hero)
+        {
+            switch (hero)
+            {
+                case CharacterId.Zia: return "zia";
+                case CharacterId.Kai: return "kai";
+                case CharacterId.Amira: return "amira";
+                case CharacterId.Santa: return "santa";
+                default: return "niko";
+            }
         }
 
         private static CharacterId CurrentHero()
@@ -442,8 +587,11 @@ namespace PereNoelDash
             if (!visible) _showing = false;
         }
 
-        // Pop élastique + balancement + fondu/sortie latérale, en temps
-        // réel non scalé (visible même en pause de fin de course).
+        // Entrée douce + fondu sur place, bornés à la bande libre :
+        // échelle plafonnée à 1,02 (jamais d'overshoot sur la barre
+        // bonus au-dessus ni la bannière en dessous), balancement
+        // ±3, tremblement danger ±2, aucune sortie latérale hors
+        // safe area. Bornes extrêmes : x 12..365, y 448..560 du haut.
         private void Animate()
         {
             if (!_showing) return;
@@ -454,43 +602,23 @@ namespace PereNoelDash
                 return;
             }
 
-            float pop = UiFactory.EaseOutBack(Mathf.Clamp01(t / 0.38f));
-            float bob = Mathf.Sin(t * 5.2f) * 5f * Mathf.Clamp01(t / 0.4f);
-            float wobble = Mathf.Sin(t * 6.5f) * 2.4f *
-                           Mathf.Exp(-t * 2.2f);
+            float pop = Mathf.Min(1.02f,
+                UiFactory.EaseOutBack(Mathf.Clamp01(t / 0.34f)));
+            float bob = Mathf.Sin(t * 5.2f) * 3f * Mathf.Clamp01(t / 0.4f);
             float tremble = _currentKind == HeroReactionKind.Danger
-                ? Mathf.Sin(t * 46f) * 3.5f * Mathf.Exp(-t * 1.6f) : 0f;
+                ? Mathf.Sin(t * 46f) * 2f * Mathf.Exp(-t * 1.6f) : 0f;
 
-            float fade = 1f;
-            float slideX = 0f;
+            float fade = Mathf.Clamp01(t / 0.16f);
             float remaining = _showDuration - t;
             if (remaining < FadeOutSeconds)
-            {
-                float f = remaining / FadeOutSeconds;
-                fade = f;
-                slideX = (1f - f) * -70f;
-            }
+                fade = Mathf.Min(fade, remaining / FadeOutSeconds);
 
             _group.alpha = fade;
-            _root.anchoredPosition = new Vector2(16f + slideX + tremble, bob);
+            _root.anchoredPosition = new Vector2(
+                RootX + tremble, RootTopY + bob);
             float scale = Mathf.Max(0.01f, pop);
             _root.localScale = new Vector3(scale, scale, 1f);
-            _root.localRotation = Quaternion.Euler(0f, 0f, wobble);
-
-            // Étincelles qui orbitent le portrait (joie/record/pouvoir).
-            for (int i = 0; i < _sparkles.Length; i++)
-            {
-                if (!_sparkles[i].enabled) continue;
-                float angle = t * 2.6f + i * (Mathf.PI * 0.5f);
-                float radius = 68f + Mathf.Sin(t * 7f + i) * 10f;
-                RectTransform rt = _sparkles[i].rectTransform;
-                rt.anchoredPosition = new Vector2(
-                    58f + Mathf.Cos(angle) * radius,
-                    Mathf.Sin(angle) * radius * 0.92f);
-                float s = 0.7f + 0.45f * Mathf.Sin(t * 9f + i * 1.7f);
-                rt.localScale = new Vector3(s, s, 1f);
-                rt.localRotation = Quaternion.Euler(0f, 0f, t * 140f + i * 40f);
-            }
+            _root.localRotation = Quaternion.identity;
         }
     }
 

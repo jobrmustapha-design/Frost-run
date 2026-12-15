@@ -70,7 +70,40 @@ namespace PereNoelDash
 
         private void OnApplicationQuit()
         {
+            FlushAllSaves();
             MetaAnalytics.Instance.Track(MetaEvents.SessionEnd);
+        }
+
+        // Sauvegarde fermeture/veille (4.0.1) : MetaHub est toujours
+        // vivant (DontDestroyOnLoad), c'est le point de flush global.
+        // Android envoie pause+focus avant la mise en arrière-plan,
+        // le swipe depuis les récentes et la plupart des fermetures :
+        // crédits coalescés en course, progression missions (sauts/
+        // pouvoirs comptés en direct) et état Méta sont écrits ici,
+        // pas seulement en fin de course.
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) FlushAllSaves();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) FlushAllSaves();
+        }
+
+        private static void FlushAllSaves()
+        {
+            try
+            {
+                MissionManager missions = MissionManager.InstanceIfCreated;
+                if (missions != null) missions.Flush();
+                SaveManager.FlushPending();
+                MetaStore.Save();
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[MetaHub] Flush sauvegarde : " + e.Message);
+            }
         }
 
         private void OnLanguageChanged()
@@ -301,12 +334,31 @@ namespace PereNoelDash
         private void CreditReward(MetaReward reward, string toastFr, string toastEn)
         {
             if (!reward.Granted) return;
-            if (reward.Stars > 0) EconomyManager.Instance.AddStars(reward.Stars);
-            if (reward.Gifts > 0) EconomyManager.Instance.AddGifts(reward.Gifts);
+            // Récompense à usage unique (onboarding/calendrier/coffre/
+            // hebdo) : crédit + marque anti-double dans la même écriture
+            // save.json. Si le registre dit "déjà crédité" (crash avant
+            // l'écriture meta.json, meta.json réinitialisé…), on ne
+            // re-crédite pas et le toast n'annonce aucun montant.
+            // RewardId null = répétable (packs TEST) : crédit direct
+            // immédiat, jamais différé.
+            bool credited;
+            if (!string.IsNullOrEmpty(reward.RewardId))
+            {
+                credited = EconomyManager.Instance.TryCreditRewardOnce(
+                    reward.RewardId, reward.Stars, reward.Gifts);
+            }
+            else
+            {
+                if (reward.Stars > 0)
+                    EconomyManager.Instance.AddStars(reward.Stars, immediate: true);
+                if (reward.Gifts > 0)
+                    EconomyManager.Instance.AddGifts(reward.Gifts, immediate: true);
+                credited = true;
+            }
             MetaStore.Save();
             string msg = T(toastFr, toastEn);
-            if (reward.Stars > 0) msg += "  +" + reward.Stars + " ★";
-            if (reward.Gifts > 0) msg += "  +" + reward.Gifts + T(" cadeaux", " gifts");
+            if (credited && reward.Stars > 0) msg += "  +" + reward.Stars + " ★";
+            if (credited && reward.Gifts > 0) msg += "  +" + reward.Gifts + T(" cadeaux", " gifts");
             if (reward.SledId != null)
             {
                 SledDefinition sled = MetaConfig.Sled(reward.SledId);

@@ -73,6 +73,14 @@ namespace PereNoelDash
         public int Gifts;
         public string SledId;      // traîneau débloqué (ou null)
         public string Reason;      // code machine : ok, already_claimed, capped…
+        // Id anti-double déterministe (4.0.1) pour les récompenses à
+        // usage unique : l'appelant crédite via
+        // EconomyManager.TryCreditRewardOnce(RewardId, …), donc le
+        // crédit et sa marque sont dans la même écriture save.json.
+        // Avant, le crédit (save.json) précédait la marque (meta.json) :
+        // un crash entre les deux rouvrait la récompense au lancement
+        // suivant. Null = récompense répétable (packs TEST).
+        public string RewardId;
     }
 
     /// <summary>État du calendrier de connexion pour l'affichage.</summary>
@@ -150,6 +158,7 @@ namespace PereNoelDash
                 Stars = MetaConfig.OnboardingRewardStars,
                 Gifts = MetaConfig.OnboardingRewardGifts,
                 Reason = skipped ? "skipped" : "completed",
+                RewardId = "meta:onboarding",
             };
         }
 
@@ -201,6 +210,7 @@ namespace PereNoelDash
                 Stars = MetaConfig.LoginRewardStars[day - 1],
                 Gifts = MetaConfig.LoginRewardGifts[day - 1],
                 Reason = "day_" + day,
+                RewardId = "meta:login:" + DayKey(utcNow) + ":" + day,
             };
             if (day == 7)
             {
@@ -236,7 +246,8 @@ namespace PereNoelDash
             long x = (seed * 1103515245L + 12345L) & 0x7fffffffL;
             int stars = 15 + (int)(x % 31);          // 15..45 étoiles
             int gifts = 1 + (int)((x >> 8) % 5);     // 1..5 cadeaux
-            return new MetaReward { Granted = true, Stars = stars, Gifts = gifts, Reason = "chest" };
+            return new MetaReward { Granted = true, Stars = stars, Gifts = gifts, Reason = "chest",
+                RewardId = "meta:chest:" + DayKey(utcNow) };
         }
 
         // ------------------------------------------------------------------
@@ -270,6 +281,7 @@ namespace PereNoelDash
                 Stars = MetaConfig.WeeklyBonusStars,
                 Gifts = MetaConfig.WeeklyBonusGifts,
                 Reason = "weekly_" + ev.Theme.Id,
+                RewardId = "meta:weekly:" + ev.WeekKey,
             };
         }
 

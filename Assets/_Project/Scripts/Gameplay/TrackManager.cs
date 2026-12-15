@@ -63,8 +63,20 @@ namespace PereNoelDash
         /// <summary>Planificateur de génération (lecture : tests/debug).</summary>
         public TrackPlanner Planner { get { return _planner; } }
 
-        /// <summary>Afficher les badges d'action (défaut : oui).</summary>
+        /// <summary>Interrupteur global des badges tutoriel (défaut :
+        /// oui). Même à true, les badges ne s'affichent que sur les
+        /// 3 obstacles d'enseignement du tout début de course
+        /// (TutorialBadgeLogic) ; hors début, aucun texte sur les
+        /// obstacles, trains inclus.</summary>
         public bool ShowObstacleBadges = true;
+
+        /// <summary>Badges tutoriel montrés dans la course courante
+        /// (0..3, lecture : tests/debug).</summary>
+        public int TutorialBadgesShown { get { return _tutorialBadgesShown; } }
+
+        /// <summary>Masque des gestes déjà enseignés cette course
+        /// (TutorialBadgeLogic, lecture : tests/debug).</summary>
+        public int TutorialTaughtMask { get { return _tutorialTaughtMask; } }
 
         /// <summary>"ice", "boost", "wind_warning", "wind_push", "wind_braced".</summary>
         public event Action<string> OnMechanicTriggered;
@@ -130,6 +142,12 @@ namespace PereNoelDash
             public bool HasPrevBox;
             public string TutorialHint;
             public bool HintShown;
+            // Tutoriel début de course (4.0.1) : obstacle
+            // d'enseignement (un des 3 premiers) / badge réellement
+            // autorisé à s'afficher (culling badge). Faux pour tout
+            // le reste de la course, pooling inclus.
+            public bool IsTutorialTeaching;
+            public bool BadgeAllowed;
             // Collectible
             public CollectibleType CollectibleType;
             public PowerUpType PowerUp;
@@ -170,6 +188,16 @@ namespace PereNoelDash
         private int _lastSafeLane;
         private float _lastNearMissDistance = -100f;
 
+        // État tutoriel début de course (TutorialBadgeLogic) : remis
+        // à zéro par ClearRun/BuildPreview uniquement — une reprise
+        // ou un continue en pleine course ne réarme jamais les
+        // badges. _beatsSpawnedThisRun compte les rangées spawnées
+        // (pas générées : une rangée sautée derrière le segment ne
+        // consomme pas le tutoriel).
+        private int _beatsSpawnedThisRun;
+        private int _tutorialTaughtMask;
+        private int _tutorialBadgesShown;
+
         private float _decelSpeed;
         private GameState _lastState = GameState.Boot;
         private int _pendingWindDirection;
@@ -209,11 +237,22 @@ namespace PereNoelDash
             _spawner.SetTrack(track);
         }
 
+        /// <summary>Réarme le tutoriel de début de course (3 badges
+        /// d'enseignement). Appelé avant le remplissage initial :
+        /// FillAllSegments spawne immédiatement les rangées tutoriel.</summary>
+        private void ResetTutorialBadges()
+        {
+            _beatsSpawnedThisRun = 0;
+            _tutorialTaughtMask = 0;
+            _tutorialBadgesShown = 0;
+        }
+
         /// <summary>Réinitialise la piste pour une nouvelle partie.</summary>
         public void ClearRun()
         {
             IsPreview = false;
             ClearAllItems();
+            ResetTutorialBadges();
             _extraScroll = 0f;
             _planner.Reset(UnityEngine.Random.Range(1, int.MaxValue));
             _nextCoinDistance = 12f;      // pièces dès les premières secondes
@@ -246,6 +285,7 @@ namespace PereNoelDash
             SetTrack(track);
             IsPreview = true;
             ClearAllItems();
+            ResetTutorialBadges();
             _extraScroll = 0f;
             _spawner.ResetPositions();
             PlaceCoinLine(0, TrackDistance + 18f, 6, CollectibleType.Star, 0.85f);
@@ -546,8 +586,13 @@ namespace PereNoelDash
                 ObstacleBox box = BoxOf(item);
                 item.FrameBox = box;
 
+                // Phrase tutoriel dès que l'obstacle d'enseignement
+                // est à portée de lecture (<= 34 m), une seule fois.
+                // Le 1er obstacle spawne déjà à ~29,5 m (FirstBeat
+                // 30 m) : l'ancien déclenchement sur franchissement
+                // du seuil 34 m ne pouvait jamais l'émettre.
                 if (!item.HintShown && item.TutorialHint != null &&
-                    box.PrevFrontZ > 34f && box.FrontZ <= 34f)
+                    box.FrontZ <= 34f && box.BackZ > 0f)
                 {
                     item.HintShown = true;
                     if (GM != null) GM.EmitPhrase(item.TutorialHint);
@@ -878,6 +923,7 @@ namespace PereNoelDash
             if (item.FrostPowerUp != FrostPowerUpType.None)
             {
                 PowerUpManager.Ensure(transform).Activate(item.FrostPowerUp);
+                if (GM != null) GM.RegisterPowerUpCollected();
                 if (player != null)
                 {
                     player.NotifyCollect(pos, true);
@@ -933,7 +979,9 @@ namespace PereNoelDash
                 OnRoof = false,
                 Variant = 0,
             };
-            TrackItem item = SpawnObstacle(planned);
+            // Spawn hors course (QA) : jamais de badge tutoriel, ne
+            // consomme aucun geste enseigné (-1 = non éligible).
+            TrackItem item = SpawnObstacle(planned, -1);
             if (hasRamp && kind == ObstacleKind.ChristmasTrain)
             {
                 SpawnObstacle(new PlannedObstacle
@@ -945,7 +993,7 @@ namespace PereNoelDash
                     HasRamp = false,
                     OnRoof = false,
                     Variant = 0,
-                });
+                }, -1);
             }
             ObstacleView view = item != null ? item.ObstacleView : null;
             if (view != null && incoming)
@@ -1233,11 +1281,18 @@ namespace PereNoelDash
 
         private void SpawnBeat(PlannedBeat beat)
         {
+            // Rangée spawnée n°0, 1, 2... de la course : seules les
+            // 3 premières (tutoriel du planificateur) sont éligibles
+            // aux badges d'enseignement (TutorialBadgeLogic).
+            int beatSpawnIndex = _beatsSpawnedThisRun++;
             for (int i = 0; i < _beatBuffer.Count; i++)
             {
                 PlannedObstacle planned = _beatBuffer[i];
-                TrackItem item = SpawnObstacle(planned);
-                if (_planner.BeatIndex <= 3 && item != null)
+                TrackItem item = SpawnObstacle(planned, beatSpawnIndex);
+                // Phrase tutoriel uniquement sur les 3 obstacles
+                // d'enseignement (même décision que le badge) : plus
+                // de phrase répétée sur les obstacles latéraux.
+                if (item != null && item.IsTutorialTeaching)
                     item.TutorialHint = TutorialHintFor(item.Action);
 
                 // Récompenses liées à l'obstacle.
@@ -1266,20 +1321,27 @@ namespace PereNoelDash
             }
         }
 
+        // Gestes enseignés au tout début (directive Mustapha) :
+        // sauter, glisser bas, glisser gauche/droite.
         private string TutorialHintFor(ObstacleAction action)
         {
             switch (action)
             {
-                case ObstacleAction.Jump: return French ? "SAUTE !" : "JUMP!";
-                case ObstacleAction.Slide: return French ? "GLISSE !" : "SLIDE!";
-                case ObstacleAction.Dodge: return French ? "ESQUIVE !" : "DODGE!";
+                case ObstacleAction.Jump: return French ? "↑ SAUTE !" : "↑ JUMP!";
+                case ObstacleAction.Slide: return French ? "↓ GLISSE !" : "↓ SWIPE DOWN!";
+                case ObstacleAction.Dodge: return French ? "←→ GLISSE !" : "←→ SWIPE!";
                 default: return null;
             }
         }
 
         // ================= Placement d'items =================
 
-        private TrackItem SpawnObstacle(PlannedObstacle planned)
+        /// <summary>Spawn un obstacle. beatSpawnIndex : rangée spawnée
+        /// de la course (0, 1, 2...), -1 hors course (debug/QA).
+        /// Décide ici, une seule fois, du badge tutoriel : uniquement
+        /// les 3 obstacles d'enseignement du tout début, puis plus
+        /// aucun texte sur les obstacles de la course.</summary>
+        private TrackItem SpawnObstacle(PlannedObstacle planned, int beatSpawnIndex)
         {
             // Longueur bucketisée pour le pooling des trains/wagons.
             float length = planned.Length;
@@ -1307,18 +1369,39 @@ namespace PereNoelDash
             obj.transform.rotation = Quaternion.identity;
             obj.SetActive(true);
 
+            // Badge tutoriel : décision unique au spawn
+            // (TutorialBadgeLogic). Le geste est marqué enseigné dès
+            // la décision, même si l'interrupteur global masque
+            // l'affichage : jamais de réapparition plus tard.
+            ObstacleAction action = TrackPlanner.ActionOf(planned.Kind);
+            bool isTeaching = TutorialBadgeLogic.ShouldShowBadge(
+                action, beatSpawnIndex, _tutorialTaughtMask);
+            if (isTeaching)
+            {
+                _tutorialTaughtMask = TutorialBadgeLogic.MarkTaught(
+                    _tutorialTaughtMask, action);
+                _tutorialBadgesShown++;
+            }
+            bool badgeVisible = isTeaching && ShowObstacleBadges;
+
             ObstacleView view = obj.GetComponent<ObstacleView>();
             if (view != null)
             {
                 view.Lane = planned.Lane;
-                view.Action = TrackPlanner.ActionOf(planned.Kind);
+                view.Action = action;
                 view.Kind = planned.Kind;
                 view.Length = length;
                 view.HasRamp = planned.HasRamp;
                 view.OnRoof = planned.OnRoof;
-                view.SetBadgeVisible(ShowObstacleBadges);
+                // Hors tutoriel : badge masqué ET texte effacé, pour
+                // qu'un objet recyclé du pool (ex. ex-badge tutoriel,
+                // ex-train arrivant « TRAIN ! ») ne réaffiche jamais
+                // de texte sur l'obstacle.
+                view.SetBadgeVisible(badgeVisible);
                 if (view.BadgeLabel != null)
-                    view.BadgeLabel.text = BadgeText(planned.Kind, planned.HasRamp);
+                    view.BadgeLabel.text = badgeVisible
+                        ? BadgeText(planned.Kind)
+                        : string.Empty;
             }
 
             TrackItem item = RentItem();
@@ -1326,7 +1409,9 @@ namespace PereNoelDash
             item.Object = obj;
             item.Transform = obj.transform;
             item.Lane = planned.Lane;
-            item.Action = TrackPlanner.ActionOf(planned.Kind);
+            item.Action = action;
+            item.IsTutorialTeaching = isTeaching;
+            item.BadgeAllowed = badgeVisible;
             item.ObstacleKind = planned.Kind;
             item.ObstacleView = view;
             item.Length = length;
@@ -1367,17 +1452,19 @@ namespace PereNoelDash
             }
         }
 
-        private string BadgeText(ObstacleKind kind, bool hasRamp)
+        // Libellés des 3 badges tutoriel uniquement (gestes :
+        // sauter / glisser bas / glisser gauche-droite). Aucun autre
+        // obstacle de la course n'affiche de texte, trains inclus :
+        // l'ancien « RAMPE / ESQUIVE » des trains a disparu avec la
+        // restriction au début de course.
+        private string BadgeText(ObstacleKind kind)
         {
             switch (TrackPlanner.ActionOf(kind))
             {
                 case ObstacleAction.Jump: return French ? "↑ SAUTE" : "↑ JUMP";
-                case ObstacleAction.Slide: return French ? "↓ GLISSE" : "↓ SLIDE";
-                case ObstacleAction.Dodge:
-                    if (kind == ObstacleKind.ChristmasTrain && hasRamp)
-                        return French ? "↑ RAMPE / ESQUIVE" : "↑ RAMP / DODGE";
-                    return French ? "←→ ESQUIVE" : "←→ DODGE";
-                default: return French ? "RAMPE !" : "RAMP!";
+                case ObstacleAction.Slide: return French ? "↓ GLISSE" : "↓ SWIPE";
+                case ObstacleAction.Dodge: return French ? "←→ GLISSE" : "←→ SWIPE";
+                default: return string.Empty;
             }
         }
 
@@ -1920,10 +2007,17 @@ namespace PereNoelDash
                     if (item.Renderers[i] != null)
                         item.Renderers[i].enabled = visible;
                 item.BadgeVisible = visible;
+                // Hors tutoriel, le badge ne doit jamais se rallumer
+                // au niveau renderer non plus (son GameObject est
+                // déjà inactif : double garde anti-réapparition).
+                if (visible && !item.BadgeAllowed && item.BadgeRenderers != null)
+                    for (int i = 0; i < item.BadgeRenderers.Length; i++)
+                        if (item.BadgeRenderers[i] != null)
+                            item.BadgeRenderers[i].enabled = false;
             }
             if (visible && item.BadgeRenderers != null)
             {
-                bool badgeVisible = frontZ < 58f;
+                bool badgeVisible = item.BadgeAllowed && frontZ < 58f;
                 if (badgeVisible != item.BadgeVisible)
                 {
                     item.BadgeVisible = badgeVisible;
@@ -1950,6 +2044,8 @@ namespace PereNoelDash
             item.PrevBackZ = 0f;
             item.TutorialHint = null;
             item.HintShown = false;
+            item.IsTutorialTeaching = false;
+            item.BadgeAllowed = false;
             item.Magnetized = false;
             item.WarningShown = false;
             item.ObstacleView = null;

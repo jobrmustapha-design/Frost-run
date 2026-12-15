@@ -2,7 +2,7 @@
 
 Endless runner 3D cartoon premium (3 voies, swipe/saut/glissade), développé
 avec **Unity 6.3 LTS (6000.3.30f1)**, **URP**, C#, pour **Android et iOS**.
-Version **4.0.0** (versionCode 8) : 5 héros jouables (Niko, Santa, Zia,
+Version **4.0.1** (versionCode 9) : 5 héros jouables (Niko, Santa, Zia,
 Kai, Amira), poursuite par Givre avec règle « une erreur », 9 circuits,
 boutique/abonnements TEST, pub récompensée volontaire AdMob +25 étoiles
 (aucun interstitiel), dashboard OWNER.

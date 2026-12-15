@@ -427,11 +427,25 @@ namespace PereNoelDash
             StartCapture();
         }
 
+        private UiChaserAlert _lastAlertSent = UiChaserAlert.None;
+        private float _lastGapSent = -1f;
+
         private void PushHudState(bool force)
         {
+            // Distance affichée cohérente avec le poursuivant réel :
+            // push au plus tard toutes les 0,1 s, et immédiatement
+            // si le niveau d'alerte change ou si le gap a bougé de
+            // plus de 0,05 m depuis le dernier envoi (l'ancien
+            // throttle 0,25 s laissait la distance HUD en retard
+            // visible pendant les fermetures/reculs).
             _hudPushTimer -= Time.deltaTime;
-            if (!force && _hudPushTimer > 0f) return;
-            _hudPushTimer = 0.25f;
+            UiChaserAlert alert = AlertLevel;
+            if (!force && _hudPushTimer > 0f &&
+                alert == _lastAlertSent &&
+                Mathf.Abs(_gap - _lastGapSent) <= 0.05f) return;
+            _hudPushTimer = 0.1f;
+            _lastAlertSent = alert;
+            _lastGapSent = _gap;
             if (_gm != null && _gm.UI != null)
             {
                 UiChaserState state;

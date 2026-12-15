@@ -335,6 +335,18 @@ namespace PereNoelDash
         {
             float dt = Time.unscaledDeltaTime;
             if (dt <= 0f) return;
+            // Reprise de veille/arrière-plan (4.0.1) : dt énorme sur la
+            // première frame. Sans garde, le Governor Auto recevait un
+            // tick de plusieurs minutes (baisse de cadence immédiate),
+            // l'EMA sautait au plafond et _stableTime validait 90 s de
+            // stabilité fictive. On ignore la frame et on réarme le
+            // warmup ; la cible affichée ne change pas au retour.
+            if (dt > 0.25f)
+            {
+                _warmup = Mathf.Max(_warmup, 1.5f);
+                _stableTime = 0f;
+                return;
+            }
 
             float sampleMs = dt * 1000f;
             _ring[_ringHead] = sampleMs;

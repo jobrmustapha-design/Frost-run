@@ -243,6 +243,7 @@ namespace PereNoelDash
             SprintBoostActive = false;
             _neonBoostRemaining = 0f;
             ResetCombo();
+            if (Missions != null) Missions.BeginRun();
 
             TrackDefinition def = GameCatalog.Track(CurrentTrack);
             ProgressionSpeed = def.BaseSpeed
@@ -513,7 +514,7 @@ namespace PereNoelDash
                 }
                 case CollectibleType.Star:
                 {
-                    int granted = CircuitCatalog.RollReward(1, CurrentTrack);
+                    int granted = CircuitCatalog.RollReward(PowerUpManager.Instance != null ? PowerUpManager.Instance.CoinMultiplier : 1, CurrentTrack);
                     RunStars += granted;
                     if (Economy != null) Economy.AddStars(granted);
                     AddBonusScore(25);
@@ -540,6 +541,15 @@ namespace PereNoelDash
 
             BumpCombo();
             if (OnCollect != null) OnCollect.Invoke(type, powerUp);
+            if (UI != null) UI.RefreshHud();
+        }
+
+        /// <summary>Power-up Frost collecté (activation hors CollectItem) : combo + événement, sans réactivation.</summary>
+        public void RegisterPowerUpCollected()
+        {
+            if (State != GameState.Playing) return;
+            BumpCombo();
+            if (OnCollect != null) OnCollect.Invoke(CollectibleType.PowerUp, PowerUpType.None);
             if (UI != null) UI.RefreshHud();
         }
 

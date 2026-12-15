@@ -82,7 +82,7 @@ namespace PereNoelDash
 
             view.CauseFr = "Collision avec : " + NameFr(track, kind) + " !";
             view.CauseEn = "You crashed into the " + NameEn(track, kind) + "!";
-            BuildBadge(t, action, kind, length, hasRamp, view);
+            BuildBadge(t, action, kind, length, view);
 
             // Fusion statique 1.3.0 : le corps de l'obstacle est combiné
             // par matériau quantifié sur la palette partagée (le badge,
@@ -113,6 +113,10 @@ namespace PereNoelDash
             if (view.RollingVisual != null)
                 EnvironmentMeshMerger.MergeStaticDecor(
                     view.RollingVisual.gameObject, MergeOptions.Gameplay(null));
+            // Badge masqué par défaut (4.0.1) : seul TrackManager le
+            // rallume au spawn pour un des 3 obstacles tutoriel de
+            // début de course. Hors début, aucun texte sur l'obstacle.
+            view.SetBadgeVisible(false);
             return root;
         }
 
@@ -156,8 +160,14 @@ namespace PereNoelDash
                 new Vector3(0f, 1.55f, -0.34f), 0.34f, 0.07f,
                 MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.4f),
                 Vector3.zero, false);
-            PrimitiveBuilder.Label(warning, "WarningMark",
-                new Vector3(0f, 3.42f, -0.20f), "!", DesignSystem.CoralRed, 0.95f);
+            // Marque d'avertissement sans texte (aucun texte sur les
+            // obstacles hors tutoriel) : losange rouge émissif, le
+            // gyrophare + phare + klaxon portent l'alerte.
+            PrimitiveBuilder.Box(warning, "WarningMark",
+                new Vector3(0f, 3.42f, -0.20f),
+                new Vector3(0.42f, 0.42f, 0.06f),
+                MaterialLibrary.Get(DesignSystem.CoralRed, 2.0f),
+                new Vector3(0f, 0f, 45f), false);
             warning.gameObject.SetActive(false);
             view.WarningVisual = warning;
 
@@ -208,8 +218,10 @@ namespace PereNoelDash
             view.SlideTrailVisual = trail;
         }
 
-        // ---------- badge de lisibilité ----------
-        private static void BuildBadge(Transform parent, ObstacleAction action, ObstacleKind kind, float length, bool hasRamp, ObstacleView view)
+        // ---------- badge tutoriel (début de course uniquement) ----------
+        // Construit masqué ; TrackManager pose le libellé localisé et
+        // ne l'affiche que sur les 3 obstacles d'enseignement.
+        private static void BuildBadge(Transform parent, ObstacleAction action, ObstacleKind kind, float length, ObstacleView view)
         {
             string text;
             Color color;
@@ -221,13 +233,13 @@ namespace PereNoelDash
                 case ObstacleAction.Slide:
                     text = "↓ GLISSE"; color = PrimitiveBuilder.Hex(0xF97316); y = 2.12f; break;
                 case ObstacleAction.Dodge:
-                    text = "←→ ESQUIVE"; color = DesignSystem.CoralRed; y = 2.34f; break;
+                    text = "←→ GLISSE"; color = DesignSystem.CoralRed; y = 2.34f; break;
                 default:
                     text = "RAMPE !"; color = DesignSystem.PremiumGold; y = 2.00f; break;
             }
 
             float badgeZ = 0f;
-            if (kind == ObstacleKind.ChristmasTrain) { y = 3.28f; badgeZ = -length * 0.5f + 0.6f; if (hasRamp) text = "↑ RAMPE / ESQUIVE"; }
+            if (kind == ObstacleKind.ChristmasTrain) { y = 3.28f; badgeZ = -length * 0.5f + 0.6f; }
             else if (kind == ObstacleKind.Wagon) { y = 3.00f; badgeZ = -length * 0.5f + 0.6f; }
             else if (kind == ObstacleKind.GiantSnowball) { y = 2.42f; }
             Transform badge = PrimitiveBuilder.Group(parent, "Badge", new Vector3(0f, y, badgeZ));
@@ -659,8 +671,20 @@ namespace PereNoelDash
                 PrimitiveBuilder.Box(t, "SignBorderBottom", new Vector3(0f, 1.09f, -0.08f),
                     new Vector3(2.05f, 0.06f, 0.03f), MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.8f),
                     Vector3.zero, false);
-                PrimitiveBuilder.Label(t, "SignText", new Vector3(0f, 1.40f, -0.10f), "NEON",
-                    DesignSystem.ElectricCyan, 0.36f);
+                // Enseigne néon sans texte (directive : aucun texte
+                // sur les obstacles hors tutoriel de début) : tubes
+                // lumineux cyan/magenta à la place du mot « NEON »,
+                // panneau et bordures conservés.
+                for (int i = 0; i < 3; i++)
+                {
+                    PrimitiveBuilder.Box(t, "SignTube",
+                        new Vector3(0f, 1.56f - i * 0.16f, -0.09f),
+                        new Vector3(1.55f - i * 0.28f, 0.055f, 0.03f),
+                        MaterialLibrary.Get(i % 2 == 0
+                            ? DesignSystem.ElectricCyan
+                            : PrimitiveBuilder.Hex(0xFF4FD8), 1.9f),
+                        Vector3.zero, false);
+                }
             }
             else if (track == TrackId.Jungle)
             {
@@ -991,8 +1015,11 @@ namespace PereNoelDash
                         new Vector3(-0.50f + i * 0.50f, 1.38f, -0.28f),
                         new Vector3(0.40f, 0.34f, 0.40f),
                         PrimitiveBuilder.MatHex(giftColors[i]), new Vector3(0f, i * 15f, 0f));
-                PrimitiveBuilder.Label(t, "StallSign", new Vector3(0f, 1.82f, -0.52f),
-                    "MARCHÉ", DesignSystem.PremiumGold, 0.30f);
+                // Enseigne de stand sans texte (aucun texte sur les
+                // obstacles hors tutoriel) : étoile dorée conservée
+                // comme repère visuel du marché.
+                PrimitiveBuilder.Star(t, "StallSign", new Vector3(0f, 1.82f, -0.52f),
+                    0.34f, MaterialLibrary.GetMetallic(DesignSystem.PremiumGold, 1.1f));
             }
             else if (track == TrackId.EnchantedForest)
             {

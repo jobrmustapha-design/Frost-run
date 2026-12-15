@@ -29,6 +29,9 @@
     <Compile Include="../../Assets/_Project/Scripts/Core/FrameRatePolicy.cs" />
     <Compile Include="MetaTests.cs" />
     <Compile Include="RadioTests.cs" />
+    <Compile Include="NonRegression401Tests.cs" />
+    <Compile Include="Economy401Tests.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/TutorialBadgeLogic.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Services/RadioCatalog.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Meta/MetaConfig.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Meta/MetaLogic.cs" />

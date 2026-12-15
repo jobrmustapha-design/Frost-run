@@ -365,21 +365,18 @@ namespace PereNoelDash
         // Pièces (3e monnaie). TODO-INTEGRATION économie : EconomyManager
         // ne connaît que Stars/Gifts ; brancher Coins/AddCoins/SpendCoins
         // quand ils existeront, l'UI basculera via ces accesseurs.
-        public static int Coins { get { return PlayerPrefs.GetInt("pnd_coins", 0); } }
+        public static int Coins { get { return EconomyManager.Instance.Coins; } }
 
         public static void AddCoins(int amount)
         {
             if (amount <= 0) return;
-            PlayerPrefs.SetInt("pnd_coins", Coins + amount);
-            PlayerPrefs.Save();
+            EconomyManager.Instance.AddCoins(amount, true);
         }
 
         public static bool SpendCoins(int amount)
         {
-            if (amount < 0 || Coins < amount) return false;
-            PlayerPrefs.SetInt("pnd_coins", Coins - amount);
-            PlayerPrefs.Save();
-            return true;
+            if (amount < 0) return false;
+            return EconomyManager.Instance.SpendCoins(amount);
         }
 
         // Améliorations de bonus (boutique). TODO-INTEGRATION gameplay :

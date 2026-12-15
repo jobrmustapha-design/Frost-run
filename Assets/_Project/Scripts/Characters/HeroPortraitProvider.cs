@@ -155,19 +155,27 @@ namespace PereNoelDash
                         hero.transform.localRotation = Quaternion.Euler(0f, -26f, 0f);
                 }
 
+                // 4.0.1 : clé adoucie (2,6 -> 2,05) — la capuche de Niko
+                // et la barbe de Santa sortaient cramées en blanc pur,
+                // sans modelé, sur les portraits de contrôle.
                 AddLight(stage.transform, new Vector3(2.2f, 3.2f, 3.4f),
-                    new Color(1f, 0.94f, 0.86f), 2.6f);
+                    new Color(1f, 0.94f, 0.86f), 2.05f);
                 AddLight(stage.transform, new Vector3(-3f, 1.6f, 2.2f),
-                    new Color(0.65f, 0.8f, 1f), 1.1f);
+                    new Color(0.65f, 0.8f, 1f), 1.0f);
                 AddLight(stage.transform, new Vector3(0f, 2.4f, -3f),
-                    new Color(0.4f, 0.9f, 1f), 1.4f);
+                    new Color(0.4f, 0.9f, 1f), 1.25f);
 
                 GameObject camObject = new GameObject("HeroPortraitCamera");
                 camObject.hideFlags = HideFlags.HideAndDontSave;
                 camObject.transform.SetParent(stage.transform, false);
                 // Tête + épaules, léger trois-quarts : accessoires signatures
                 // visibles (écharpe, barbe, couettes, jumelles, lunettes).
-                camObject.transform.localPosition = new Vector3(0.36f, 1.60f, 2.35f);
+                // 4.0.1 : caméra reculée (z 2,35 -> 2,95) — avant, l'alpha
+                // touchait les 4 bords (lunettes/couettes coupées en haut,
+                // bras coupés sur les côtés), encore aggravé par le masque
+                // circulaire UI. Marge franche autour de la tête désormais
+                // (Zia, la plus haute avec son accessoire, comprise).
+                camObject.transform.localPosition = new Vector3(0.45f, 1.62f, 2.95f);
                 Camera camera = camObject.AddComponent<Camera>();
                 camera.cullingMask = 1 << PortraitLayer;
                 camera.clearFlags = CameraClearFlags.SolidColor;
@@ -176,7 +184,7 @@ namespace PereNoelDash
                 camera.nearClipPlane = 0.1f;
                 camera.farClipPlane = 10f;
                 camera.transform.LookAt(stage.transform.position +
-                    new Vector3(0f, 1.44f, 0f));
+                    new Vector3(0f, 1.43f, 0f));
 
                 RenderTexture rt = new RenderTexture(size, size, 24,
                     RenderTextureFormat.ARGB32)
@@ -184,12 +192,27 @@ namespace PereNoelDash
                     antiAliasing = 4
                 };
                 camera.targetTexture = rt;
+                // 4.0.1 : double rendu — le tout premier portrait d'une
+                // session sortait en silhouette quasi noire (matériaux/
+                // éclairage URP pas encore chauds au premier Camera.Render
+                // synchrone, prouvé sur Niko skin 0 en batchmode). Le
+                // second rendu est correct ; coût négligeable car chaque
+                // portrait est ensuite mis en cache.
+                camera.Render();
                 camera.Render();
                 RenderTexture previous = RenderTexture.active;
                 RenderTexture.active = rt;
-                Texture2D texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+                // 4.0.1 : mipmaps activés — le portrait 512 est affiché en
+                // 68 à 200 unités UI (profil, chips, HUD) ; sans mip chain
+                // la minification crénelait/scintillait sur les petites
+                // icônes. Bilinear + Clamp : bords nets, pas de bavure.
+                Texture2D texture = new Texture2D(size, size, TextureFormat.RGBA32, true);
+                texture.filterMode = FilterMode.Bilinear;
+                texture.wrapMode = TextureWrapMode.Clamp;
+                texture.anisoLevel = 4;
                 texture.ReadPixels(new Rect(0f, 0f, size, size), 0, 0);
-                texture.Apply();
+                Defringe(texture, size);
+                texture.Apply(true);
                 RenderTexture.active = previous;
                 camera.targetTexture = null;
                 rt.Release();
@@ -201,6 +224,54 @@ namespace PereNoelDash
             {
                 Object.DestroyImmediate(stage);
             }
+        }
+
+        /// <summary>
+        /// 4.0.1 : défrange alpha. Le rendu sur fond transparent noir
+        /// produit des bords semi-transparents prémultipliés par le noir
+        /// (halo sombre sur les fonds clairs/cercles colorés UI) et des
+        /// pixels alpha=0 en RGB noir qui assombrissent les mipmaps.
+        /// On dé-prémultiplie (RGB /= alpha) puis on dilate la couleur
+        /// des bords dans le transparent (2 passes) pour des mips propres.
+        /// L'alpha lui-même n'est jamais modifié.
+        /// </summary>
+        private static void Defringe(Texture2D texture, int size)
+        {
+            Color32[] px = texture.GetPixels32();
+            for (int i = 0; i < px.Length; i++)
+            {
+                byte a = px[i].a;
+                if (a == 0 || a == 255) continue;
+                float inv = 255f / a;
+                px[i].r = (byte)Mathf.Min(255f, px[i].r * inv);
+                px[i].g = (byte)Mathf.Min(255f, px[i].g * inv);
+                px[i].b = (byte)Mathf.Min(255f, px[i].b * inv);
+            }
+            for (int pass = 0; pass < 2; pass++)
+            {
+                Color32[] src = (Color32[])px.Clone();
+                for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    int i = y * size + x;
+                    if (src[i].a != 0) continue; // jamais toucher le héros
+                    int r = 0, g = 0, b = 0, n = 0;
+                    for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int nx = x + dx, ny = y + dy;
+                        if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+                        Color32 c = src[ny * size + nx];
+                        if (c.a == 0 && (c.r | c.g | c.b) == 0) continue;
+                        r += c.r; g += c.g; b += c.b; n++;
+                    }
+                    if (n == 0) continue;
+                    px[i].r = (byte)(r / n);
+                    px[i].g = (byte)(g / n);
+                    px[i].b = (byte)(b / n);
+                }
+            }
+            texture.SetPixels32(px);
         }
 
         private static void AddLight(Transform parent, Vector3 localPosition,

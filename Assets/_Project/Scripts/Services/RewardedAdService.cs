@@ -175,12 +175,25 @@ namespace PereNoelDash
         /// consommée (et la suivante pas encore chargée) : exiger
         /// CanWatch rendait tout crédit réel impossible en build store.
         /// </summary>
+        // Anti double-callback (4.0.1) : un second CompleteWatch dans
+        // les 2 s suivant un crédit ne peut pas être un second
+        // visionnage complet (simulation 5 s, vraie pub bien plus
+        // longue + confirmation UI) : c'est un callback rejoué.
+        private static float _lastCreditRealtime = -100f;
+
         public static bool CompleteWatch(bool realAd = false)
         {
             if (RemainingToday <= 0) return false;
             // Simulation TEST : builds dev uniquement, même si un
             // appelant contournait CanWatch/l'UI.
             if (!realAd && !DevTools.Enabled) return false;
+            float now = Time.realtimeSinceStartup;
+            if (now - _lastCreditRealtime < 2f)
+            {
+                Debug.LogWarning("[RewardedAd] CompleteWatch rejoué "
+                    + "ignoré (anti double-crédit).");
+                return false;
+            }
             SaveData data = SaveManager.Data;
             if (data.RewardedAdDate != TodayKey)
             {
@@ -189,8 +202,12 @@ namespace PereNoelDash
             }
             data.RewardedAdCountToday++;
             data.RewardedAdTotalWatched = Mathf.Max(0, data.RewardedAdTotalWatched) + 1;
-            SaveManager.Save();
-            EconomyManager.Instance.AddStars(RewardStars);
+            _lastCreditRealtime = now;
+            // Compteur et +25 dans la MÊME écriture immédiate : avant,
+            // le compteur était sauvegardé puis les étoiles créditées
+            // (et désormais coalescées) — un kill entre les deux
+            // consommait le visionnage sans payer la récompense.
+            EconomyManager.Instance.AddStars(RewardStars, immediate: true);
             string source = !realAd ? "SIMULATION TEST"
                 : "admob " + EnvironmentName;
             Debug.Log("[RewardedAd] Visionnage complet (" + source

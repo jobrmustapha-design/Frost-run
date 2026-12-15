@@ -70,6 +70,8 @@ public static class Program
         FrameRatePolicyTests.Run(Check);
         MetaTests.Run(Check);
         RadioTests.Run(Check);
+        NonRegression401Tests.Run(Check);
+        Economy401Tests.Run(Check);
         Console.WriteLine("----------------------------------------");
         Console.WriteLine("RÉSULTAT : " + _passed + " OK, " + _failed + " échec(s).");
         return _failed == 0 ? 0 : 1;

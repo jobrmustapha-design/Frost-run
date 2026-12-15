@@ -383,6 +383,18 @@ namespace PereNoelDash
         // Accueil responsive 3.1 : éléments repositionnés sur écran court
         // (1080x1920 / 720x1280) pour libérer la fenêtre du héros 3D.
         private RectTransform _homeLogo, _homeLogoGlow, _homeTaglineBg, _homeTagline;
+        private RectTransform _homeLogoBackdrop, _homeTitleFallback;
+        private float _lastLayoutWidth = -1f;
+        private float _goTopMargin = 120f;
+        // Anti double-clic / double-débit (4.0.1) : une confirmation
+        // modale ne s'exécute qu'une fois, une reprise CONTINUER en
+        // cours bloque toute seconde reprise, une mission réclamée
+        // dans la session ne recrédite jamais.
+        private bool _continueInFlight;
+        private bool _subscriptionInFlight;
+        private float _lastRestoreAt = -10f;
+        private readonly HashSet<string> _claimedMissionKeys =
+            new HashSet<string>();
         private RectTransform _homeBestPill, _homeHeroChip, _homeMissionsCard;
         private RectTransform _homePlayGlow, _homePlayButton, _homeClubPill;
         private float _lastLayoutHeight = -1f;
@@ -591,7 +603,8 @@ namespace PereNoelDash
             // Responsive 3.1 : réappliquer les layouts accueil/boutique/
             // game over quand la hauteur utile change (rotation, pliable,
             // safe area) — aucun recouvrement aux formats de référence.
-            if (_safeRoot != null && Mathf.Abs(_safeRoot.rect.height - _lastLayoutHeight) > 1f)
+            if (_safeRoot != null && (Mathf.Abs(_safeRoot.rect.height - _lastLayoutHeight) > 1f
+                    || Mathf.Abs(_safeRoot.rect.width - _lastLayoutWidth) > 1f))
                 ApplyResponsiveLayouts();
             if (_current == GameState.Playing || _current == GameState.Countdown)
                 RefreshHud();
@@ -753,6 +766,9 @@ namespace PereNoelDash
                 _settingsFromPause = _current == GameState.Paused;
             }
             if (state == GameState.Playing) _continueUsed = false;
+            if (state == GameState.GameOver || state == GameState.Playing
+                || state == GameState.Home || state == GameState.Countdown)
+                _continueInFlight = false;
 
             // Sortie sélection/boutique : le modèle 3D redevient le héros
             // sélectionné (l'aperçu d'un héros verrouillé ne doit pas fuiter
@@ -957,8 +973,11 @@ namespace PereNoelDash
                 // la grille resserrée au-dessus : aucun recouvrement.
                 UiFactory.SetRect(_toast, 0.5f, 0f, 0f, 194f, 780f, 64f);
             else if (_current == GameState.GameOver)
-                // Sous titre/badge TEST (-168) : pas de superposition.
-                UiFactory.SetRect(_toast, 0.5f, 1f, 0f, -248f, 760f, 72f);
+                // Bande libre AU-DESSUS de la carte (marge haute calculée
+                // par le layout responsive) : avant, à -248 le toast
+                // recouvrait le haut de la carte en écran court.
+                UiFactory.SetRect(_toast, 0.5f, 1f, 0f,
+                    -Mathf.Clamp(_goTopMargin * 0.5f, 40f, 110f), 760f, 64f);
             else if ((_current == GameState.Home && _safeRoot != null
                       && _safeRoot.rect.height < 2320f)
                      || _current == GameState.Help)
@@ -968,6 +987,9 @@ namespace PereNoelDash
                 // Le toast éphémère couvre le centre de la navigation
                 // (non interactif, 2 s).
                 UiFactory.SetRect(_toast, 0.5f, 0f, 0f, 82f, 760f, 64f);
+            else if (_current == GameState.Playing || _current == GameState.Countdown)
+                // Bande libre gauche : ne couvre jamais le bouton pouvoir (x>=786).
+                UiFactory.SetRect(_toast, 0f, 0f, 196f, 298f, 360f, 72f);
             else
                 UiFactory.SetRect(_toast, 0.5f, 0f, 0f, 198f, 760f, 64f);
             _toastText.text = message;
@@ -1241,6 +1263,7 @@ namespace PereNoelDash
             // Layouts responsive une fois tous les écrans construits
             // (l'appel dans BuildHomeScreen ne couvre que l'accueil).
             _lastLayoutHeight = -1f;
+            _lastLayoutWidth = -1f;
             ApplyResponsiveLayouts();
             RefreshAll();
         }
@@ -1261,32 +1284,36 @@ namespace PereNoelDash
         /// Réglages > Rejouer le tutoriel).</summary>
         private void AddBalances(RectTransform screen, bool withSettingsAndHelp)
         {
+            // Rangée haute 4.0.1 : monnaies resserrées (220) pour
+            // élargir la pastille profil et dégager le titre en dessous.
+            // Zones x (canvas 1080) : monnaies 20..704, profil
+            // 746..962, réglages 972..1060 — disjointes, marges >= 10.
             Text coins = UiFactory.CoinBalancePill(screen, "CoinsBalance",
-                0f, 1f, 140f, -72f, 230f, 88f);
+                0f, 1f, 130f, -72f, 220f, 88f);
             _coinBalanceTexts.Add(coins);
             Text gifts = UiFactory.GiftBalancePill(screen, "GiftsBalance",
-                0f, 1f, 385f, -72f, 230f, 88f);
+                0f, 1f, 362f, -72f, 220f, 88f);
             _giftBalanceTexts.Add(gifts);
             Text stars = UiFactory.BalancePill(screen, "StarsBalance", "★", DesignSystem.PremiumGold,
-                0f, 1f, 630f, -72f, 230f, 88f);
+                0f, 1f, 594f, -72f, 220f, 88f);
             _starBalanceTexts.Add(stars);
 
             if (withSettingsAndHelp)
             {
-                // Accès rapide profil : avatar + pseudo (x 760..950),
-                // disjoint des monnaies (<= 745) et des réglages (>= 956).
+                // Accès rapide profil : avatar + pseudo élargi
+                // (x 746..962), disjoint monnaies (<= 704) / réglages.
                 RectTransform profileChip = UiFactory.Rect(screen, "ProfileChip",
-                    1f, 1f, -225f, -72f, 190f, 88f);
+                    1f, 1f, -218f, -72f, 216f, 88f);
                 UiFactory.OutlinePanel(profileChip, "ProfileChipBg",
                     DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.92f),
                     DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.55f), 44, 4f);
                 _homeProfileAvatarHost = UiFactory.Rect(profileChip, "AvatarHost",
-                    0f, 0.5f, 44f, 0f, 72f, 72f);
+                    0f, 0.5f, 42f, 0f, 68f, 68f);
                 _homeProfileName = UiFactory.LabelAt(profileChip, "ProfileName",
-                    PlayerName(), 32, DesignSystem.SoftWhite,
-                    0f, 0.5f, 86f, 0f, 96f, 64f, TextAnchor.MiddleLeft);
+                    PlayerName(), 30, DesignSystem.SoftWhite,
+                    0f, 0.5f, 84f, 0f, 122f, 64f, TextAnchor.MiddleLeft);
                 UiFactory.ApplyButtonFont(_homeProfileName);
-                UiFactory.FitText(_homeProfileName, 20);
+                UiFactory.FitText(_homeProfileName, 16);
                 UiFactory.AddShadow(_homeProfileName, 0f, -3f, 0.45f);
                 UiFactory.TapArea(profileChip, () =>
                 {
@@ -1294,7 +1321,7 @@ namespace PereNoelDash
                     ShowProfile();
                 });
                 UiFactory.IconButtonAt(screen, "SettingsButton", "⚙", DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.92f),
-                    DesignSystem.SoftWhite, 1f, 1f, -76f, -72f, 96f, 54,
+                    DesignSystem.SoftWhite, 1f, 1f, -64f, -72f, 88f, 50,
                     () => { PlaySfx("ui_click"); ShowScreen(GameState.Settings); });
             }
         }
@@ -1466,16 +1493,28 @@ namespace PereNoelDash
                 new Color(0.15f, 0.75f, 1f, 0.09f), 0f, 0f, -150f, 30f, 460f, 460f);
             UiFactory.Glow(screen, "HomeGlowBottomRight",
                 new Color(1f, 0.30f, 0.72f, 0.08f), 1f, 0f, 150f, 30f, 460f, 460f);
-            UiFactory.TopGradient(screen, 420f, 0.62f);
+            // Voile haut prolongé sous tout le bloc titre (860) : la
+            // barre/fil du décor Neon City ne coupe plus le titre RUN
+            // (capture Redmi 4.0.0), le décor reste visible en dessous.
+            UiFactory.TopGradient(screen, 860f, 0.66f);
             UiFactory.BottomGradient(screen, 700f, 0.82f);
             AddBalances(screen, withSettingsAndHelp: true);
 
             // Logo officiel FROST RUN (lettres de glace, contour or, ruban
             // rouge ENDLESS ADVENTURE) — repli titre texte si asset absent.
+            // Panneau verre gelé derrière le titre : sépare FROST RUN
+            // du décor 3D (barre Neon City) quel que soit le circuit.
+            // Dimensionné/positionné par ApplyResponsiveLayouts, sous
+            // la rangée profil/réglages et à gauche du badge Club.
+            _homeLogoBackdrop = UiFactory.Rect(screen, "LogoBackdrop",
+                0.5f, 1f, 0f, -396f, 576f, 472f);
+            UiFactory.OutlinePanel(_homeLogoBackdrop, "LogoBackdropBg",
+                DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.52f),
+                DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.38f), 56, 4f);
             _homeLogoGlow = UiFactory.Glow(screen, "LogoGlow",
                 new Color(0.35f, 0.80f, 1f, 0.28f),
-                0.5f, 1f, 0f, -370f, 780f, 560f).rectTransform;
-            RectTransform logo = UiFactory.LogoImage(screen, "HomeLogo", 0.5f, 1f, 0f, -370f, 580f);
+                0.5f, 1f, 0f, -396f, 720f, 520f).rectTransform;
+            RectTransform logo = UiFactory.LogoImage(screen, "HomeLogo", 0.5f, 1f, 0f, -396f, 520f);
             _homeLogo = logo;
             if (logo != null)
             {
@@ -1483,25 +1522,28 @@ namespace PereNoelDash
             }
             else
             {
-                Text titleTop = UiFactory.LabelAt(screen, "TitleTop", Localization.T("game_title_top"),
-                    158, DesignSystem.Hex(0xEAF7FF), 0.5f, 1f, 0f, -164f, 1000f, 180f);
+                // Repli titre texte dans le même conteneur responsive
+                // que le logo (avant : FROST à -164 sous profil/Club).
+                _homeTitleFallback = UiFactory.Rect(screen, "TitleFallback",
+                    0.5f, 1f, 0f, -396f, 520f, 437f);
+                Text titleTop = UiFactory.LabelAt(_homeTitleFallback, "TitleTop", Localization.T("game_title_top"),
+                    140, DesignSystem.Hex(0xEAF7FF), 0.5f, 1f, 0f, -8f, 500f, 150f);
                 UiFactory.ApplyDisplay(titleTop, new Color(0.42f, 0.78f, 1f, 1f),
                     DesignSystem.WithAlpha(DesignSystem.Hex(0x6E3800), 0.95f), 6f);
-                UiFactory.FitText(titleTop, 80);
-                Text titleBottom = UiFactory.LabelAt(screen, "TitleBottom", Localization.T("game_title_bottom"),
-                    178, DesignSystem.Hex(0xEAF7FF), 0.5f, 1f, 0f, -340f, 1000f, 200f);
+                UiFactory.FitText(titleTop, 70);
+                Text titleBottom = UiFactory.LabelAt(_homeTitleFallback, "TitleBottom", Localization.T("game_title_bottom"),
+                    150, DesignSystem.Hex(0xEAF7FF), 0.5f, 1f, 0f, -152f, 500f, 160f);
                 UiFactory.ApplyDisplay(titleBottom, new Color(0.42f, 0.78f, 1f, 1f),
                     DesignSystem.WithAlpha(DesignSystem.Hex(0x6E3800), 0.95f), 6f);
-                UiFactory.FitText(titleBottom, 80);
-                UiFactory.RibbonBanner(screen, "TitleRibbon", "ENDLESS ADVENTURE",
-                    0.5f, 1f, 0f, -584f, 820f, 92f, 52);
+                UiFactory.FitText(titleBottom, 70);
+                UiFactory.RibbonBanner(_homeTitleFallback, "TitleRibbon", "ENDLESS ADVENTURE",
+                    0.5f, 1f, 0f, -372f, 460f, 84f, 46);
             }
             // Accès Club Frost depuis l'accueil (même prix qu'en boutique).
-            // Pastille Club resserrée (3.1) : à 340 centrée -186 elle
-            // recouvrait le coin du logo en écran long ; 260 centrée
-            // -133 (échelle responsive 0,92) => x 830..1064, logo
-            // x 250..830 : zones disjointes, sous aide/réglages.
-            RectTransform clubPill = UiFactory.Rect(screen, "ClubPill", 1f, 1f, -133f, -196f, 260f, 80f);
+            // 4.0.1 : badge sous réglages, à droite du panneau titre
+            // (x >= 808 en long, titre <= 818 panneau / <= 800 logo,
+            // badge y -144..-216 sous la rangée haute -28..-116).
+            RectTransform clubPill = UiFactory.Rect(screen, "ClubPill", 1f, 1f, -148f, -180f, 260f, 80f);
             _homeClubPill = clubPill;
             UiFactory.OutlinePanel(clubPill, "ClubPillBg",
                 DesignSystem.WithAlpha(DesignSystem.Hex(0x7C3AED), 0.92f),
@@ -1660,7 +1702,7 @@ namespace PereNoelDash
                 if (avatar != null)
                     UiFactory.HeroPortrait(_homeProfileAvatarHost, "Avatar",
                         avatar.Id, avatar.PrimaryColor, avatar.SecondaryColor,
-                        avatar.AccentColor, 0.5f, 0.5f, 0f, 0f, 72f,
+                        avatar.AccentColor, 0.5f, 0.5f, 0f, 0f, 68f,
                         santaBeard: avatar.Id == UiIntegration.SantaId);
             }
 
@@ -1700,8 +1742,10 @@ namespace PereNoelDash
         {
             if (_safeRoot == null) return;
             float height = _safeRoot.rect.height;
-            if (height < 100f) return;
+            float width = _safeRoot.rect.width;
+            if (height < 100f || width < 100f) return;
             _lastLayoutHeight = height;
+            _lastLayoutWidth = width;
             // t aligné sur l'aspect caméra (GameBootstrap.MenuFraming
             // interpole entre aspect 1,78 et 2,22, soit hauteur canvas
             // 1920..2400 en match-width) : l'ancien t saturé dès 2250
@@ -1709,36 +1753,52 @@ namespace PereNoelDash
             // (marge pieds 22 à 2220, revue P0-2).
             float t = Mathf.Clamp01((2400f - height) / 480f);
 
-            // --- Accueil : marge sous les pieds >= 60 à tous les
-            // formats (projection caméra menu FOV 56 : pieds à 897 en
-            // 2400 / 745 en 1920, haut du chip à 834 / 684) et tête
-            // libre sous la pastille record (marge >= 73). Logo, slogan
-            // et club disjoints en long comme en court.
+            // --- Accueil 4.0.1 : bloc titre ENTIÈREMENT sous la rangée
+            // haute (monnaies/profil/réglages, bas à -116) et à gauche
+            // du badge Club, à tous les formats. Avant (Redmi) : logo
+            // 580 centré -370 => haut à -126, x 250..830 : recouvrait
+            // profil (746..962) et touchait Club (dès 830).
+            // Long 2400 : logo 520x437 centré -396 (haut -178, bas
+            // -614, x 280..800), panneau titre x 262..818, Club
+            // x 818..1046 y -144..-216, slogan haut -630, record -758.
+            // Court 1920 : logo 410x345 centré -356 (haut -184, bas
+            // -528, x 335..745), Club x 844..1052, slogan haut -542.
+            float logoWidth = Mathf.Lerp(520f, 410f, t);
+            float logoHeight = logoWidth * 1876f / 2232f;
+            Vector2 logoPos = new Vector2(0f, Mathf.Lerp(-396f, -356f, t));
             if (_homeLogo != null)
             {
-                float logoWidth = Mathf.Lerp(580f, 470f, t);
-                _homeLogo.sizeDelta = new Vector2(logoWidth, logoWidth * 1876f / 2232f);
-                Vector2 logoPos = new Vector2(0f, Mathf.Lerp(-370f, -318f, t));
+                _homeLogo.sizeDelta = new Vector2(logoWidth, logoHeight);
                 _homeLogo.anchoredPosition = logoPos;
                 UiFloaty floaty = _homeLogo.GetComponent<UiFloaty>();
                 if (floaty != null) floaty.SetBasePosition(logoPos);
             }
+            if (_homeTitleFallback != null)
+            {
+                _homeTitleFallback.anchoredPosition = logoPos;
+                SetResponsiveScale(_homeTitleFallback, logoWidth / 520f);
+            }
+            if (_homeLogoBackdrop != null)
+            {
+                _homeLogoBackdrop.sizeDelta =
+                    new Vector2(logoWidth + 36f, logoHeight + 36f);
+                _homeLogoBackdrop.anchoredPosition = logoPos;
+            }
             if (_homeLogoGlow != null)
             {
                 _homeLogoGlow.sizeDelta = new Vector2(
-                    Mathf.Lerp(780f, 640f, t), Mathf.Lerp(560f, 480f, t));
-                _homeLogoGlow.anchoredPosition =
-                    new Vector2(0f, Mathf.Lerp(-370f, -318f, t));
+                    Mathf.Lerp(720f, 580f, t), Mathf.Lerp(520f, 420f, t));
+                _homeLogoGlow.anchoredPosition = logoPos;
             }
             if (_homeClubPill != null)
             {
                 _homeClubPill.anchoredPosition = new Vector2(
-                    Mathf.Lerp(-133f, -120f, t), -196f);
-                SetResponsiveScale(_homeClubPill, Mathf.Lerp(0.92f, 0.80f, t));
+                    Mathf.Lerp(-148f, -132f, t), -180f);
+                SetResponsiveScale(_homeClubPill, Mathf.Lerp(0.88f, 0.80f, t));
             }
-            SetRectY(_homeTaglineBg, Mathf.Lerp(-662f, -560f, t));
-            SetRectY(_homeTagline, Mathf.Lerp(-624f, -522f, t));
-            SetRectY(_homeBestPill, Mathf.Lerp(-772f, -648f, t));
+            SetRectY(_homeTaglineBg, Mathf.Lerp(-670f, -582f, t));
+            SetRectY(_homeTagline, Mathf.Lerp(-630f, -542f, t));
+            SetRectY(_homeBestPill, Mathf.Lerp(-758f, -672f, t));
             SetRectY(_homeHeroChip, Mathf.Lerp(770f, 622f, t));
             SetResponsiveScale(_homeHeroChip, Mathf.Lerp(0.92f, 0.88f, t));
             SetRectY(_homeMissionsCard, Mathf.Lerp(550f, 430f, t));
@@ -1756,20 +1816,53 @@ namespace PereNoelDash
             // --- Boutique : contenu resserré sur écran court (cartes
             // accessoires au-dessus du toast, chips sous les onglets).
             if (_shopContent != null)
-                _shopContent.localScale = Vector3.one * Mathf.Lerp(1f, 0.94f, t);
-
-            // --- Game over : carte raccourcie (son contenu tient en
-            // ~1214) et boutons remontés dans la bande basse libre.
-            if (_goCard != null)
             {
-                _goCard.sizeDelta = new Vector2(940f, Mathf.Lerp(1500f, 1300f, t));
-                SetRectY(_goCard, Mathf.Lerp(60f, 122f, t));
+                // Bannière abonnements + onglets occupent le haut :
+                // contenu décalé/resserré, jamais sous la navigation.
+                _shopContent.localScale = Vector3.one * Mathf.Lerp(1f, 0.92f, t);
+                SetRectY(_shopContent, Mathf.Lerp(-120f, -150f, t));
             }
-            SetButtonY(_continueButton, Mathf.Lerp(432f, 360f, t), Mathf.Lerp(140f, 132f, t));
-            // Hauteur pub >= 100 : à 76 le libellé était coupé (QA multi-tailles).
-            SetButtonY(_gameOverAdButton, Mathf.Lerp(300f, 238f, t), 100f);
-            SetButtonY(_goReplayButton, Mathf.Lerp(152f, 108f, t), 140f);
-            SetButtonY(_goHomeButton, Mathf.Lerp(152f, 108f, t), 140f);
+
+            // --- Game over 4.0.1 : pile complète calculée depuis la
+            // hauteur SAFE réelle, centrée verticalement. Avant :
+            // carte 1500 (contenu ~1224, ~280 de vide en bas), écarts
+            // de 8-28 entre carte/CONTINUER/pub et REJOUER/ACCUEIL
+            // collés au bas (capture Redmi).
+            // Pile : carte 900x1296 (échelle 1,00 court -> 1,12 long,
+            // bornée par hauteur ET largeur safe) + 24 + CONTINUER
+            // 148 (2 lignes) + 18 + pub 96 + 18 + REJOUER/ACCUEIL 132.
+            // Marges haut/bas égales : 94 en 1920, ~256 en 2400,
+            // >= 24 même si la safe area est très réduite (la carte
+            // rétrécit alors au lieu de recouvrir les boutons).
+            {
+                float desiredScale = 1f + 0.12f * Mathf.Clamp01((height - 1920f) / 480f);
+                float fitScale = Mathf.Min((height - 436f - 48f) / 1296f,
+                    (width - 48f) / 900f);
+                float cardScale = Mathf.Clamp(Mathf.Min(desiredScale, fitScale), 0.72f, 1.12f);
+                float cardHeight = 1296f * cardScale;
+                float stackHeight = cardHeight + 436f;
+                float margin = Mathf.Max(24f, (height - stackHeight) * 0.5f);
+                _goTopMargin = margin;
+                float replayY = margin + 66f;
+                float adY = margin + 132f + 18f + 48f;
+                float continueY = margin + 132f + 18f + 96f + 18f + 74f;
+                float cardY = margin + 436f + cardHeight * 0.5f;
+                if (_goCard != null)
+                {
+                    _goCard.anchorMin = _goCard.anchorMax = new Vector2(0.5f, 0f);
+                    _goCard.pivot = new Vector2(0.5f, 0.5f);
+                    _goCard.sizeDelta = new Vector2(900f, 1296f);
+                    _goCard.anchoredPosition = new Vector2(0f, cardY);
+                    _goCard.localScale = Vector3.one * cardScale;
+                }
+                float wideButton = Mathf.Min(880f, width - 140f);
+                SetButtonRect(_continueButton, 0f, continueY, wideButton, 148f);
+                SetButtonRect(_gameOverAdButton, 0f, adY, wideButton, 96f);
+                float halfButton = Mathf.Min(460f, (width - 160f) * 0.5f);
+                float halfX = halfButton * 0.5f + 12f;
+                SetButtonRect(_goReplayButton, -halfX, replayY, halfButton, 132f);
+                SetButtonRect(_goHomeButton, halfX, replayY, halfButton, 132f);
+            }
         }
 
         private static void SetRectY(RectTransform rt, float y)
@@ -1780,15 +1873,15 @@ namespace PereNoelDash
             rt.anchoredPosition = pos;
         }
 
-        private static void SetButtonY(Button button, float y, float height)
+        private static void SetButtonRect(Button button, float x, float y, float width, float height)
         {
             if (button == null) return;
             RectTransform rt = button.GetComponent<RectTransform>();
             if (rt == null) return;
-            SetRectY(rt, y);
-            Vector2 size = rt.sizeDelta;
-            size.y = height;
-            rt.sizeDelta = size;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = new Vector2(x, y);
+            rt.sizeDelta = new Vector2(width, height);
         }
 
         /// <summary>Échelle responsive + échelles de repos des animations
@@ -2103,6 +2196,20 @@ namespace PereNoelDash
                 0.5f, 1f, 330f, -192f, 300f, 88f);
             _starBalanceTexts.Add(stars);
 
+            // MES ABONNEMENTS visible directe (4.0.1) : bannière
+            // permanente sous les soldes, prix des 3 offres lisibles
+            // d'un coup d'œil, 1 tap vers statut/offres/gestion.
+            // Parcours achat : boutique -> bannière (ou onglet Club)
+            // -> CTA de l'offre -> confirmation prix -> fait (<= 5).
+            Button subsBanner = UiFactory.ButtonAt(screen, "MySubscriptionsBanner",
+                Localization.T("shop_subscriptions_banner") + "\n"
+                    + Localization.T("shop_subscriptions_banner_sub"),
+                DesignSystem.Hex(0x7C3AED), DesignSystem.SoftWhite,
+                0.5f, 1f, 0f, -290f, 960f, 104f, 40,
+                () => { PlaySfx("ui_click"); ShowSubscription(); }, radius: 48);
+            Text bannerLabel = subsBanner.GetComponentInChildren<Text>();
+            if (bannerLabel != null) bannerLabel.lineSpacing = 0.95f;
+
             // 7 catégories V4 : héros, tenues, bonus, monnaies,
             // véhicules/pouvoirs, audio/radio, Club Premium.
             string[] tabKeys = { "shop_tab_heroes", "shop_tab_skins", "shop_tab_upgrades", "shop_tab_currency", "shop_tab_vehicles", "shop_tab_radio", "shop_tab_club" };
@@ -2111,12 +2218,12 @@ namespace PereNoelDash
                 int captured = i;
                 Button tab = UiFactory.ButtonAt(screen, "ShopTab" + i, Localization.T(tabKeys[i]),
                     i == 6 ? DesignSystem.Hex(0x7C3AED) : DesignSystem.DeepBlue, DesignSystem.SoftWhite,
-                    0.5f, 1f, -414f + i * 138f, -308f, 130f, 104f, 30,
-                    () => { PlaySfx("ui_click"); _shopTab = captured; RefreshShop(); }, radius: 52);
+                    0.5f, 1f, -414f + i * 138f, -400f, 130f, 100f, 30,
+                    () => { PlaySfx("ui_click"); _shopTab = captured; RefreshShop(); }, radius: 50);
                 _shopTabButtons.Add(tab);
             }
 
-            _shopContent = UiFactory.Rect(screen, "ShopContent", 0.5f, 0.5f, 0f, -60f, 1000f, 1370f);
+            _shopContent = UiFactory.Rect(screen, "ShopContent", 0.5f, 0.5f, 0f, -130f, 1000f, 1370f);
             AddBottomNav(screen, "shop");
         }
 
@@ -3071,7 +3178,13 @@ namespace PereNoelDash
             if (_adRoutine != null) { StopCoroutine(_adRoutine); _adRoutine = null; }
             ClearChildren(_offerCard);
             int count = options != null ? options.Count : 0;
-            float height = 470f + count * 146f + 84f;
+            // Corps dynamique : la confirmation abonnement affiche
+            // prix/type/renouvellement/résiliation/avantages sans
+            // troncature (avant : boîte fixe 150, texte écrasé).
+            int bodyLines = string.IsNullOrEmpty(body) ? 1
+                : body.Split('\n').Length + body.Length / 58;
+            float bodyHeight = Mathf.Clamp(70f + bodyLines * 40f, 150f, 560f);
+            float height = 470f + count * 146f + 84f + (bodyHeight - 150f);
             UiFactory.SetRect(_offerCard, 0.5f, 0.5f, 0f, 0f, 960f, height);
             UiFactory.OutlinePanel(_offerCard, "OfferBg",
                 DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.98f),
@@ -3086,10 +3199,10 @@ namespace PereNoelDash
                 DesignSystem.SoftWhite, 1f, 1f, -64f, -64f, 84f, 44,
                 () => { PlaySfx("ui_back"); CloseOfferModal(); });
             Text bodyText = UiFactory.LabelAt(_offerCard, "OfferBody", body, 38,
-                DesignSystem.SoftWhite, 0.5f, 1f, 0f, -140f, 840f, 150f,
+                DesignSystem.SoftWhite, 0.5f, 1f, 0f, -140f, 840f, bodyHeight,
                 TextAnchor.UpperCenter, bold: false);
-            UiFactory.FitTextMultiline(bodyText, 27);
-            float y = -318f;
+            UiFactory.FitTextMultiline(bodyText, 26);
+            float y = -168f - bodyHeight;
             if (progress01 >= 0f)
             {
                 UiGauge gauge = UiFactory.ProgressBar(_offerCard, "OfferProgress",
@@ -3101,6 +3214,12 @@ namespace PereNoelDash
                 UiFactory.FitText(progressText, 26);
                 y -= 128f;
             }
+            // Exécution unique : le premier tap consomme la modale,
+            // tous les boutons sont désactivés avant l'action — un
+            // double-clic ne peut ni débiter ni créditer deux fois
+            // (CONTINUER, abonnement, achat étoiles, pub).
+            bool modalConsumed = false;
+            var modalButtons = new List<Button>();
             for (int i = 0; i < count; i++)
             {
                 OfferOption option = options[i];
@@ -3112,10 +3231,15 @@ namespace PereNoelDash
                     option.Bg, option.Fg, 0.5f, 1f, 0f, y - 62f, 860f, 124f, 40,
                     () =>
                     {
+                        if (modalConsumed) return;
+                        modalConsumed = true;
+                        foreach (Button b in modalButtons)
+                            if (b != null) b.interactable = false;
                         PlaySfx("ui_click");
                         CloseOfferModal();
                         if (captured.OnTap != null) captured.OnTap();
                     }, radius: 44);
+                modalButtons.Add(optionButton);
                 if (!string.IsNullOrEmpty(option.Sub))
                 {
                     // Libellé + sous-texte : FitText mono-ligne de ButtonAt
@@ -3310,6 +3434,8 @@ namespace PereNoelDash
         /// <summary>Confirmation explicite, puis visionnage simulé complet.</summary>
         public void RequestRewardedAd(Action afterReward)
         {
+            if (_offerModal != null && _offerModal.gameObject.activeSelf
+                && afterReward == null) return;
             if (!RewardedAdService.CanWatch)
             {
                 PlaySfx("error");
@@ -3728,6 +3854,96 @@ namespace PereNoelDash
             return y;
         }
 
+        /// <summary>CTA explicite par offre (4.0.1) : jamais un
+        /// « ACTIVER » générique, jamais Lifetime présenté mensuel.</summary>
+        private static string PlanCtaText(SubscriptionPlan plan)
+        {
+            switch (plan.Id)
+            {
+                case SubscriptionPlanId.PremiumMonthly:
+                    return Localization.T("plan_cta_club");
+                case SubscriptionPlanId.SeasonPass:
+                    return Localization.T("plan_cta_pass");
+                case SubscriptionPlanId.PremiumLifetime:
+                    return Localization.T("plan_cta_lifetime");
+                default:
+                    return Localization.T("club_activate_test");
+            }
+        }
+
+        private static string PlanCtaLabel(SubscriptionPlan plan)
+        {
+            string price = Localization.IsFrench
+                ? plan.PriceLabelFr : plan.PriceLabelEn;
+            // Ligne 1 action, ligne 2 prix + TEST : lisible en gros
+            // caractères, jamais un achat réel simulé sans étiquette.
+            return PlanCtaText(plan) + "\n" + price + " · TEST";
+        }
+
+        /// <summary>Carte d'offre unique boutique + Mon abonnement :
+        /// nom, prix, type/durée, avantages, renouvellement, CTA prix.
+        /// Compris en moins de 10 s, prix avant toute confirmation.</summary>
+        private void BuildPlanCard(RectTransform card, SubscriptionPlan plan,
+            bool activePlan)
+        {
+            string planName = Localization.IsFrench
+                ? plan.DisplayNameFr : plan.DisplayNameEn;
+            string price = Localization.IsFrench
+                ? plan.PriceLabelFr : plan.PriceLabelEn;
+            Text name = UiFactory.LabelAt(card, "PlanName", planName, 48,
+                DesignSystem.SoftWhite, 0f, 1f, 44f, -28f, 520f, 60f,
+                TextAnchor.MiddleLeft);
+            UiFactory.ApplyButtonFont(name);
+            UiFactory.FitText(name, 28);
+            UiFactory.AddShadow(name, 0f, -3f, 0.45f);
+            Text priceLabel = UiFactory.LabelAt(card, "PlanPrice", price, 44,
+                DesignSystem.PremiumGold, 0f, 1f, 44f, -90f, 520f, 56f,
+                TextAnchor.MiddleLeft);
+            UiFactory.ApplyButtonFont(priceLabel);
+            UiFactory.FitText(priceLabel, 26);
+            string typeLine = (Localization.IsFrench
+                    ? plan.TypeLabelFr : plan.TypeLabelEn)
+                + " · " + (Localization.IsFrench
+                    ? plan.DurationLabelFr : plan.DurationLabelEn);
+            Text typeLabel = UiFactory.LabelAt(card, "PlanType", typeLine, 31,
+                DesignSystem.ElectricCyan, 0f, 1f, 44f, -148f, 520f, 44f,
+                TextAnchor.MiddleLeft);
+            UiFactory.FitText(typeLabel, 22);
+            string[] perks = Localization.IsFrench
+                ? SubscriptionCatalog.PerksFr(plan.Id)
+                : SubscriptionCatalog.PerksEn(plan.Id);
+            string perkText = "";
+            for (int i = 0; i < perks.Length && i < 3; i++)
+                perkText += (i > 0 ? "\n" : "") + "✓ " + perks[i];
+            Text perksLabel = UiFactory.LabelAt(card, "PlanPerks", perkText, 28,
+                DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.9f),
+                0f, 1f, 44f, -196f, 520f, 96f, TextAnchor.UpperLeft,
+                bold: false);
+            UiFactory.FitTextMultiline(perksLabel, 20);
+            SubscriptionPlan capturedPlan = plan;
+            Button button = UiFactory.ButtonAt(card, "PlanAction",
+                activePlan
+                    ? "✓ " + Localization.T("club_active_badge")
+                    : PlanCtaLabel(plan),
+                activePlan ? DesignSystem.SuccessGreen
+                    : DesignSystem.PremiumGold,
+                DesignSystem.MidnightNavy, 1f, 0.5f, -196f, 56f, 360f, 116f,
+                34, () => RequestSubscription(capturedPlan, withTrial: false),
+                radius: 48);
+            button.interactable = !activePlan;
+            Text ctaLabel = button.GetComponentInChildren<Text>();
+            if (ctaLabel != null) ctaLabel.lineSpacing = 0.95f;
+            if (!activePlan && plan.TrialDays > 0)
+            {
+                UiFactory.ButtonAt(card, "PlanTrial",
+                    Localization.T("club_trial_test"),
+                    DesignSystem.ElectricCyan, DesignSystem.MidnightNavy,
+                    1f, 0.5f, -196f, -62f, 360f, 88f, 31,
+                    () => RequestSubscription(capturedPlan, withTrial: true),
+                    radius: 44);
+            }
+        }
+
         // ------------------------------------------------------------------
         // Onglet Club Frost : formules, avantages, achat TEST confirmé
         // ------------------------------------------------------------------
@@ -3767,7 +3983,7 @@ namespace PereNoelDash
                 0f, 0f, 44f, 8f, 540f, 38f, TextAnchor.MiddleLeft);
             UiFactory.FitText(testLabel, 22);
             UiFactory.ButtonAt(status, "MySubscriptionButton",
-                Localization.T("profile_my_subscription"),
+                Localization.T("my_subscriptions"),
                 DesignSystem.Hex(0x7C3AED), DesignSystem.SoftWhite,
                 1f, 0.5f, -196f, 0f, 330f, 104f, 34,
                 () => { PlaySfx("ui_click"); ShowSubscription(); },
@@ -3786,44 +4002,10 @@ namespace PereNoelDash
                 SubscriptionPlan plan = SubscriptionCatalog.Get(planId);
                 if (plan == null) continue;
                 bool activePlan = ent.IsPremium && state.Plan == planId;
-                RectTransform card = ShopScrollCard(content, "ClubPlan_" + planId, y, 252f,
+                RectTransform card = ShopScrollCard(content, "ClubPlan_" + planId, y, 320f,
                     activePlan ? DesignSystem.SuccessGreen : DesignSystem.Hex(0x7C3AED));
-                string planName = Localization.IsFrench ? plan.DisplayNameFr : plan.DisplayNameEn;
-                string price = Localization.IsFrench ? plan.PriceLabelFr : plan.PriceLabelEn;
-                Text name = UiFactory.LabelAt(card, "PlanName", planName, 46,
-                    DesignSystem.SoftWhite, 0f, 1f, 44f, -34f, 560f, 58f, TextAnchor.MiddleLeft);
-                UiFactory.ApplyButtonFont(name);
-                UiFactory.FitText(name, 28);
-                Text priceLabel = UiFactory.LabelAt(card, "PlanPrice", price, 40,
-                    DesignSystem.PremiumGold, 0f, 1f, 44f, -96f, 560f, 52f, TextAnchor.MiddleLeft);
-                UiFactory.FitText(priceLabel, 26);
-                string[] perks = Localization.IsFrench
-                    ? SubscriptionCatalog.PerksFr(planId)
-                    : SubscriptionCatalog.PerksEn(planId);
-                string perkText = "";
-                for (int i = 0; i < perks.Length && i < 4; i++)
-                    perkText += (i > 0 ? "\n" : "") + "✓ " + perks[i];
-                Text perksLabel = UiFactory.LabelAt(card, "PlanPerks", perkText, 28,
-                    DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.9f),
-                    0f, 1f, 44f, -148f, 560f, 96f, TextAnchor.UpperLeft, bold: false);
-                UiFactory.FitTextMultiline(perksLabel, 20);
-                SubscriptionPlan capturedPlan = plan;
-                string buttonLabel = activePlan
-                    ? "✓ " + Localization.T("club_active_badge")
-                    : Localization.T("club_activate_test", price);
-                Button button = UiFactory.ButtonAt(card, "PlanAction", buttonLabel,
-                    activePlan ? DesignSystem.SuccessGreen : DesignSystem.PremiumGold,
-                    DesignSystem.MidnightNavy, 1f, 0.5f, -186f, 42f, 340f, 108f, 34,
-                    () => RequestSubscription(capturedPlan, withTrial: false), radius: 48);
-                button.interactable = !activePlan;
-                if (!activePlan && plan.TrialDays > 0)
-                {
-                    UiFactory.ButtonAt(card, "PlanTrial", Localization.T("club_trial_test"),
-                        DesignSystem.ElectricCyan, DesignSystem.MidnightNavy,
-                        1f, 0.5f, -186f, -66f, 340f, 84f, 32,
-                        () => RequestSubscription(capturedPlan, withTrial: true), radius: 44);
-                }
-                y -= 272f;
+                BuildPlanCard(card, plan, activePlan);
+                y -= 340f;
             }
 
             // Pub récompensée quotidienne + gestion TEST (annuler/restaurer).
@@ -3850,6 +4032,7 @@ namespace PereNoelDash
         /// <summary>Abonnement : confirmation explicite TEST avant activation.</summary>
         private void RequestSubscription(SubscriptionPlan plan, bool withTrial)
         {
+            if (_offerModal != null && _offerModal.gameObject.activeSelf) return;
             string planName = Localization.IsFrench ? plan.DisplayNameFr : plan.DisplayNameEn;
             string price = Localization.IsFrench ? plan.PriceLabelFr : plan.PriceLabelEn;
             string[] perks = Localization.IsFrench
@@ -3868,7 +4051,17 @@ namespace PereNoelDash
             }
             string summary = Localization.IsFrench
                 ? pending.SummaryFr : pending.SummaryEn;
+            // Prix, type, renouvellement et résiliation AVANT
+            // confirmation (4.0.1) : Lifetime = unique, jamais mensuel.
             string body = Localization.T("club_confirm_body", planName, price)
+                + "\n" + (Localization.IsFrench
+                    ? plan.TypeLabelFr : plan.TypeLabelEn)
+                + " · " + (Localization.IsFrench
+                    ? plan.DurationLabelFr : plan.DurationLabelEn)
+                + "\n" + (Localization.IsFrench
+                    ? plan.RenewalFr : plan.RenewalEn)
+                + "\n" + (Localization.IsFrench
+                    ? plan.CancellationFr : plan.CancellationEn)
                 + "\n" + summary
                 + "\n✓ " + string.Join("\n✓ ", perks);
             // Changement de formule averti (revue économie P1) : si un
@@ -3893,8 +4086,8 @@ namespace PereNoelDash
             }
             var options = new List<OfferOption>
             {
-                Option(Localization.T("offer_confirm",
-                        withTrial ? Localization.T("club_trial_test") : price),
+                Option(withTrial ? Localization.T("club_trial_test")
+                        : PlanCtaText(plan) + " · " + price,
                     Localization.T("offer_test_note"),
                     DesignSystem.PremiumGold,
                     () => ActivateSubscriptionTest(plan, withTrial, pending.Token)),
@@ -3908,6 +4101,15 @@ namespace PereNoelDash
         }
 
         private void ActivateSubscriptionTest(SubscriptionPlan plan, bool withTrial,
+            string confirmationToken = null)
+        {
+            if (_subscriptionInFlight) return;
+            _subscriptionInFlight = true;
+            try { ActivateSubscriptionTestOnce(plan, withTrial, confirmationToken); }
+            finally { _subscriptionInFlight = false; }
+        }
+
+        private void ActivateSubscriptionTestOnce(SubscriptionPlan plan, bool withTrial,
             string confirmationToken = null)
         {
             if (!DevTools.Enabled)
@@ -3970,6 +4172,9 @@ namespace PereNoelDash
 
         private void RestoreSubscriptionTest()
         {
+            // Anti double-tap : une restauration par seconde max.
+            if (Time.unscaledTime - _lastRestoreAt < 1f) return;
+            _lastRestoreAt = Time.unscaledTime;
             BillingResult result = AdminStore.Subscriptions.Restore();
             if (PremiumAccess.IsPremium) AdminStore.ApplyPremiumTestGrants();
             AdminStore.Audit("shop_restore_test", result.Message);
@@ -4400,7 +4605,7 @@ namespace PereNoelDash
                 0f, 1f, 44f, -96f, 852f, 88f, TextAnchor.UpperLeft, bold: false);
             UiFactory.FitTextMultiline(subLine, 26);
             UiFactory.ButtonAt(sub, "MySubscriptionButton",
-                Localization.T("profile_my_subscription"),
+                Localization.T("my_subscriptions"),
                 DesignSystem.Hex(0x7C3AED), DesignSystem.SoftWhite,
                 0.5f, 0f, 0f, 62f, 760f, 96f, 42,
                 () => { PlaySfx("ui_click"); ShowSubscription(); }, radius: 48);
@@ -4566,7 +4771,7 @@ namespace PereNoelDash
 
             // Offre actuelle : nom, statut, dates, renouvellement, source.
             RectTransform current = ScrollCard(_subscriptionContent, "CurrentPlan",
-                ref cursor, 500f, DesignSystem.PremiumGold);
+                ref cursor, 620f, DesignSystem.PremiumGold);
             ScrollCardTitle(current,
                 "♛  " + Localization.T("subscription_current"),
                 DesignSystem.PremiumGold);
@@ -4576,8 +4781,20 @@ namespace PereNoelDash
             UiFactory.ApplyButtonFont(planName);
             UiFactory.FitText(planName, 34);
             UiFactory.AddShadow(planName, 0f, -4f, 0.5f);
+            SubscriptionPlan currentPlan = premium
+                ? SubscriptionCatalog.Get(state.Plan) : null;
             string details = Localization.T("subscription_status") + " : "
                 + SubscriptionStatusText(state);
+            if (currentPlan != null)
+                details += "\n" + (Localization.IsFrench
+                        ? currentPlan.PriceLabelFr : currentPlan.PriceLabelEn)
+                    + " · " + (Localization.IsFrench
+                        ? currentPlan.TypeLabelFr : currentPlan.TypeLabelEn)
+                    + "\n" + (Localization.IsFrench
+                        ? currentPlan.RenewalFr : currentPlan.RenewalEn)
+                    + "\n" + (Localization.IsFrench
+                        ? currentPlan.CancellationFr
+                        : currentPlan.CancellationEn);
             if (premium && state.StartedUtcTicks > 0)
                 details += "\n" + Localization.T("subscription_started",
                     FormatDateTicks(state.StartedUtcTicks));
@@ -4592,8 +4809,8 @@ namespace PereNoelDash
                     ? "subscription_auto_renew_yes"
                     : "subscription_auto_renew_no");
             Text detailLabel = UiFactory.LabelAt(current, "PlanDetails",
-                details, 38, DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.92f),
-                0f, 1f, 44f, -182f, 852f, 190f, TextAnchor.UpperLeft, bold: false);
+                details, 37, DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.92f),
+                0f, 1f, 44f, -182f, 852f, 330f, TextAnchor.UpperLeft, bold: false);
             UiFactory.FitTextMultiline(detailLabel, 27);
             Text source = UiFactory.LabelAt(current, "PlanSource",
                 simulation
@@ -4624,6 +4841,37 @@ namespace PereNoelDash
                 UiFactory.FitText(perk, 24);
             }
 
+            // Gérer AVANT les offres (4.0.1) : restaurer/résilier
+            // visibles sans défiler tout le comparateur.
+            Text manageTitle = UiFactory.LabelAt(_subscriptionContent,
+                "ManageTitle", Localization.T("subscription_manage"), 48,
+                DesignSystem.PremiumGold, 0.5f, 1f, 0f, cursor - 34f,
+                900f, 64f);
+            UiFactory.ApplyButtonFont(manageTitle);
+            UiFactory.FitText(manageTitle, 30);
+            cursor -= 112f;
+            RectTransform manage = ScrollCard(_subscriptionContent, "Manage",
+                ref cursor, 292f,
+                DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.55f));
+            UiFactory.ButtonAt(manage, "RestoreButton",
+                Localization.T("subscription_restore") + " (TEST)",
+                DesignSystem.ElectricCyan, DesignSystem.MidnightNavy,
+                0.5f, 1f, 0f, -82f, 820f, 104f, 40,
+                () => { PlaySfx("ui_click"); RestoreSubscriptionTest(); },
+                radius: 48);
+            Button cancel = UiFactory.ButtonAt(manage, "CancelButton",
+                Localization.T("subscription_cancel") + " (TEST)",
+                premium ? DesignSystem.CoralRed
+                    : DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.55f),
+                DesignSystem.SoftWhite,
+                0.5f, 1f, 0f, -210f, 820f, 104f, 38,
+                () => { PlaySfx("ui_click"); RequestCancelSubscription(); },
+                radius: 48);
+            // Résiliation seulement si renouvellement réel (Frost Club) :
+            // Pass/Lifetime/gratuit = rien à résilier, bouton inactif.
+            cancel.interactable = premium && PremiumAccess.IsClub
+                && !PremiumAccess.IsLifetime;
+
             // Formules : activation TEST confirmée (même flux boutique).
             Text plansTitle = UiFactory.LabelAt(_subscriptionContent, "PlansTitle",
                 Localization.T("subscription_plans"), 48, DesignSystem.PremiumGold,
@@ -4643,75 +4891,14 @@ namespace PereNoelDash
                 if (plan == null) continue;
                 bool activePlan = premium && state.Plan == planId;
                 RectTransform card = ScrollCard(_subscriptionContent,
-                    "Plan_" + planId, ref cursor, 292f,
+                    "Plan_" + planId, ref cursor, 320f,
                     activePlan ? DesignSystem.SuccessGreen
                         : DesignSystem.Hex(0x7C3AED));
-                string name = Localization.IsFrench
-                    ? plan.DisplayNameFr : plan.DisplayNameEn;
-                string price = Localization.IsFrench
-                    ? plan.PriceLabelFr : plan.PriceLabelEn;
-                Text cardName = UiFactory.LabelAt(card, "PlanName", name, 46,
-                    DesignSystem.SoftWhite, 0f, 1f, 44f, -30f, 540f, 60f,
-                    TextAnchor.MiddleLeft);
-                UiFactory.ApplyButtonFont(cardName);
-                UiFactory.FitText(cardName, 28);
-                Text cardPrice = UiFactory.LabelAt(card, "PlanPrice", price, 42,
-                    DesignSystem.PremiumGold, 0f, 1f, 44f, -96f, 540f, 56f,
-                    TextAnchor.MiddleLeft);
-                UiFactory.FitText(cardPrice, 26);
-                string[] planPerks = Localization.IsFrench
-                    ? SubscriptionCatalog.PerksFr(planId)
-                    : SubscriptionCatalog.PerksEn(planId);
-                string perkText = "";
-                for (int i = 0; i < planPerks.Length && i < 3; i++)
-                    perkText += (i > 0 ? "\n" : "") + "✓ " + planPerks[i];
-                Text cardPerks = UiFactory.LabelAt(card, "PlanPerks", perkText,
-                    30, DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.9f),
-                    0f, 1f, 44f, -158f, 540f, 118f, TextAnchor.UpperLeft,
-                    bold: false);
-                UiFactory.FitTextMultiline(cardPerks, 21);
-                SubscriptionPlan capturedPlan = plan;
-                Button action = UiFactory.ButtonAt(card, "PlanAction",
-                    activePlan
-                        ? "✓ " + Localization.T("club_active_badge")
-                        : Localization.T("club_activate_test"),
-                    activePlan ? DesignSystem.SuccessGreen
-                        : DesignSystem.PremiumGold,
-                    DesignSystem.MidnightNavy, 1f, 0.5f, -186f, 52f, 330f, 104f,
-                    36, () => RequestSubscription(capturedPlan, withTrial: false),
-                    radius: 48);
-                action.interactable = !activePlan;
-                if (!activePlan && plan.TrialDays > 0)
-                    UiFactory.ButtonAt(card, "PlanTrial",
-                        Localization.T("club_trial_test"),
-                        DesignSystem.ElectricCyan, DesignSystem.MidnightNavy,
-                        1f, 0.5f, -186f, -66f, 330f, 84f, 31,
-                        () => RequestSubscription(capturedPlan, withTrial: true),
-                        radius: 44);
+                BuildPlanCard(card, plan, activePlan);
             }
 
             // Comparateur des 3 offres (source unique catalogue).
             cursor = BuildComparator(_subscriptionContent, cursor - 8f) - 16f;
-
-            // Restaurer / annuler (flux TEST existants, confirmés).
-            RectTransform manage = ScrollCard(_subscriptionContent, "Manage",
-                ref cursor, 292f,
-                DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.55f));
-            UiFactory.ButtonAt(manage, "RestoreButton",
-                Localization.T("subscription_restore") + " (TEST)",
-                DesignSystem.ElectricCyan, DesignSystem.MidnightNavy,
-                0.5f, 1f, 0f, -82f, 820f, 104f, 40,
-                () => { PlaySfx("ui_click"); RestoreSubscriptionTest(); },
-                radius: 48);
-            Button cancel = UiFactory.ButtonAt(manage, "CancelButton",
-                Localization.T("subscription_cancel") + " (TEST)",
-                premium ? DesignSystem.CoralRed
-                    : DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.55f),
-                DesignSystem.SoftWhite,
-                0.5f, 1f, 0f, -210f, 820f, 104f, 38,
-                () => { PlaySfx("ui_click"); RequestCancelSubscription(); },
-                radius: 48);
-            cancel.interactable = premium;
 
             // Conditions toujours visibles (pas de bouton décoratif).
             RectTransform terms = ScrollCard(_subscriptionContent, "Terms",
@@ -5094,6 +5281,9 @@ namespace PereNoelDash
         private void ClaimMission(MissionView mission)
         {
             if (mission.Claimed || !mission.Done) return;
+            string claimKey = (mission.Daily ? "d:" : "w:") + mission.Id;
+            if (_claimedMissionKeys.Contains(claimKey)) return;
+            _claimedMissionKeys.Add(claimKey);
             if (mission.Real)
             {
                 // MissionManager.Claim crédite lui-même les étoiles.
@@ -5107,8 +5297,7 @@ namespace PereNoelDash
                     catch { granted = 0; }
                 }
                 if (granted <= 0) { PlaySfx("error"); RefreshMissionsScreen(); return; }
-                int coins = MissionCoinReward(mission);
-                UiIntegration.AddCoins(coins);
+                int coins = MissionCoinReward(mission); // déjà créditées par MissionManager.Claim (anti-double)
                 PlaySfx("claim");
                 Haptics.Vibrate();
                 ShowToast("★ +" + granted + "   ● +" + coins);
@@ -5527,7 +5716,7 @@ namespace PereNoelDash
 
             // Portrait fidèle du héros de course, à gauche du bouton
             // pouvoir (zone libre : ni phrase, ni poursuite, ni badge).
-            _hudPortraitHost = UiFactory.Rect(screen, "HudHeroPortrait", 1f, 0f, -348f, 186f, 124f, 124f);
+            _hudPortraitHost = UiFactory.Rect(screen, "HudHeroPortrait", 1f, 0f, -364f, 186f, 124f, 124f);
             UiFactory.Panel(_hudPortraitHost, "PortraitBg",
                 DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.72f), 62);
 
@@ -5970,9 +6159,10 @@ namespace PereNoelDash
             UiFactory.Dim(screen, 0.66f);
             UiFactory.BottomGradient(screen, 900f, 0.7f);
 
-            // Carte 1500 : avatar/capture, titre, cause, signature, étoiles,
-            // record, score, stats, missions, continuer — zones réservées.
-            RectTransform card = UiFactory.Rect(screen, "GameOverCard", 0.5f, 0.5f, 0f, 60f, 940f, 1500f);
+            // Carte 900x1296 (4.0.1) : contenu réel ~1224 de haut,
+            // plus les ~280 de vide de l'ancienne carte 1500. Ancrée
+            // bas, échelle/position par ApplyResponsiveLayouts.
+            RectTransform card = UiFactory.Rect(screen, "GameOverCard", 0.5f, 0f, 0f, 1084f, 900f, 1296f);
             _goCard = card;
             UiFactory.OutlinePanel(card, "CardBg",
                 DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.97f),
@@ -6002,7 +6192,7 @@ namespace PereNoelDash
             UiFactory.AddShadow(_goSelectionLabel, 0f, -3f, 0.45f);
 
             Text title = UiFactory.LabelAt(card, "GameOverTitle", Localization.T("game_over_title"), 78,
-                DesignSystem.Hex(0xFFE9A8), 0.5f, 1f, 0f, -228f, 880f, 92f);
+                DesignSystem.Hex(0xFFE9A8), 0.5f, 1f, 0f, -228f, 840f, 92f);
             UiFactory.ApplyDisplay(title, new Color(1f, 0.58f, 0.20f, 1f),
                 DesignSystem.WithAlpha(DesignSystem.Hex(0x6E3800), 0.95f), 4.5f);
             UiFactory.FitText(title, 44);
@@ -6011,7 +6201,7 @@ namespace PereNoelDash
                 0.5f, 1f, 0f, -318f, 820f, 64f, TextAnchor.UpperCenter, bold: false);
             UiFactory.FitTextMultiline(_goCause, 28);
             _goSignature = UiFactory.LabelAt(card, "HeroSignature", string.Empty, 38,
-                DesignSystem.PremiumGold, 0.5f, 1f, 0f, -388f, 840f, 48f);
+                DesignSystem.PremiumGold, 0.5f, 1f, 0f, -388f, 820f, 48f);
             UiFactory.FitText(_goSignature, 26);
             _goSignature.fontStyle = FontStyle.Italic;
             UiFactory.AddShadow(_goSignature, 0f, -3f, 0.45f);
@@ -6051,50 +6241,68 @@ namespace PereNoelDash
             _goScoreCountUp.Delay = 0.15f;
 
             // Ligne de stats : record / distance / cadeaux / étoiles
-            _goRecord = AddGameOverStat(card, Localization.T("record_label"), -348f);
-            _goDistance = AddGameOverStat(card, Localization.T("distance_label"), -116f);
-            _goGifts = AddGameOverStat(card, Localization.T("gifts_won"), 116f);
-            _goStars = AddGameOverStat(card, Localization.T("stars_won"), 348f);
+            // Stats dans la carte 900 : centres ±332/±111, hôtes 208
+            // => bords à ±436 (marge 14), écarts 13 entre cartes.
+            _goRecord = AddGameOverStat(card, Localization.T("record_label"), -332f);
+            _goDistance = AddGameOverStat(card, Localization.T("distance_label"), -111f);
+            _goGifts = AddGameOverStat(card, Localization.T("gifts_won"), 111f);
+            _goStars = AddGameOverStat(card, Localization.T("stars_won"), 332f);
 
             // Missions du jour (progression après la course)
-            _goMissionsHost = UiFactory.Rect(card, "GameOverMissions", 0.5f, 1f, 0f, -1096f, 860f, 236f);
+            _goMissionsHost = UiFactory.Rect(card, "GameOverMissions", 0.5f, 1f, 0f, -1096f, 820f, 236f);
 
+            // CONTINUER 2 lignes (4.0.1) : ligne 1 action + coût,
+            // ligne 2 continuations restantes. Avant, tout sur une
+            // ligne débordait des deux côtés du bouton vert (Redmi).
             _continueButton = UiFactory.ButtonAt(screen, "ContinueButton",
                 Localization.T("continue_stars", ContinueCostValue),
                 DesignSystem.SuccessGreen, DesignSystem.MidnightNavy,
-                0.5f, 0f, 0f, 432f, 760f, 140f, 58, ContinueWithStars, radius: 70);
+                0.5f, 0f, 0f, 472f, 880f, 148f, 56, ContinueWithStars, radius: 64);
+            Text continueLabel = _continueButton.GetComponentInChildren<Text>();
+            if (continueLabel != null)
+            {
+                continueLabel.lineSpacing = 0.95f;
+                continueLabel.rectTransform.offsetMin = new Vector2(32f, 10f);
+                continueLabel.rectTransform.offsetMax = new Vector2(-32f, -10f);
+            }
             // Pub récompensée volontaire +25 étoiles (TEST, confirmation
             // explicite, jamais forcée) : aide à payer le Continuer.
             _gameOverAdButton = UiFactory.ButtonAt(screen, "GameOverAdButton",
                 Localization.T("ad_offer"),
                 DesignSystem.Hex(0x1D3A66), DesignSystem.SuccessGreen,
-                0.5f, 0f, 0f, 300f, 760f, 100f, 42,
-                () => RequestRewardedAd(null), radius: 42);
+                0.5f, 0f, 0f, 332f, 880f, 96f, 42,
+                () => RequestRewardedAd(null), radius: 44);
 
             _goReplayButton = UiFactory.ButtonAt(screen, "ReplayButton", "↻  " + Localization.T("replay"),
                 DesignSystem.CoralRed, DesignSystem.SoftWhite,
-                0.5f, 0f, -248f, 152f, 452f, 140f, 58, StartRun, radius: 70);
+                0.5f, 0f, -242f, 160f, 460f, 132f, 58, StartRun, radius: 64);
             // Fond opaque : le cyan à 22 % laissait transparaître les
             // panneaux du monde (« SAUTE ») et rendait ACCUEIL illisible.
             _goHomeButton = UiFactory.ButtonAt(screen, "GameOverHomeButton", "⌂  " + Localization.T("home"),
                 DesignSystem.Hex(0x1D3A66), DesignSystem.ElectricCyan,
-                0.5f, 0f, 248f, 152f, 452f, 140f, 58, QuitToHome, radius: 70);
+                0.5f, 0f, 242f, 160f, 460f, 132f, 58, QuitToHome, radius: 64);
+            // Boutons au premier plan de l'écran : rien (carte, voile)
+            // ne peut masquer REJOUER/ACCUEIL.
+            _continueButton.transform.SetAsLastSibling();
+            _gameOverAdButton.transform.SetAsLastSibling();
+            _goReplayButton.transform.SetAsLastSibling();
+            _goHomeButton.transform.SetAsLastSibling();
         }
 
         private Text AddGameOverStat(RectTransform card, string label, float posX)
         {
-            RectTransform host = UiFactory.Rect(card, "Stat_" + label, 0.5f, 1f, posX, -892f, 216f, 156f);
+            RectTransform host = UiFactory.Rect(card, "Stat_" + label, 0.5f, 1f, posX, -892f, 208f, 156f);
             UiFactory.Panel(host, "Bg", DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.55f), 36);
             Text value = UiFactory.LabelAt(host, "Value", "0", 54, DesignSystem.SoftWhite,
-                0.5f, 1f, 0f, -44f, 210f, 66f);
+                0.5f, 1f, 0f, -44f, 200f, 66f);
             UiFactory.ApplyButtonFont(value);
             UiFactory.FitText(value, 30);
             UiFactory.AddShadow(value, 0f, -3f, 0.45f);
             Text statLabel = UiFactory.LabelAt(host, "Label", label, 29, DesignSystem.MutedBlue,
-                0.5f, 1f, 0f, -114f, 210f, 40f, TextAnchor.UpperCenter);
+                0.5f, 1f, 0f, -114f, 200f, 40f, TextAnchor.UpperCenter);
             UiFactory.FitText(statLabel, 20);
             UiEntrance entrance = host.gameObject.AddComponent<UiEntrance>();
-            entrance.Delay = 0.45f + (posX + 348f) / 232f * 0.09f;
+            entrance.Delay = 0.45f + (posX + 332f) / 221f * 0.09f;
             entrance.FromScale = 0.82f;
             entrance.Rise = 30f;
             return value;
@@ -6216,18 +6424,19 @@ namespace PereNoelDash
                         : DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.55f);
                 Text label = _continueButton.GetComponentInChildren<Text>();
                 if (label != null)
+                {
+                    // 2 lignes contenues dans le bouton (auto-fit par
+                    // ligne + hauteur) : jamais le débordement 4.0.0.
                     label.text = goOffer.RemainingContinues <= 0
                         ? Localization.T("continue_limit_reached",
                             goOffer.ContinuesUsed, goOffer.MaxContinues)
                         : Localization.T("continue_stars", goOffer.StarCost)
-                            + " · " + Localization.T("continue_remaining",
+                            + "\n" + Localization.T("continue_remaining",
                                 goOffer.ContinuesUsed, goOffer.MaxContinues)
                             + (canContinue ? ""
-                                : " — " + Localization.T("not_enough_stars"));
-                if (label != null)
-                {
-                    label.fontSize = canContinue ? 58 : 42;
+                                : " · " + Localization.T("not_enough_stars"));
                     label.color = canContinue ? DesignSystem.MidnightNavy : DesignSystem.SoftWhite;
+                    UiFactory.SetFitMaxSize(label, canContinue ? 56 : 44);
                 }
             }
 
@@ -6237,7 +6446,7 @@ namespace PereNoelDash
                 if (adLabel != null)
                     adLabel.text = RewardedAdService.CanWatch
                         ? Localization.T("ad_offer") + " (" + RewardedAdService.RemainingToday + ")"
-                        : Localization.T("ad_limit_toast");
+                        : Localization.T("ad_limit_continue_paid");
                 _gameOverAdButton.interactable = RewardedAdService.CanWatch;
             }
 
@@ -6535,6 +6744,8 @@ namespace PereNoelDash
 
         private void ContinueWithStars()
         {
+            if (_continueInFlight) return;
+            if (_offerModal != null && _offerModal.gameObject.activeSelf) return;
             // Tracker V4 consulté AVANT tout débit : limite 3/course
             // (4 Premium), pub 1/course, Premium 1 offerte/course.
             ContinueOffer offer = _game != null
@@ -6655,18 +6866,31 @@ namespace PereNoelDash
                         "★ " + FormatNumber(balance - cost)),
                     DesignSystem.SuccessGreen, () =>
                     {
+                        if (_continueInFlight) return;
+                        _continueInFlight = true;
+                        // Re-vérification au moment du débit : solde et
+                        // coût courants, jamais le montant capturé si
+                        // l'état a changé entre l'ouverture et le tap.
+                        if (StarBalance() < ContinueCostValue)
+                        {
+                            _continueInFlight = false;
+                            PlaySfx("error");
+                            RefreshGameOver();
+                            return;
+                        }
                         PlaySfx("purchase");
                         if (_game != null)
                         {
                             if (!_game.ContinueWithStars())
                             {
+                                _continueInFlight = false;
                                 PlaySfx("error");
                                 RefreshGameOver();
                             }
                         }
                         else
                         {
-                            AddStars(-cost);
+                            AddStars(-ContinueCostValue);
                             ShowCountdown(() => ShowScreen(GameState.Playing));
                         }
                     }),
@@ -6710,6 +6934,8 @@ namespace PereNoelDash
         private void ContinueWithMethodUi(ContinueMethod method,
             bool adCompleted = false)
         {
+            if (_continueInFlight) return;
+            _continueInFlight = true;
             if (_game != null
                 && _game.ContinueWithMethod(method, adCompleted))
             {
@@ -6717,6 +6943,7 @@ namespace PereNoelDash
             }
             else
             {
+                _continueInFlight = false; // échec : nouvel essai possible
                 PlaySfx("error");
                 RefreshGameOver();
             }

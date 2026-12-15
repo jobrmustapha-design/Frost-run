@@ -166,6 +166,19 @@ namespace PereNoelDash
         {
             float dt = Time.unscaledDeltaTime;
             if (dt <= 0f) return;
+            // Reprise de veille/arrière-plan (4.0.1) : la première frame
+            // après des minutes en pause a un dt énorme. Sans garde,
+            // _slowTime += dt dégradait d'un palier immédiatement et
+            // l'EMA sautait au plafond — le joueur revenait sur une
+            // image dégradée sans aucun rapport avec la fluidité réelle.
+            // On ignore cette frame et on réarme un court warmup.
+            if (dt > 0.25f)
+            {
+                _warmup = Mathf.Max(_warmup, 1f);
+                _slowTime = 0f;
+                _fastTime = 0f;
+                return;
+            }
             // Écrêter les pics (build de segment, GC, chargement) :
             // un hoquet isolé ne doit pas dégrader durablement l'image.
             float sampleMs = Mathf.Min(dt * 1000f, 50f);

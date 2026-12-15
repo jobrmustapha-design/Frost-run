@@ -801,6 +801,8 @@ namespace PereNoelDash
         private Text _label;
         private string _lastText;
         private float _lastWidth = -1f;
+        private float _lastHeight = -1f;
+        private int _lastMaxSize = -1;
 
         private void Awake() { _label = GetComponent<Text>(); }
 
@@ -812,35 +814,75 @@ namespace PereNoelDash
             if (_label == null) _label = GetComponent<Text>();
             if (_label == null || _label.font == null) return;
             float width = _label.rectTransform.rect.width;
+            float height = _label.rectTransform.rect.height;
             if (width < 10f) return;
-            if (_label.text == _lastText && Mathf.Abs(width - _lastWidth) < 1f) return;
+            if (_label.text == _lastText && Mathf.Abs(width - _lastWidth) < 1f
+                && Mathf.Abs(height - _lastHeight) < 1f && MaxSize == _lastMaxSize) return;
             _lastText = _label.text;
             _lastWidth = width;
+            _lastHeight = height;
+            _lastMaxSize = MaxSize;
+            // Marge de sécurité 4 % : les advances mesurées ne comptent
+            // ni l'ombre portée ni l'arrondi d'hinting — sans elle le
+            // libellé CONTINUER touchait/débordait les bords du bouton
+            // sur Redmi alors que la mesure le disait « tenant ».
+            float available = width * 0.96f;
             float textWidth = Measure(_label.text, MaxSize, _label.fontStyle);
-            if (textWidth <= width || textWidth <= 0f)
+            int size = MaxSize;
+            if (textWidth > available && textWidth > 0f)
+                size = Mathf.FloorToInt(MaxSize * available / textWidth);
+            // Texte multi-lignes (bouton CONTINUER 2 lignes) : la
+            // hauteur réservée borne aussi la police.
+            int lines = LineCount(_label.text);
+            if (lines > 1 && height > 10f)
             {
-                _label.fontSize = MaxSize;
-                return;
+                float lineHeight = Mathf.Max(0.8f, _label.lineSpacing) * 1.18f;
+                int byHeight = Mathf.FloorToInt(height / (lines * lineHeight));
+                size = Mathf.Min(size, byHeight);
             }
-            int size = Mathf.FloorToInt(MaxSize * width / textWidth);
-            _label.fontSize = Mathf.Clamp(size, MinSize, MaxSize);
+            // Contenu garanti : on descend SOUS MinSize si nécessaire
+            // (plancher absolu 12) plutôt que de déborder du bouton,
+            // puis on vérifie à la taille choisie (advances non
+            // strictement linéaires selon la taille).
+            size = Mathf.Clamp(size, 12, MaxSize);
+            while (size > 12 && Measure(_label.text, size, _label.fontStyle) > available)
+                size--;
+            _label.fontSize = size;
         }
 
+        private static int LineCount(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return 1;
+            int lines = 1;
+            foreach (char c in text) if (c == '\n') lines++;
+            return lines;
+        }
+
+        /// <summary>Largeur de la ligne la plus longue (multi-lignes
+        /// compris : avant, le '\n' et les deux lignes étaient mesurés
+        /// comme une seule ligne géante).</summary>
         private float Measure(string text, int size, FontStyle style)
         {
             if (string.IsNullOrEmpty(text)) return 0f;
             Font font = _label.font;
             font.RequestCharactersInTexture(text, size, style);
+            float widest = 0f;
             float total = 0f;
             foreach (char c in text)
             {
+                if (c == '\n')
+                {
+                    widest = Mathf.Max(widest, total);
+                    total = 0f;
+                    continue;
+                }
                 CharacterInfo info;
                 if (font.GetCharacterInfo(c, out info, size, style))
                     total += info.advance;
                 else
                     total += size * 0.5f;
             }
-            return total;
+            return Mathf.Max(widest, total);
         }
     }
 
@@ -1255,7 +1297,13 @@ namespace PereNoelDash
         /// <summary>Dégradé bas d'écran (lisibilité des boutons sur le 3D).</summary>
         public static Image BottomGradient(Transform parent, float height = 900f, float alpha = 0.85f)
         {
+            // Pleine largeur réelle (canvas > 1080 en format large/court) :
+            // avant, les côtés restaient sans voile au-delà de 1080.
             RectTransform rt = Rect(parent, "BottomGradient", 0.5f, 0f, 0f, height * 0.5f, 1080f, height);
+            rt.anchorMin = new Vector2(0f, 0f);
+            rt.anchorMax = new Vector2(1f, 0f);
+            rt.sizeDelta = new Vector2(0f, height);
+            rt.anchoredPosition = new Vector2(0f, height * 0.5f);
             var image = rt.gameObject.AddComponent<Image>();
             image.sprite = VerticalGradientSprite();
             image.color = DesignSystem.WithAlpha(DesignSystem.MidnightNavy, alpha);
@@ -1266,6 +1314,10 @@ namespace PereNoelDash
         public static Image TopGradient(Transform parent, float height = 620f, float alpha = 0.8f)
         {
             RectTransform rt = Rect(parent, "TopGradient", 0.5f, 1f, 0f, -height * 0.5f, 1080f, height);
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.sizeDelta = new Vector2(0f, height);
+            rt.anchoredPosition = new Vector2(0f, -height * 0.5f);
             rt.localRotation = Quaternion.Euler(0f, 0f, 180f);
             var image = rt.gameObject.AddComponent<Image>();
             image.sprite = VerticalGradientSprite();
@@ -1344,6 +1396,18 @@ namespace PereNoelDash
             fit.MaxSize = label.fontSize;
             fit.Fit();
             return label;
+        }
+
+        /// <summary>Change la taille de conception d'un label auto-fit
+        /// (ex. CONTINUER grisé plus petit) : sans cela UiAutoFit
+        /// réécrasait fontSize à l'ancien MaxSize à la frame suivante.</summary>
+        public static void SetFitMaxSize(Text label, int maxSize)
+        {
+            if (label == null) return;
+            UiAutoFit fit = label.gameObject.GetComponent<UiAutoFit>();
+            if (fit == null) { label.fontSize = maxSize; return; }
+            fit.MaxSize = Mathf.Max(12, maxSize);
+            fit.Fit();
         }
 
         /// <summary>
@@ -1488,8 +1552,10 @@ namespace PereNoelDash
 
             Text text = Label(rt, "Label", label, fontSize, labelColor);
             ApplyButtonFont(text);
-            text.rectTransform.offsetMin = new Vector2(16f, 4f);
-            text.rectTransform.offsetMax = new Vector2(-16f, -2f);
+            // Marges latérales 24 : le texte auto-fit ne touche jamais
+            // les bords arrondis du bouton (débordement Redmi 4.0.0).
+            text.rectTransform.offsetMin = new Vector2(24f, 4f);
+            text.rectTransform.offsetMax = new Vector2(-24f, -2f);
             FitText(text, Mathf.Max(18, Mathf.RoundToInt(fontSize * 0.46f)));
             AddShadow(text, 0f, -3f, 0.35f);
 
@@ -1943,16 +2009,30 @@ namespace PereNoelDash
                 return HeroAvatarColors(parent, name, primary, secondary, accent,
                     anchorX, anchorY, posX, posY, size, santaBeard: santaBeard);
             RectTransform rt = Rect(parent, name, anchorX, anchorY, posX, posY, size, size);
+            // Présentation soignée et FIDÈLE : disque nuit + anneau
+            // accent derrière, portrait du modèle 3D du héros tel
+            // quel (aucune teinte, aucun recoloriage) par-dessus.
             RectTransform haloRt = Stretch(rt, "Halo", -size * 0.06f);
             var halo = haloRt.gameObject.AddComponent<Image>();
             halo.sprite = CircleSprite();
             halo.color = DesignSystem.WithAlpha(accent, 0.28f);
             halo.raycastTarget = false;
-            RectTransform imageRt = Stretch(rt, "Portrait", size * 0.02f);
+            RectTransform discRt = Stretch(rt, "PortraitDisc", size * 0.015f);
+            var disc = discRt.gameObject.AddComponent<Image>();
+            disc.sprite = CircleSprite();
+            disc.color = DesignSystem.WithAlpha(DesignSystem.MidnightNavy, 0.88f);
+            disc.raycastTarget = false;
+            RectTransform imageRt = Stretch(rt, "Portrait", size * 0.03f);
             var image = imageRt.gameObject.AddComponent<Image>();
             image.sprite = sprite;
+            image.color = Color.white; // jamais teinté/recoloré
             image.preserveAspect = true;
             image.raycastTarget = false;
+            RectTransform ringRt = Stretch(rt, "PortraitRing", size * 0.005f);
+            var ring = ringRt.gameObject.AddComponent<Image>();
+            ring.sprite = RingSprite();
+            ring.color = DesignSystem.WithAlpha(accent, 0.85f);
+            ring.raycastTarget = false;
             return rt;
         }
 

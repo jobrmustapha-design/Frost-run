@@ -100,6 +100,23 @@ namespace PereNoelDash
             get { return AbilityCharge >= 1f && AbilityCooldownRemaining <= 0f; }
         }
 
+        /// <summary>Progression du cooldown du pouvoir héros 0..1
+        /// pour le HUD (bouclier de Niko inclus) : 0 juste après
+        /// l'activation, 1 quand le cooldown est terminé et que la
+        /// jauge peut à nouveau se charger (AbilityCharge). Évite
+        /// une jauge figée à 0 sans retour pendant la recharge.</summary>
+        public float AbilityCooldown01
+        {
+            get
+            {
+                if (AbilityCooldownRemaining <= 0f) return 1f;
+                float total = Definition.AbilityCooldown;
+                if (total <= 0f) return 1f;
+                return Mathf.Clamp01(
+                    1f - AbilityCooldownRemaining / total);
+            }
+        }
+
         public float BootsRemaining { get { return Mathf.Max(_bootsRemaining, PowerUps.GetRemaining(FrostPowerUpType.SuperJump)); } }
         public float ScoreX2Remaining { get { return Mathf.Max(_scoreX2Remaining, PowerUps.GetRemaining(FrostPowerUpType.ScoreX2)); } }
         public float ShieldRemaining { get { return Mathf.Max(_shieldRemaining, PowerUps.GetRemaining(FrostPowerUpType.IceShield)); } }

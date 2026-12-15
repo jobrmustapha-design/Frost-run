@@ -5,9 +5,12 @@ using UnityEngine;
 namespace PereNoelDash
 {
     /// <summary>
-    /// Vue d'un obstacle FROST RUN : données gameplay + badge de lisibilité
-    /// billboard (SAUTE / GLISSE / ESQUIVE / RAMPE), réduit par rapport à la
-    /// 1.0.1 pour ne plus masquer le héros. Porte le Kind, la longueur Z
+    /// Vue d'un obstacle FROST RUN : données gameplay + badge tutoriel
+    /// billboard (↑ SAUTE / ↓ GLISSE / ←→ GLISSE), affiché uniquement
+    /// sur les 3 obstacles d'enseignement du tout début de course
+    /// (TutorialBadgeLogic, décidé par TrackManager au spawn) puis
+    /// plus jamais pendant la course, trains inclus. Porte le Kind,
+    /// la longueur Z
     /// (trains/wagons), la hauteur de toit courable et l'animation de
     /// roulement de la boule de neige géante.
     ///
@@ -105,6 +108,10 @@ namespace PereNoelDash
         private void OnEnable()
         {
             _time = 0f;
+            // Pooling : un objet recyclé repart toujours badge masqué.
+            // Seul TrackManager peut le rallumer, au spawn, pour un
+            // des 3 obstacles tutoriel de début de course.
+            SetBadgeVisible(false);
             FitBadgeLabel();
             CaptureBadgeScale();
             ClearMotion();
@@ -154,8 +161,13 @@ namespace PereNoelDash
             if (GoldenVisual != null) GoldenVisual.gameObject.SetActive(Golden);
             if (WarningVisual != null)
                 WarningVisual.gameObject.SetActive(Motion == ObstacleMotion.IncomingTrain);
-            if (Motion == ObstacleMotion.IncomingTrain && BadgeLabel != null &&
-                !string.IsNullOrEmpty(badgeText))
+            // Hors tutoriel de début de course, aucun texte sur
+            // l'obstacle : le libellé « TRAIN ! » n'est posé que si
+            // le badge est affiché (jamais le cas pour un train,
+            // qui arrive après les 3 rangées tutoriel ; l'avertissement
+            // passe par le gyrophare + klaxon + HUD).
+            if (Motion == ObstacleMotion.IncomingTrain && BadgeShown &&
+                BadgeLabel != null && !string.IsNullOrEmpty(badgeText))
             {
                 BadgeLabel.text = badgeText;
                 _labelFitted = false;
@@ -182,8 +194,13 @@ namespace PereNoelDash
                 _labelFitted = true;
         }
 
+        /// <summary>Badge tutoriel affiché ? (décidé par TrackManager
+        /// au spawn, faux par défaut et après recyclage pool).</summary>
+        public bool BadgeShown { get; private set; }
+
         public void SetBadgeVisible(bool visible)
         {
+            BadgeShown = visible;
             if (Badge != null) Badge.gameObject.SetActive(visible);
         }
 

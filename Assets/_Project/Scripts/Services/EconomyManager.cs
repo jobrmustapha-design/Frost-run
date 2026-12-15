@@ -13,11 +13,15 @@ namespace PereNoelDash
     {
         public int Stars;
         public int Gifts;
+        public int Coins;
         public int PlayerXp;
         public int Level;
         public int XpIntoLevel;
         public int XpForNextLevel;
     }
+
+    /// <summary>Les trois monnaies du jeu (source unique SaveData).</summary>
+    public enum CurrencyKind { Stars = 0, Gifts = 1, Coins = 2 }
 
     /// <summary>Option proposée dans la fenêtre solde insuffisant.</summary>
     public enum InsufficientFundsOption
@@ -83,24 +87,93 @@ namespace PereNoelDash
 
         public int Stars { get { return SaveManager.Data.Stars; } }
         public int Gifts { get { return SaveManager.Data.Gifts; } }
+        public int Coins { get { EnsureCoinsMigrated(); return SaveManager.Data.Coins; } }
 
-        public void AddStars(int amount)
+        /// <summary>
+        /// Migration unique des pièces : l'ancien solde PlayerPrefs
+        /// "pnd_coins" (UI) est importé dans SaveData puis remis à 0,
+        /// dans la même passe. Dormante tant que personne ne lit Coins
+        /// ici ; dès que l'UI délègue à EconomyManager, le solde
+        /// affiché = le solde débité, une seule source de vérité.
+        /// </summary>
+        public void EnsureCoinsMigrated()
+        {
+            SaveData d = SaveManager.Data;
+            if (d.CoinsMigratedFromPrefs) return;
+            int legacy = PlayerPrefs.GetInt("pnd_coins", 0);
+            if (legacy > 0)
+                d.Coins = CappedAdd(d.Coins, legacy);
+            d.CoinsMigratedFromPrefs = true;
+            if (legacy != 0)
+            {
+                PlayerPrefs.SetInt("pnd_coins", 0);
+                PlayerPrefs.Save();
+            }
+            SaveManager.Save();
+        }
+
+        private static int CappedAdd(int balance, int amount)
+        {
+            long next = (long)balance + amount;
+            if (next > SaveManager.MaxBalance) return SaveManager.MaxBalance;
+            return next < 0 ? 0 : (int)next;
+        }
+
+        private int BalanceOf(CurrencyKind currency)
+        {
+            switch (currency)
+            {
+                case CurrencyKind.Gifts: return Gifts;
+                case CurrencyKind.Coins: return Coins;
+                default: return Stars;
+            }
+        }
+
+        private void SetBalance(CurrencyKind currency, int value)
+        {
+            SaveData d = SaveManager.Data;
+            switch (currency)
+            {
+                case CurrencyKind.Gifts: d.Gifts = value; break;
+                case CurrencyKind.Coins: d.Coins = value; break;
+                default: d.Stars = value; break;
+            }
+        }
+
+        /// <summary>
+        /// Crédit d'étoiles. Écriture coalescée par défaut (collectes
+        /// en course : pas une écriture flash par pièce, voir
+        /// SaveManager.SaveCoalesced) ; immediate=true pour les crédits
+        /// qui doivent survivre à un kill instantané (pub récompensée,
+        /// dont le compteur est dans la même écriture).
+        /// </summary>
+        public void AddStars(int amount, bool immediate = false)
         {
             if (amount <= 0) return;
-            SaveManager.Data.Stars += amount;
-            SaveManager.Save();
+            SaveManager.Data.Stars = CappedAdd(SaveManager.Data.Stars, amount);
+            if (immediate) SaveManager.Save(); else SaveManager.SaveCoalesced();
             NotifyBalance();
         }
 
-        public void AddGifts(int amount)
+        public void AddGifts(int amount, bool immediate = false)
         {
             if (amount <= 0) return;
-            SaveManager.Data.Gifts += amount;
-            SaveManager.Save();
+            SaveManager.Data.Gifts = CappedAdd(SaveManager.Data.Gifts, amount);
+            if (immediate) SaveManager.Save(); else SaveManager.SaveCoalesced();
             NotifyBalance();
         }
 
-        /// <summary>Dépense des étoiles si le solde suffit. Retourne false sans rien changer sinon.</summary>
+        public void AddCoins(int amount, bool immediate = false)
+        {
+            if (amount <= 0) return;
+            EnsureCoinsMigrated();
+            SaveManager.Data.Coins = CappedAdd(SaveManager.Data.Coins, amount);
+            if (immediate) SaveManager.Save(); else SaveManager.SaveCoalesced();
+            NotifyBalance();
+        }
+
+        /// <summary>Dépense des étoiles si le solde suffit. Retourne false sans rien changer sinon.
+        /// Débit toujours persisté immédiatement (jamais différé).</summary>
         public bool SpendStars(int amount)
         {
             if (amount < 0 || SaveManager.Data.Stars < amount) return false;
@@ -119,9 +192,83 @@ namespace PereNoelDash
             return true;
         }
 
+        public bool SpendCoins(int amount)
+        {
+            if (amount < 0) return false;
+            EnsureCoinsMigrated();
+            if (SaveManager.Data.Coins < amount) return false;
+            SaveManager.Data.Coins -= amount;
+            SaveManager.Save();
+            NotifyBalance();
+            return true;
+        }
+
         public bool CanAfford(int starCost)
         {
             return SaveManager.Data.Stars >= starCost;
+        }
+
+        /// <summary>
+        /// Achat atomique : vérifie les soldes, débite étoiles/cadeaux/
+        /// pièces, exécute l'octroi (possession, niveau…), puis UNE
+        /// seule écriture persistante. Un crash ne peut plus laisser
+        /// "payé mais pas possédé" (l'ancien enchaînement SpendStars
+        /// qui sauvegardait, puis octroi sauvegardé après) ni
+        /// "possédé mais pas payé". Si l'octroi retourne false ou lève,
+        /// les débits sont annulés en mémoire et rien n'est écrit.
+        /// C'est le chemin à utiliser pour héros/tenues/accessoires/
+        /// bonus depuis l'UI et les catalogues.
+        /// </summary>
+        public bool ExecutePurchase(int costStars, int costGifts,
+            int costCoins, Func<bool> grant)
+        {
+            if (costStars < 0 || costGifts < 0 || costCoins < 0) return false;
+            if (grant == null) return false;
+            if (costCoins > 0) EnsureCoinsMigrated();
+            SaveData d = SaveManager.Data;
+            if (d.Stars < costStars || d.Gifts < costGifts
+                || d.Coins < costCoins)
+                return false;
+            d.Stars -= costStars;
+            d.Gifts -= costGifts;
+            d.Coins -= costCoins;
+            bool granted;
+            try { granted = grant(); }
+            catch (Exception e)
+            {
+                Debug.LogError("[EconomyManager] Octroi achat en échec, "
+                    + "débit annulé : " + e.Message);
+                granted = false;
+            }
+            if (!granted)
+            {
+                d.Stars += costStars;
+                d.Gifts += costGifts;
+                d.Coins += costCoins;
+                return false;
+            }
+            SaveManager.Save();
+            NotifyBalance();
+            return true;
+        }
+
+        /// <summary>
+        /// Échange de monnaies atomique (boutique Monnaies, compléter
+        /// un achat/CONTINUER) : débit et crédit dans la même écriture.
+        /// L'ancien enchaînement AddGifts(-x) puis AddStars(+y) pouvait
+        /// créditer sans débiter si le premier débit était refusé.
+        /// False sans rien changer si le solde de départ ne suffit pas.
+        /// </summary>
+        public bool TryExchange(CurrencyKind from, int cost,
+            CurrencyKind to, int gain)
+        {
+            if (cost <= 0 || gain <= 0 || from == to) return false;
+            if (BalanceOf(from) < cost) return false;
+            SetBalance(from, BalanceOf(from) - cost);
+            SetBalance(to, CappedAdd(BalanceOf(to), gain));
+            SaveManager.Save();
+            NotifyBalance();
+            return true;
         }
 
         private void NotifyBalance()
@@ -208,12 +355,16 @@ namespace PereNoelDash
             if (!IsLegacyHero(hero)) return false;
             int price = GetSkinPrice(skinIndex);
             if (price < 0 || IsSkinOwned(hero, skinIndex)) return false;
-            if (!SpendStars(price)) return false;
-            SaveManager.Data.OwnedSkins.Add(SkinKey(hero, skinIndex));
-            SaveManager.Data.EquippedSkins[(int)hero] = skinIndex;
-            SaveManager.Save();
-            Debug.Log("[EconomyManager] Skin acheté : héros " + hero + ", skin " + skinIndex + " (" + price + " étoiles).");
-            return true;
+            // Atomique : débit + possession + équipement, une écriture.
+            bool ok = ExecutePurchase(price, 0, 0, () =>
+            {
+                SaveManager.Data.OwnedSkins.Add(SkinKey(hero, skinIndex));
+                SaveManager.Data.EquippedSkins[(int)hero] = skinIndex;
+                return true;
+            });
+            if (ok)
+                Debug.Log("[EconomyManager] Skin acheté : héros " + hero + ", skin " + skinIndex + " (" + price + " étoiles).");
+            return ok;
         }
 
         /// <summary>
@@ -229,13 +380,21 @@ namespace PereNoelDash
             int price = GetSkinPrice(
                 hero == CharacterId.Santa ? "santa" : null, skinIndex);
             if (price < 0 || IsSkinOwned(hero, skinIndex)) return false;
-            if (!SpendStars(price)) return false;
-            SaveManager.Data.OwnedSkins.Add(
-                ((int)hero).ToString() + ":" + skinIndex.ToString());
-            EquipSkin(hero, skinIndex);
-            SaveManager.Save();
-            Debug.Log("[EconomyManager] Skin acheté : héros " + hero + ", skin " + skinIndex + " (" + price + " étoiles).");
-            return true;
+            // Atomique : débit + possession + équipement avant l'écriture
+            // finale (EquipSkin écrit aussi, mais l'état en mémoire est
+            // déjà complet à ce stade : aucun état intermédiaire persisté).
+            bool ok = ExecutePurchase(price, 0, 0, () =>
+            {
+                string key = ((int)hero).ToString() + ":"
+                    + skinIndex.ToString();
+                SaveManager.Data.OwnedSkins.Add(key);
+                if (EquipSkin(hero, skinIndex)) return true;
+                SaveManager.Data.OwnedSkins.Remove(key); // rollback octroi
+                return false;
+            });
+            if (ok)
+                Debug.Log("[EconomyManager] Skin acheté : héros " + hero + ", skin " + skinIndex + " (" + price + " étoiles).");
+            return ok;
         }
 
         public bool EquipSkin(HeroId hero, int skinIndex)
@@ -330,8 +489,9 @@ namespace PereNoelDash
         public void AddXp(int amount)
         {
             if (amount <= 0) return;
-            SaveManager.Data.PlayerXp += amount;
-            SaveManager.Save();
+            SaveManager.Data.PlayerXp =
+                CappedAdd(SaveManager.Data.PlayerXp, amount);
+            SaveManager.SaveCoalesced();
             NotifyBalance();
         }
 
@@ -345,7 +505,8 @@ namespace PereNoelDash
                 for (int l = 1; l < level; l++) consumed += XpForLevel(l);
                 return new BalanceSnapshot
                 {
-                    Stars = Stars, Gifts = Gifts, PlayerXp = xp, Level = level,
+                    Stars = Stars, Gifts = Gifts, Coins = Coins,
+                    PlayerXp = xp, Level = level,
                     XpIntoLevel = xp - consumed, XpForNextLevel = XpForLevel(level)
                 };
             }
@@ -358,15 +519,18 @@ namespace PereNoelDash
         /// rien et retourne false. C'est le chemin obligatoire pour
         /// missions, paliers de saison, coffre, calendrier, onboarding.
         /// </summary>
-        public bool TryCreditRewardOnce(string rewardId, int stars, int gifts, int xp = 0)
+        public bool TryCreditRewardOnce(string rewardId, int stars,
+            int gifts, int xp = 0, int coins = 0)
         {
             if (string.IsNullOrEmpty(rewardId)) return false;
             SaveData d = SaveManager.Data;
             if (d.ClaimedRewardIds.Contains(rewardId)) return false;
+            if (coins > 0) EnsureCoinsMigrated();
             d.ClaimedRewardIds.Add(rewardId);
-            if (stars > 0) d.Stars += stars;
-            if (gifts > 0) d.Gifts += gifts;
-            if (xp > 0) d.PlayerXp += xp;
+            if (stars > 0) d.Stars = CappedAdd(d.Stars, stars);
+            if (gifts > 0) d.Gifts = CappedAdd(d.Gifts, gifts);
+            if (coins > 0) d.Coins = CappedAdd(d.Coins, coins);
+            if (xp > 0) d.PlayerXp = CappedAdd(d.PlayerXp, xp);
             SaveManager.Save();
             NotifyBalance();
             return true;

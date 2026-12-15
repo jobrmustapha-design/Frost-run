@@ -16,6 +16,14 @@ namespace PereNoelDash
         // Économie / progression
         public int Stars = 0;
         public int Gifts = 0;
+        // Pièces (3e monnaie, 4.0.1) : historiquement en PlayerPrefs
+        // "pnd_coins" côté UI, désormais source unique ici comme les
+        // étoiles/cadeaux (même écriture atomique, même checksum).
+        // Migration unique par EconomyManager.EnsureCoinsMigrated :
+        // l'ancien solde PlayerPrefs est importé puis remis à 0, donc
+        // aucune pièce gagnée avant la mise à jour n'est perdue.
+        public int Coins = 0;
+        public bool CoinsMigratedFromPrefs = false;
         public int BestScore = 0;
         public float BestDistance = 0f;
 
@@ -154,6 +162,47 @@ namespace PereNoelDash
         private static SaveData _data;
         private static bool _loaded;
 
+        // ---- Écriture coalescée (4.0.1, performance Redmi) ----
+        // Chaque pièce/cadeau collecté en course appelait Save() :
+        // sérialisation JSON complète x2 + SHA-256 + écriture tmp +
+        // copie .bak + remplacement, plusieurs fois par seconde sur
+        // la flash du téléphone (micro-saccades + usure). Les crédits
+        // fréquents passent par SaveCoalesced() : au plus une écriture
+        // par intervalle, le reste est marqué "dirty" et vidé par
+        // FlushPending() (pause/veille/fermeture via MetaHub, fin de
+        // course via MissionManager.NotifyRun, et tout Save() direct :
+        // achats, claims, débits restent immédiats et persistants).
+        // Perte maximale en cas de kill brutal sans pause : les crédits
+        // des ~1,5 dernières secondes, jamais un débit ni un claim.
+        public const float CoalesceIntervalSeconds = 1.5f;
+        private static bool _dirty;
+        private static float _lastWriteRealtime = -100f;
+
+        /// <summary>True si des crédits attendent leur écriture différée.</summary>
+        public static bool HasPendingSave { get { return _dirty; } }
+
+        /// <summary>Marque la sauvegarde à écrire, sans écrire tout de
+        /// suite si la dernière écriture est récente. Retourne true si
+        /// l'écriture a eu lieu immédiatement.</summary>
+        public static bool SaveCoalesced()
+        {
+            float now = Time.realtimeSinceStartup;
+            if (now - _lastWriteRealtime >= CoalesceIntervalSeconds)
+            {
+                Save();
+                return true;
+            }
+            _dirty = true;
+            return false;
+        }
+
+        /// <summary>Écrit immédiatement si des crédits sont en attente.
+        /// À appeler sur pause/veille/fermeture et fin de course.</summary>
+        public static void FlushPending()
+        {
+            if (_dirty) Save();
+        }
+
         public static string FilePath { get { return Path.Combine(Application.persistentDataPath, FileName); } }
 
         /// <summary>Données courantes (chargées paresseusement au premier accès).</summary>
@@ -192,6 +241,7 @@ namespace PereNoelDash
         public static SaveData Load()
         {
             _loaded = true;
+            _dirty = false;
             LastLoadRestoredFromBackup = false;
             try
             {
@@ -235,9 +285,13 @@ namespace PereNoelDash
                     JsonUtility.ToJson(_data, true));
                 string json = JsonUtility.ToJson(_data, true);
                 EconomySaveIntegrity.WriteAtomicWithBackup(FilePath, json);
+                _dirty = false;
+                _lastWriteRealtime = Time.realtimeSinceStartup;
             }
             catch (Exception e)
             {
+                // Garder _dirty : FlushPending réessaiera (pause/fermeture).
+                _dirty = true;
                 Debug.LogError("[SaveManager] Écriture impossible : " + e.Message);
             }
         }
@@ -246,15 +300,22 @@ namespace PereNoelDash
         {
             _data = Sanitize(new SaveData());
             _loaded = true;
+            _dirty = false;
             Save();
             Debug.Log("[SaveManager] Sauvegarde réinitialisée.");
         }
 
+        /// <summary>Plafond anti-overflow des soldes : au-delà, un ajout
+        /// int passerait en négatif et Sanitize remettrait le solde à 0.
+        /// Très au-dessus de toute économie réelle du jeu.</summary>
+        public const int MaxBalance = 999999999;
+
         // Corrige toute valeur hors bornes / liste nulle venant d'un vieux fichier.
         private static SaveData Sanitize(SaveData d)
         {
-            d.Stars = Mathf.Max(0, d.Stars);
-            d.Gifts = Mathf.Max(0, d.Gifts);
+            d.Stars = Mathf.Clamp(d.Stars, 0, MaxBalance);
+            d.Gifts = Mathf.Clamp(d.Gifts, 0, MaxBalance);
+            d.Coins = Mathf.Clamp(d.Coins, 0, MaxBalance);
             d.BestScore = Mathf.Max(0, d.BestScore);
             d.BestDistance = Mathf.Max(0f, d.BestDistance);
             d.SelectedHero = Mathf.Clamp(d.SelectedHero, 0, 3);
@@ -304,8 +365,24 @@ namespace PereNoelDash
             d.RewardedAdTotalWatched = Mathf.Max(0, d.RewardedAdTotalWatched);
             d.PlayerXp = Mathf.Max(0, d.PlayerXp);
             if (d.ClaimedRewardIds == null) d.ClaimedRewardIds = new List<string>();
+            // Dédoublonnage défensif (ordre conservé) : un id en double
+            // gaspille le plafond ci-dessous et pourrait faire sortir un
+            // id permanent encore utile du registre.
+            if (d.ClaimedRewardIds.Count > 1)
+            {
+                var seen = new HashSet<string>();
+                for (int i = d.ClaimedRewardIds.Count - 1; i >= 0; i--)
+                {
+                    string id = d.ClaimedRewardIds[i];
+                    if (string.IsNullOrEmpty(id) || !seen.Add(id))
+                        d.ClaimedRewardIds.RemoveAt(i);
+                }
+            }
             // Registre borné : les ids de période ancienne ne servent plus
             // (missions reset par période), on garde les 2 000 plus récents.
+            // Les ids permanents (onboarding, missions "perm") sont aussi
+            // gardés par leurs listes dédiées (MissionsClaimed, meta.json),
+            // donc leur sortie du registre ne rouvre aucun double crédit.
             if (d.ClaimedRewardIds.Count > 2000)
                 d.ClaimedRewardIds.RemoveRange(0, d.ClaimedRewardIds.Count - 2000);
             if (d.LastWeeklyKey == null) d.LastWeeklyKey = "";
