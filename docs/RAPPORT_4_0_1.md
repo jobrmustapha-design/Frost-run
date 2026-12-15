@@ -47,8 +47,7 @@ Season Pass 5,99 €, Lifetime 19,99 € achat unique).
 
 - Layout écran de fin (CONTINUER dans le bouton, ACCUEIL visible),
   accueil (profil/Club ne chevauchent plus le titre), HUD course :
-  corrigés dans le code, captures multi-tailles 5 formats en cours de
-  génération/inspection sur player Linux (rendu logiciel ≠ Redmi).
+  corrigés dans le code, captures multi-tailles player Linux : 64 PNG, 5 formats ; accueil/HUD/fin de course inspectés en 720×1280 (CONTINUER dans le bouton, ACCUEIL visible, badge tutoriel au départ) ; 7 captures manquantes par timeout harness sous charge (hud/game-over 540×960, 1080×1920, 1080×2400 et game-over 720×1600). Rendu logiciel ≠ Redmi.
 - Fluidité, mémoire, chauffe, batterie, veille/reprise sur Redmi réel.
 - Pub AdMob réelle + consentement UMP sur appareil.
 - Collisions enseignes néon ressenties en jeu réel.
