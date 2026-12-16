@@ -499,6 +499,19 @@ namespace PereNoelDash
             _groundVehicle = FrostPowerUpType.None;
             _groundVehicleRemaining = 0f;
             _vehicleCharges = 0;
+            // Timers PowerUpManager des véhicules éteints aussi :
+            // sinon HUD fantôme et re-ramassage prolongé par un
+            // restant périmé. (Vol : pas d'API d'extinction côté
+            // PowerUpManager, son timer s'éteindra seul sans effet
+            // car _jetRemaining vaut 0.)
+            PowerUpManager powerUps = PowerUpManager.Instance;
+            if (powerUps != null)
+            {
+                powerUps.NotifyHoverboardConsumed();
+                powerUps.NotifyVehicleConsumed(FrostPowerUpType.Scooter);
+                powerUps.NotifyVehicleConsumed(FrostPowerUpType.Skate);
+                powerUps.NotifyVehicleConsumed(FrostPowerUpType.Moto);
+            }
             _graceRemaining = GraceAfterReviveSeconds;
             _extraJumpsUsed = 0;
             _chase.Revive();
@@ -548,6 +561,15 @@ namespace PereNoelDash
             PowerUpManager powerUps = PowerUpManager.Instance;
             if (powerUps != null)
                 powerUps.CaptureRemaining(snap.PowerUpRemaining);
+            // Aimant de CAPACITÉ (Zia) : son timer vit côté joueur,
+            // pas dans PowerUpManager — sans ceci il était perdu à
+            // la reprise Continuer alors que bouclier/sprint de
+            // capacité, eux, sont restaurés. Encodé dans le slot
+            // aimant de l'instantané (max des deux sources).
+            int magnetSlot = (int)FrostPowerUpType.Magnet;
+            if (magnetSlot < snap.PowerUpRemaining.Length)
+                snap.PowerUpRemaining[magnetSlot] = Mathf.Max(
+                    snap.PowerUpRemaining[magnetSlot], _magnetRemaining);
             _lastSnapshot = snap;
             return snap;
         }
@@ -580,6 +602,9 @@ namespace PereNoelDash
             if (powerUps != null && rem != null)
                 powerUps.RestoreRemaining(rem);
             _magnetRemaining = RemainingOf(rem, FrostPowerUpType.Magnet);
+            if (_magnetRemaining > 0f)
+                _magnetRadius = HeroPowerLogic.MagnetRadius(
+                    PowerModifiers, 9f);
             _bootsRemaining = RemainingOf(rem, FrostPowerUpType.SuperJump);
             _scoreX2Remaining = RemainingOf(rem, FrostPowerUpType.ScoreX2);
             _invincibleRemaining =
@@ -783,10 +808,13 @@ namespace PereNoelDash
 
         public void Slide()
         {
-            // Pas de glissade en véhicule (hoverboard, trottinette, skate,
-            // moto) ni en vol : l'esquive se fait par les voies / le saut.
-            if (!CanAct || IsJetFlying || IsHoverboarding ||
-                IsGroundVehicleActive) return;
+            // Pas de glissade en vol ni sur hoverboard (planche
+            // volante : esquive par les voies / le saut). Véhicule au
+            // sol (trottinette/skate/moto) : glissade LIBRE, comme le
+            // promet le catalogue (« saut et glissade libres ») —
+            // avant, une arche en trottinette coûtait forcément la
+            // charge du véhicule ou un changement de voie.
+            if (!CanAct || IsJetFlying || IsHoverboarding) return;
             if (!_grounded)
             {
                 // Chute rapide + glissade à l'atterrissage (bufferisée).
@@ -888,8 +916,15 @@ namespace PereNoelDash
             state.Hoverboard = IsHoverboarding || IsGroundVehicleActive;
             state.ErrorWindow = _chase.ErrorWindowActive;
             state.SafeLaneAvailable = safeLane >= -1 && safeLane <= 1;
-            CollisionDecision decision =
-                CollisionLogic.Decide(kind, contact, state);
+            // Vol actif (avion/jetpack/véhicule volant) : décision
+            // dédiée — décollage/atterrissage sans erreur ni capture
+            // ni charge consommée (voir CollisionLogic.DecideFlying).
+            // Avant, atterrir sur le front d'un train pendant la
+            // descente de l'avion = capture, pouvoir actif compris.
+            CollisionDecision decision = IsJetFlying
+                ? CollisionLogic.DecideFlying(kind,
+                    state.SafeLaneAvailable)
+                : CollisionLogic.Decide(kind, contact, state);
             Debug.Log("[Hit] " + kind + " " + contact + " -> " +
                 decision.Verdict + " lane=" + CurrentLane +
                 " x=" + transform.position.x.ToString("F2") +
@@ -1313,11 +1348,20 @@ namespace PereNoelDash
                 case FrostPowerUpType.Moto:
                     // Véhicule au sol V4 : remplace le véhicule courant
                     // (son timer boutique/HUD est éteint proprement).
-                    if (IsGroundVehicleActive && _groundVehicle != type)
+                    // Changement de type : le timer joueur repart sur
+                    // la durée du NOUVEAU véhicule (celle du
+                    // PowerUpManager) — avant, Max(ancien restant,
+                    // nouvelle durée) affichait un restant long mais
+                    // l'expiration PowerUpManager coupait le véhicule
+                    // plus tôt, sans rapport avec le HUD.
+                    bool sameVehicle = IsGroundVehicleActive &&
+                        _groundVehicle == type;
+                    if (IsGroundVehicleActive && !sameVehicle)
                         PowerUps.NotifyVehicleConsumed(_groundVehicle);
                     _groundVehicle = type;
-                    _groundVehicleRemaining =
-                        Mathf.Max(_groundVehicleRemaining, duration);
+                    _groundVehicleRemaining = sameVehicle
+                        ? Mathf.Max(_groundVehicleRemaining, duration)
+                        : duration;
                     _vehicleCharges = PowerUpManager.UpgradedUses(type);
                     _slideRemaining = 0f;
                     _slideOnLand = false;
@@ -1341,8 +1385,13 @@ namespace PereNoelDash
                     break;
                 case FrostPowerUpType.Turbo:
                     _turboRemaining = Mathf.Max(_turboRemaining, duration);
+                    // Protection sur TOUTE la rafale (catalogue :
+                    // Turbo + Protection) : avant, 1,0 s fixe laissait
+                    // la fin du turbo — amélioré jusqu'à ~2,8 s — à
+                    // pleine vitesse sans protection, trébuchement
+                    // garanti sur la rangée suivante.
                     _invincibleRemaining =
-                        Mathf.Max(_invincibleRemaining, 1.0f);
+                        Mathf.Max(_invincibleRemaining, duration);
                     _boostKickRemaining =
                         Mathf.Max(_boostKickRemaining, 0.8f);
                     RefreshSpeedBoost();
@@ -1355,15 +1404,25 @@ namespace PereNoelDash
             UpdatePowerVisuals(0f);
         }
 
-        /// <summary>Fin d'un power-up (appelé par PowerUpManager).</summary>
+        /// <summary>Fin d'un power-up (appelé par PowerUpManager).
+        /// Le timer JOUEUR est la source de vérité de la fin d'effet
+        /// (grâce d'atterrissage, descente avion) : si le timer
+        /// PowerUpManager expire nettement avant lui — changement de
+        /// véhicule volant en plein vol, restants désynchronisés —
+        /// on ne coupe RIEN ici, TickTimers terminera proprement à
+        /// 0. Avant, l'avion pouvait s'éteindre en pleine croisière
+        /// (chute de 4,35 m) quand le nouveau type ramassé avait un
+        /// timer plus court que le restant joueur prolongé.</summary>
         internal void OnPowerUpEffectExpired(FrostPowerUpType type)
         {
-            if (type == FrostPowerUpType.ChristmasRocket && _rocketRemaining > 0f)
+            if (type == FrostPowerUpType.ChristmasRocket &&
+                _rocketRemaining > 0f && _rocketRemaining <= 0.05f)
             {
                 _rocketRemaining = 0f;
                 _graceRemaining = Mathf.Max(_graceRemaining, GraceAfterRocketSeconds);
             }
-            else if (type == FrostPowerUpType.Hoverboard && _hoverRemaining > 0f)
+            else if (type == FrostPowerUpType.Hoverboard &&
+                     _hoverRemaining > 0f && _hoverRemaining <= 0.05f)
             {
                 _hoverRemaining = 0f;
                 _graceRemaining = Mathf.Max(_graceRemaining, 0.9f);
@@ -1375,7 +1434,8 @@ namespace PereNoelDash
             else if ((type == FrostPowerUpType.JetpackPlane ||
                       type == FrostPowerUpType.FlyingVehicle ||
                       type == FrostPowerUpType.Jetpack) &&
-                     _jetRemaining > 0f && type == _flightVehicle)
+                     _jetRemaining > 0f && _jetRemaining <= 0.05f &&
+                     type == _flightVehicle)
             {
                 _jetRemaining = 0f;
                 _jetDuration = 0f;
@@ -1393,7 +1453,8 @@ namespace PereNoelDash
                       type == FrostPowerUpType.Skate ||
                       type == FrostPowerUpType.Moto) &&
                      type == _groundVehicle &&
-                     _groundVehicleRemaining > 0f)
+                     _groundVehicleRemaining > 0f &&
+                     _groundVehicleRemaining <= 0.05f)
             {
                 _groundVehicle = FrostPowerUpType.None;
                 _groundVehicleRemaining = 0f;
@@ -1444,7 +1505,10 @@ namespace PereNoelDash
                 if (_abilityActiveRemaining > 0f && Definition.Ability == AbilityType.IceShield)
                     _abilityActiveRemaining = 0f;
             }
-            _graceRemaining = GraceAfterShieldSeconds;
+            // Max : ne jamais raccourcir une grâce plus longue déjà
+            // active (résurrection 2,5 s, reprise) en absorbant un choc.
+            _graceRemaining = Mathf.Max(_graceRemaining,
+                GraceAfterShieldSeconds);
             RegisterStumbleVisual();
             if (_animator != null) _animator.PlayShieldBreak();
             if (GM != null) GM.NotifyShieldBroken();
@@ -1504,6 +1568,10 @@ namespace PereNoelDash
                 _animator.SetSpeedFactor(CurrentSpeedFactor());
                 _animator.SetGroundHeight(_supportHeight);
                 if (IsJetFlying) PlayAnim("jet");
+                // Glissade en véhicule au sol : l'animation slide
+                // prime sur hover, sinon elle était écrasée dès la
+                // frame suivante (hauteur logique glissée, visuel debout).
+                else if (IsSliding && _grounded) PlayAnim("slide");
                 else if (IsHoverboarding || IsGroundVehicleActive)
                     PlayAnim("hover");
                 else if (_grounded && !IsSliding && Time.time >= _stumbleUntil) PlayAnim("run");
@@ -1553,7 +1621,19 @@ namespace PereNoelDash
             _scoreX2Remaining = Mathf.Max(0f, _scoreX2Remaining - dt);
             _shieldRemaining = Mathf.Max(0f, _shieldRemaining - dt);
             _magnetRemaining = Mathf.Max(0f, _magnetRemaining - dt);
-            _invincibleRemaining = Mathf.Max(0f, _invincibleRemaining - dt);
+            if (_invincibleRemaining > 0f)
+            {
+                _invincibleRemaining -= dt;
+                if (_invincibleRemaining <= 0f)
+                {
+                    _invincibleRemaining = 0f;
+                    // Fin propre comme sprint/fusée/véhicules : courte
+                    // grâce à 0, sinon l'invincibilité qui s'éteint
+                    // dans une rangée = trébuchement immédiat à
+                    // pleine vitesse, sans fenêtre de réaction.
+                    _graceRemaining = Mathf.Max(_graceRemaining, 0.8f);
+                }
+            }
             _boostKickRemaining = Mathf.Max(0f, _boostKickRemaining - dt);
             _doubleJumpRemaining = Mathf.Max(0f, _doubleJumpRemaining - dt);
             if (_turboRemaining > 0f)
@@ -1670,8 +1750,15 @@ namespace PereNoelDash
                 float bob = Mathf.Sin(_visualTime * 5.6f) * 0.10f * factor;
                 float targetY = Mathf.Lerp(_supportHeight,
                     Mathf.Max(CruiseHeight(), _supportHeight + 2.2f), factor) + bob;
-                _verticalVelocity = dt > 0f ? (targetY - pos.y) / dt : 0f;
-                pos.y = targetY;
+                // Montée/descente bornée en vitesse : la cible saute
+                // d'un coup au changement de véhicule volant
+                // (croisière 4,35 <-> 3,10) ou quand le support passe
+                // au toit d'un train — avant, pos.y téléportait de
+                // plus d'un mètre en une frame. 8 m/s couvre la pente
+                // max du décollage smoothstep (~7,7 m/s) sans retard.
+                float newY = Mathf.MoveTowards(pos.y, targetY, 8f * dt);
+                _verticalVelocity = dt > 0f ? (newY - pos.y) / dt : 0f;
+                pos.y = newY;
                 _grounded = factor <= 0.01f && _jetRemaining < 0.2f;
                 transform.position = pos;
                 return;

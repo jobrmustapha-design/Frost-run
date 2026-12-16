@@ -56,6 +56,21 @@ namespace PereNoelDash
         GoldenTrain = 3  // train spécial doré qui arrive (grosse récompense)
     }
 
+    /// <summary>État HUD propre d'un power-up actif (zéro allocation) :
+    /// type, restant, durée totale, countdown entier affiché
+    /// (15..1 puis 0/disparition), ratio jauge, famille véhicule.
+    /// Obtenu via PowerUpManager.TryGetPrimaryHudState /
+    /// TryGetVehicleHudState / GetActiveHudStateAt.</summary>
+    public struct PowerUpHudState
+    {
+        public FrostPowerUpType Type;
+        public float RemainingSeconds;
+        public float DurationSeconds;
+        public int CountdownSeconds;
+        public float Ratio01;
+        public bool IsVehicle;
+    }
+
     /// <summary>
     /// État et durées des power-ups ramassés. Créé automatiquement par
     /// TrackManager/PlayerController (Ensure) : aucun branchement bootstrap
@@ -125,9 +140,36 @@ namespace PereNoelDash
             FrostPowerUpType.Scooter, FrostPowerUpType.DoubleJump,
             FrostPowerUpType.Turbo,
         };
+        // Véhicules : UN seul actif à la fois (activation = expiration
+        // propre de l'ancien, visuel + timer + countdown). Sans ce
+        // verrou, trottinette + hoverboard + avion coexistaient :
+        // visuels empilés sur le héros et countdown HUD qui sautait
+        // d'un véhicule à l'autre (corrective DEV super-pouvoirs).
+        private static readonly FrostPowerUpType[] VehicleTypes =
+        {
+            FrostPowerUpType.Hoverboard, FrostPowerUpType.JetpackPlane,
+            FrostPowerUpType.Scooter, FrostPowerUpType.Skate,
+            FrostPowerUpType.Moto, FrostPowerUpType.FlyingVehicle,
+            FrostPowerUpType.Jetpack,
+        };
+
+        /// <summary>True pour les 7 véhicules (sol + vol, 15 s).</summary>
+        public static bool IsVehicle(FrostPowerUpType type)
+        {
+            for (int i = 0; i < VehicleTypes.Length; i++)
+                if (VehicleTypes[i] == type) return true;
+            return false;
+        }
+
         private readonly float[] _remaining = new float[TypeCount];
         private readonly float[] _duration = new float[TypeCount];
+        // Effet physique déjà poussé au joueur pour ce type. False si
+        // l'activation a eu lieu avant que GM.Player existe : Update
+        // ré-applique dès que le joueur est là (jamais un timer HUD
+        // sans effet réel derrière).
+        private readonly bool[] _effectApplied = new bool[TypeCount];
         private FrostPowerUpType _primary = FrostPowerUpType.None;
+        private FrostPowerUpType _primaryVehicle = FrostPowerUpType.None;
 
         private GameManager GM { get { return GameManager.Instance; } }
 
@@ -359,11 +401,18 @@ namespace PereNoelDash
             return false;
         }
 
-        /// <summary>Power-up à mettre en avant dans le HUD (le plus récent actif).</summary>
+        /// <summary>Power-up à mettre en avant dans le HUD. Un véhicule
+        /// actif garde la priorité jusqu'à son expiration (countdown
+        /// 15..0 ininterrompu, même si un aimant/bouclier est ramassé
+        /// pendant) ; sinon le plus récent actif. Tous les actifs
+        /// restent énumérables via GetActiveAt/GetActiveHudStateAt.</summary>
         public FrostPowerUpType PrimaryType
         {
             get
             {
+                if (IsActive(_primaryVehicle)) return _primaryVehicle;
+                for (int i = 0; i < VehicleTypes.Length; i++)
+                    if (IsActive(VehicleTypes[i])) return VehicleTypes[i];
                 if (IsActive(_primary)) return _primary;
                 for (int i = 1; i < TypeCount; i++)
                     if (_remaining[i] > 0f) return (FrostPowerUpType)i;
@@ -373,6 +422,90 @@ namespace PereNoelDash
 
         public float PrimaryRemaining { get { return GetRemaining(PrimaryType); } }
         public float PrimaryDuration { get { return GetDuration(PrimaryType); } }
+
+        /// <summary>Countdown entier affiché pour un type (15..1, 0 fini).</summary>
+        public int CountdownSeconds(FrostPowerUpType type)
+        {
+            return PowerCatalog.CountdownSeconds(GetRemaining(type));
+        }
+
+        public int PrimaryCountdownSeconds
+        {
+            get { return CountdownSeconds(PrimaryType); }
+        }
+
+        /// <summary>Véhicule actif (None si aucun) et son countdown.</summary>
+        public FrostPowerUpType VehicleType
+        {
+            get
+            {
+                if (IsActive(_primaryVehicle)) return _primaryVehicle;
+                for (int i = 0; i < VehicleTypes.Length; i++)
+                    if (IsActive(VehicleTypes[i])) return VehicleTypes[i];
+                return FrostPowerUpType.None;
+            }
+        }
+
+        public float VehicleRemaining { get { return GetRemaining(VehicleType); } }
+        public float VehicleDuration { get { return GetDuration(VehicleType); } }
+        public int VehicleCountdownSeconds
+        {
+            get { return CountdownSeconds(VehicleType); }
+        }
+
+        /// <summary>Charges de résurrection stockées (pas de timer).</summary>
+        public int ResurrectionCharges
+        {
+            get
+            {
+                PlayerController player = GM != null ? GM.Player : null;
+                return player != null ? player.ResurrectionCharges : 0;
+            }
+        }
+
+        private PowerUpHudState HudStateOf(FrostPowerUpType type)
+        {
+            float remaining = GetRemaining(type);
+            float duration = GetDuration(type);
+            return new PowerUpHudState
+            {
+                Type = type,
+                RemainingSeconds = remaining,
+                DurationSeconds = duration,
+                CountdownSeconds = PowerCatalog.CountdownSeconds(remaining),
+                Ratio01 = PowerCatalog.Ratio01(remaining, duration),
+                IsVehicle = IsVehicle(type),
+            };
+        }
+
+        public bool TryGetPrimaryHudState(out PowerUpHudState state)
+        {
+            FrostPowerUpType type = PrimaryType;
+            state = HudStateOf(type);
+            return type != FrostPowerUpType.None && state.RemainingSeconds > 0f;
+        }
+
+        public bool TryGetVehicleHudState(out PowerUpHudState state)
+        {
+            FrostPowerUpType type = VehicleType;
+            state = HudStateOf(type);
+            return type != FrostPowerUpType.None && state.RemainingSeconds > 0f;
+        }
+
+        /// <summary>Énumération HUD sans allocation de TOUS les actifs
+        /// (véhicule + aimant + bouclier...), countdown inclus.</summary>
+        public bool GetActiveHudStateAt(int index, out PowerUpHudState state)
+        {
+            FrostPowerUpType type;
+            float remaining, duration;
+            if (!GetActiveAt(index, out type, out remaining, out duration))
+            {
+                state = default(PowerUpHudState);
+                return false;
+            }
+            state = HudStateOf(type);
+            return true;
+        }
 
         // ================= Activation =================
 
@@ -417,18 +550,7 @@ namespace PereNoelDash
             }
 
             float duration = UpgradedDuration(type);
-            // Re-ramassage pendant l'effet (revues M5/M7) : on prolonge
-            // au maximum des deux, jamais d'écrasement à la baisse, et
-            // le joueur reçoit le temps effectif restant pour que son
-            // timer et celui-ci expirent ensemble (grâce d'atterrissage
-            // avion/hoverboard incluse, une seule fois).
-            float remaining = Mathf.Max(_remaining[(int)type], duration);
-            _remaining[(int)type] = remaining;
-            _duration[(int)type] = Mathf.Max(_duration[(int)type], remaining);
-            _primary = type;
-
-            PlayerController player = GM != null ? GM.Player : null;
-            if (player != null) player.ApplyPowerUpEffect(type, remaining);
+            if (!ActivateTimed(type, duration)) return;
 
             PlaySfx(type);
             if (GM != null)
@@ -449,15 +571,103 @@ namespace PereNoelDash
         /// </summary>
         public void ActivateSilent(FrostPowerUpType type, float duration)
         {
-            if (type == FrostPowerUpType.None || type == FrostPowerUpType.MysteryGift)
+            if (type == FrostPowerUpType.None || type == FrostPowerUpType.MysteryGift
+                || type == FrostPowerUpType.Resurrection)
                 return;
-            float remaining = Mathf.Max(_remaining[(int)type], duration);
-            _remaining[(int)type] = remaining;
-            _duration[(int)type] = Mathf.Max(_duration[(int)type], remaining);
+            if (!ActivateTimed(type, duration)) return;
+            if (OnPowerUpActivated != null)
+                OnPowerUpActivated.Invoke(type, GetRemaining(type));
+        }
+
+        /// <summary>
+        /// Activation temporisée commune (ramassage + silencieux) :
+        ///  - durée sanitisée : NaN/&lt;=0 retombe sur la durée catalogue,
+        ///    jamais un pouvoir « actif » à 0 s invisible ;
+        ///  - véhicule : expiration PROPRE de tout autre véhicule actif
+        ///    avant application (un seul véhicule visible, un seul
+        ///    countdown véhicule) ;
+        ///  - re-ramassage : prolonge au max, jamais à la baisse, et le
+        ///    joueur reçoit le restant effectif (timers synchrones) ;
+        ///  - durée HUD réinitialisée si le type était inactif (jauge
+        ///    repart pleine, pas héritée d'une activation précédente) ;
+        ///  - joueur absent : effet marqué non appliqué, ré-appliqué
+        ///    par Update dès que GM.Player existe.
+        /// False si aucune durée valide (rien n'est activé).
+        /// </summary>
+        private bool ActivateTimed(FrostPowerUpType type, float duration)
+        {
+            if (!(duration > 0f) || float.IsInfinity(duration))
+                duration = UpgradedDuration(type);
+            if (!(duration > 0f) || float.IsInfinity(duration))
+                return false;
+
+            if (IsVehicle(type))
+            {
+                for (int i = 0; i < VehicleTypes.Length; i++)
+                {
+                    FrostPowerUpType other = VehicleTypes[i];
+                    if (other != type && IsActive(other))
+                        Expire(other);
+                }
+                _primaryVehicle = type;
+            }
+
+            int slot = (int)type;
+            bool wasActive = _remaining[slot] > 0f;
+            float remaining = PowerCatalog.RefreshedRemaining(
+                _remaining[slot], duration);
+            _remaining[slot] = remaining;
+            _duration[slot] = wasActive
+                ? Mathf.Max(_duration[slot], remaining) : remaining;
             _primary = type;
+
             PlayerController player = GM != null ? GM.Player : null;
-            if (player != null) player.ApplyPowerUpEffect(type, remaining);
-            if (OnPowerUpActivated != null) OnPowerUpActivated.Invoke(type, remaining);
+            if (player != null)
+            {
+                player.ApplyPowerUpEffect(type, remaining);
+                _effectApplied[slot] = true;
+            }
+            else
+            {
+                _effectApplied[slot] = false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Fin propre unique d'un pouvoir temporisé (expiration timer,
+        /// crash consommé, remplacement véhicule) : restant ET durée
+        /// remis à 0 (countdown fini, jauge disparue), effet physique
+        /// retiré côté joueur (grâce d'atterrissage incluse), événement
+        /// HUD émis une seule fois. No-op si déjà inactif.
+        /// </summary>
+        private void Expire(FrostPowerUpType type)
+        {
+            int slot = (int)type;
+            if (type == FrostPowerUpType.None || _remaining[slot] <= 0f)
+                return;
+            _remaining[slot] = 0f;
+            _duration[slot] = 0f;
+            _effectApplied[slot] = false;
+            if (_primaryVehicle == type)
+                _primaryVehicle = FrostPowerUpType.None;
+            PlayerController player = GM != null ? GM.Player : null;
+            if (player != null) player.OnPowerUpEffectExpired(type);
+            if (OnPowerUpExpired != null) OnPowerUpExpired.Invoke(type);
+        }
+
+        /// <summary>Expiration par le timer : le restant vient de tomber
+        /// à 0 dans Update, même fin propre que Expire.</summary>
+        private void ExpireAfterTick(FrostPowerUpType type)
+        {
+            int slot = (int)type;
+            _duration[slot] = 0f;
+            _effectApplied[slot] = false;
+            if (_primaryVehicle == type)
+                _primaryVehicle = FrostPowerUpType.None;
+            PlayerController player = GM != null ? GM.Player : null;
+            if (player != null) player.OnPowerUpEffectExpired(type);
+            if (OnPowerUpExpired != null) OnPowerUpExpired.Invoke(type);
         }
 
         private void ActivateMystery()
@@ -503,32 +713,26 @@ namespace PereNoelDash
             if (OnPowerUpActivated != null) OnPowerUpActivated.Invoke(FrostPowerUpType.MysteryGift, 0f);
         }
 
-        /// <summary>Le bouclier a absorbé un choc : son timer s'arrête net.</summary>
-        /// <summary>L'hoverboard a absorbé un crash : il se brise et s'éteint.</summary>
+        /// <summary>L'hoverboard a absorbé un crash : il se brise et
+        /// s'éteint proprement (timer, visuel, countdown).</summary>
         public void NotifyHoverboardConsumed()
         {
-            if (_remaining[(int)FrostPowerUpType.Hoverboard] <= 0f) return;
-            _remaining[(int)FrostPowerUpType.Hoverboard] = 0f;
-            PlayerController player = GM != null ? GM.Player : null;
-            if (player != null) player.OnPowerUpEffectExpired(FrostPowerUpType.Hoverboard);
-            if (OnPowerUpExpired != null) OnPowerUpExpired.Invoke(FrostPowerUpType.Hoverboard);
+            Expire(FrostPowerUpType.Hoverboard);
         }
 
+        /// <summary>Le bouclier a absorbé un choc : son timer s'arrête
+        /// net et le visuel joueur est retiré dans la même frame.</summary>
         public void NotifyShieldConsumed()
         {
-            if (_remaining[(int)FrostPowerUpType.IceShield] <= 0f) return;
-            _remaining[(int)FrostPowerUpType.IceShield] = 0f;
-            if (OnPowerUpExpired != null) OnPowerUpExpired.Invoke(FrostPowerUpType.IceShield);
+            Expire(FrostPowerUpType.IceShield);
         }
 
-        /// <summary>Un véhicule au sol a encaissé son dernier crash et se
-        /// brise : son timer s'arrête (PlayerController gère les charges).</summary>
+        /// <summary>Un véhicule a encaissé son dernier crash (ou est
+        /// remplacé) : fin propre timer + visuel + countdown
+        /// (PlayerController gère les charges).</summary>
         public void NotifyVehicleConsumed(FrostPowerUpType type)
         {
-            if (type == FrostPowerUpType.None) return;
-            if (_remaining[(int)type] <= 0f) return;
-            _remaining[(int)type] = 0f;
-            if (OnPowerUpExpired != null) OnPowerUpExpired.Invoke(type);
+            Expire(type);
         }
 
         /// <summary>Copie les timers actifs dans un tableau indexé par
@@ -549,11 +753,24 @@ namespace PereNoelDash
             if (from == null) return;
             int count = Math.Min(from.Length, TypeCount);
             _primary = FrostPowerUpType.None;
+            _primaryVehicle = FrostPowerUpType.None;
             for (int i = 0; i < count; i++)
             {
-                _remaining[i] = Math.Max(0f, from[i]);
-                _duration[i] = Math.Max(_duration[i], _remaining[i]);
-                if (_remaining[i] > 0f) _primary = (FrostPowerUpType)i;
+                // NaN/infini d'un instantané corrompu = inactif, jamais
+                // un countdown figé. Durée = restant restauré (jauge
+                // pleine à la reprise, pas héritée d'avant la capture).
+                _remaining[i] = from[i] > 0f && !float.IsInfinity(from[i])
+                    ? from[i] : 0f;
+                _duration[i] = _remaining[i];
+                // PlayerController.RestoreRunSnapshot ré-applique les
+                // effets physiques : ne pas les rejouer ici.
+                _effectApplied[i] = true;
+                if (_remaining[i] > 0f)
+                {
+                    _primary = (FrostPowerUpType)i;
+                    if (IsVehicle((FrostPowerUpType)i))
+                        _primaryVehicle = (FrostPowerUpType)i;
+                }
             }
         }
 
@@ -566,8 +783,10 @@ namespace PereNoelDash
             {
                 _remaining[i] = 0f;
                 _duration[i] = 0f;
+                _effectApplied[i] = false;
             }
             _primary = FrostPowerUpType.None;
+            _primaryVehicle = FrostPowerUpType.None;
             ResetDirector();
         }
 
@@ -579,22 +798,27 @@ namespace PereNoelDash
             if (GM == null || GM.State != GameState.Playing) return;
             float dt = Time.deltaTime;
             DirectorUpdate(dt);
+            PlayerController player = GM.Player;
             for (int i = 1; i < TypeCount; i++)
             {
                 if (_remaining[i] <= 0f) continue;
+                FrostPowerUpType type = (FrostPowerUpType)i;
+                // Activation avant l'existence du joueur : appliquer
+                // l'effet réel dès qu'il est là, avec le restant exact.
+                if (!_effectApplied[i] && player != null)
+                {
+                    player.ApplyPowerUpEffect(type, _remaining[i]);
+                    _effectApplied[i] = true;
+                }
                 // Ralenti du temps : sa durée est en secondes RÉELLES
                 // (sinon il se prolongerait lui-même) ; les autres
-                // effets vivent en temps de jeu ralenti, cohérent.
-                _remaining[i] -= (FrostPowerUpType)i == FrostPowerUpType.SlowTime
+                // effets vivent en temps de jeu ralenti, cohérent avec
+                // les timers PlayerController (même dt).
+                float step = type == FrostPowerUpType.SlowTime
                     ? Time.unscaledDeltaTime : dt;
-                if (_remaining[i] <= 0f)
-                {
-                    _remaining[i] = 0f;
-                    FrostPowerUpType type = (FrostPowerUpType)i;
-                    PlayerController player = GM.Player;
-                    if (player != null) player.OnPowerUpEffectExpired(type);
-                    if (OnPowerUpExpired != null) OnPowerUpExpired.Invoke(type);
-                }
+                _remaining[i] = PowerCatalog.TickRemaining(
+                    _remaining[i], step);
+                if (_remaining[i] <= 0f) ExpireAfterTick(type);
             }
         }
 

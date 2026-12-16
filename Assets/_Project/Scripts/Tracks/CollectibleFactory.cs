@@ -55,25 +55,50 @@ namespace PereNoelDash
             return root;
         }
 
-        /// <summary>Power-up FROST RUN avec modèle distinct par type.</summary>
+        /// <summary>Power-up FROST RUN avec modèle distinct par type.
+        /// TOUS les types du catalogue sont couverts, avion compris :
+        /// les 9 types historiques sont construits ici, les 9 types V4
+        /// (trottinette, skate, moto, véhicule volant, jetpack, double
+        /// saut, ralenti, résurrection, turbo) via le modèle dédié de
+        /// VehicleVisuals. Avant ce correctif, les types V4 retombaient
+        /// sur une pièce étoile trompeuse et seul un patch de
+        /// TrackManager (hors périmètre) remplaçait le visuel après
+        /// coup : tout autre appelant voyait une étoile pour un
+        /// véhicule/pouvoir. Le repli étoile ne sert plus qu'à
+        /// None/valeur inconnue, jamais à un type du catalogue.</summary>
         public static GameObject CreateFrostPowerUp(FrostPowerUpType type)
         {
             GameObject root = new GameObject("PowerUp_" + type);
-            Transform visual = PrimitiveBuilder.Group(root.transform, "Visual", Vector3.zero);
             Color color = PowerUpManager.IconColor(type);
+            Transform visual;
+            bool mergeVisual = true;
 
-            switch (type)
+            if (VehicleVisuals.HasPickupVisual(type))
             {
-                case FrostPowerUpType.Magnet: BuildMagnet(visual); break;
-                case FrostPowerUpType.IceShield: BuildIceShield(visual); break;
-                case FrostPowerUpType.SuperJump: BuildSuperBoot(visual); break;
-                case FrostPowerUpType.ChristmasRocket: BuildRocket(visual); break;
-                case FrostPowerUpType.ScoreX2: BuildScoreX2(visual); break;
-                case FrostPowerUpType.MysteryGift: BuildMysteryGift(visual); break;
-                case FrostPowerUpType.Invincibility: BuildInvincibilityBell(visual); break;
-                case FrostPowerUpType.Hoverboard: BuildHoverboardGift(visual); break;
-                case FrostPowerUpType.JetpackPlane: BuildJetpackPlaneGift(visual); break;
-                default: BuildStarCoin(visual); break;
+                // Groupe "V4PickupVisual" : même modèle que le patch
+                // historique de TrackManager, qui devient un no-op
+                // (il ne reconstruit que si ce groupe est absent).
+                // Pas de MergeVisual : géométrie identique à celle
+                // affichée jusqu'ici en course, aucun risque visuel.
+                visual = VehicleVisuals.BuildPickupVisual(root.transform, type);
+                mergeVisual = false;
+            }
+            else
+            {
+                visual = PrimitiveBuilder.Group(root.transform, "Visual", Vector3.zero);
+                switch (type)
+                {
+                    case FrostPowerUpType.Magnet: BuildMagnet(visual); break;
+                    case FrostPowerUpType.IceShield: BuildIceShield(visual); break;
+                    case FrostPowerUpType.SuperJump: BuildSuperBoot(visual); break;
+                    case FrostPowerUpType.ChristmasRocket: BuildRocket(visual); break;
+                    case FrostPowerUpType.ScoreX2: BuildScoreX2(visual); break;
+                    case FrostPowerUpType.MysteryGift: BuildMysteryGift(visual); break;
+                    case FrostPowerUpType.Invincibility: BuildInvincibilityBell(visual); break;
+                    case FrostPowerUpType.Hoverboard: BuildHoverboardGift(visual); break;
+                    case FrostPowerUpType.JetpackPlane: BuildJetpackPlaneGift(visual); break;
+                    default: BuildStarCoin(visual); break; // None / inconnu uniquement
+                }
             }
 
             Transform halo = BuildHalo(root.transform, color, 0.44f);
@@ -83,7 +108,7 @@ namespace PereNoelDash
             view.FrostPowerUp = type;
             view.Visual = visual;
             view.Halo = halo;
-            MergeVisual(visual);
+            if (mergeVisual) MergeVisual(visual);
             return root;
         }
 

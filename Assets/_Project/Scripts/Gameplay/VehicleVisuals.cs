@@ -65,28 +65,54 @@ namespace PereNoelDash
         }
 
         // ================= Véhicules (ride, échelle 1) =================
+        // ATTACHEMENT (correctif super-pouvoirs) : PlayerController
+        // (hors périmètre) réécrit CHAQUE frame localPosition/rotation
+        // de la racine ride avec un baseY NÉGATIF (scooter -0,30,
+        // skate -0,24, moto -0,42, volant -0,30) et ne soulève PAS la
+        // racine joueur pour les véhicules au sol (seul l'hoverboard a
+        // son HoverOffset +0,30). La géométrie Build* est construite
+        // depuis y=0 (bas des roues) vers le haut : sans compensation,
+        // roues et deck passaient SOUS la piste (trottinette/skate
+        // quasi invisibles, moto enterrée jusqu'à la selle) pendant
+        // que le héros « courait » en l'air au-dessus. Chaque ride
+        // contient donc un groupe enfant "RideOffset" à +|baseY| que
+        // PlayerController ne touche pas : dans le repère du joueur,
+        // bas des roues = 0 (sol), deck/selle aux hauteurs que les
+        // poses HeroAnimator visent (pieds plantés, mains au guidon).
+        // Ne pas retirer ces offsets sans changer les baseY côté
+        // PlayerController ET les HipsY des poses véhicules.
 
         public static GameObject BuildScooterRide(Transform parent)
         {
             Transform root = PrimitiveBuilder.Group(parent, "ScooterRide",
-                new Vector3(0f, -0.30f, 0.05f));
-            BuildScooter(root, 1f);
+                new Vector3(0f, -0.30f, 0.04f));
+            Transform offset = PrimitiveBuilder.Group(root, "RideOffset",
+                new Vector3(0f, 0.30f, 0f));
+            BuildScooter(offset, 1f);
             return root.gameObject;
         }
 
         public static GameObject BuildSkateRide(Transform parent)
         {
             Transform root = PrimitiveBuilder.Group(parent, "SkateRide",
-                new Vector3(0f, -0.24f, 0.03f));
-            BuildSkate(root, 1f);
+                new Vector3(0f, -0.24f, 0.04f));
+            Transform offset = PrimitiveBuilder.Group(root, "RideOffset",
+                new Vector3(0f, 0.24f, 0f));
+            BuildSkate(offset, 1f);
             return root.gameObject;
         }
 
         public static GameObject BuildMotoRide(Transform parent)
         {
             Transform root = PrimitiveBuilder.Group(parent, "MotoRide",
-                new Vector3(0f, -0.42f, 0.05f));
-            BuildMoto(root, 1f);
+                new Vector3(0f, -0.42f, 0.04f));
+            Transform offset = PrimitiveBuilder.Group(root, "RideOffset",
+                new Vector3(0f, 0.42f, 0f));
+            // Échelle 0,85 : à 1, selle à 0,88 et guidon à 1,05
+            // imposaient un héros perché hanches à ~1,14, pieds loin
+            // de tout repose-pied. À 0,85 : selle 0,75, guidon 0,89,
+            // repose-pieds 0,40 — pose assise astride cohérente.
+            BuildMoto(offset, 0.85f);
             return root.gameObject;
         }
 
@@ -94,15 +120,23 @@ namespace PereNoelDash
         {
             Transform root = PrimitiveBuilder.Group(parent, "FlyingVehicleRide",
                 new Vector3(0f, -0.30f, 0.02f));
-            BuildFlyingVehicle(root, 1f);
+            Transform offset = PrimitiveBuilder.Group(root, "RideOffset",
+                new Vector3(0f, 0.30f, 0f));
+            BuildFlyingVehicle(offset, 1f);
             return root.gameObject;
         }
 
         public static GameObject BuildJetpackRide(Transform parent)
         {
-            // Dorsal : derrière le héros, tuyères vers le bas.
+            // Dorsal : plaque contre le dos (face avant de la plaque à
+            // z=-0,26, surface du dos ~-0,25..-0,30), tuyères et
+            // flammes sous les pieds. Avant : racine z=-0,34, plaque
+            // enfoncée de ~0,10 DANS le torse et réservoirs masqués
+            // par le sac/hotte. PlayerController ne réécrit pas la
+            // position du jetpack (rotation + échelle seulement),
+            // cette ancre tient donc en course.
             Transform root = PrimitiveBuilder.Group(parent, "JetpackRide",
-                new Vector3(0f, 0.95f, -0.34f));
+                new Vector3(0f, 1.02f, -0.44f));
             BuildJetpack(root, 1f);
             return root.gameObject;
         }
@@ -117,13 +151,24 @@ namespace PereNoelDash
                 DesignSystem.PremiumGold, 0.7f);
             Material dark = PrimitiveBuilder.MatHex(0x0B1226);
             Material glow = MaterialLibrary.Get(DesignSystem.ElectricCyan, 1.8f);
-            // Deck + bande lumineuse
+            // Deck + bande lumineuse. Deck élargi (0,46) : à 0,34 les
+            // chaussures du héros (largeur 0,245, pieds à x=±0,10 en
+            // pose trottinette) débordaient des deux côtés.
             PrimitiveBuilder.RoundedBox(root, "Deck",
                 new Vector3(0f, 0.22f * s, 0f),
-                new Vector3(0.34f, 0.09f, 1.35f) * s, 0.04f * s, body);
+                new Vector3(0.46f, 0.09f, 1.35f) * s, 0.04f * s, body);
             PrimitiveBuilder.Box(root, "DeckStripe",
                 new Vector3(0f, 0.275f * s, -0.05f * s),
                 new Vector3(0.14f, 0.025f, 1.1f) * s, glow, Vector3.zero, false);
+            // Patins de pied aux positions exactes de la pose
+            // HeroAnimator (pied avant z=+0,12, pied arrière z=-0,24) :
+            // le contact pied/deck se lit, aucun flottement.
+            PrimitiveBuilder.Box(root, "FootPad",
+                new Vector3(-0.10f * s, 0.272f * s, 0.14f * s),
+                new Vector3(0.26f, 0.02f, 0.44f) * s, dark, Vector3.zero, false);
+            PrimitiveBuilder.Box(root, "FootPad",
+                new Vector3(0.10f * s, 0.272f * s, -0.22f * s),
+                new Vector3(0.26f, 0.02f, 0.44f) * s, dark, Vector3.zero, false);
             // Roues + garde-boue
             Wheel(root, new Vector3(0f, 0.17f * s, 0.62f * s), 0.17f * s, dark, gold);
             Wheel(root, new Vector3(0f, 0.17f * s, -0.62f * s), 0.17f * s, dark, gold);
@@ -134,6 +179,12 @@ namespace PereNoelDash
             PrimitiveBuilder.Cylinder(root, "Handlebar",
                 new Vector3(0f, 1.14f * s, 0.40f * s), 0.035f * s, 0.62f * s,
                 dark, new Vector3(0f, 0f, 90f), false);
+            // Poignées caoutchouc là où les mains se posent (x=±0,26).
+            for (int side = -1; side <= 1; side += 2)
+                PrimitiveBuilder.Cylinder(root, "Grip",
+                    new Vector3(side * 0.26f * s, 1.14f * s, 0.40f * s),
+                    0.052f * s, 0.17f * s, dark,
+                    new Vector3(0f, 0f, 90f), false);
             PrimitiveBuilder.Sphere(root, "Headlight",
                 new Vector3(0f, 1.02f * s, 0.50f * s), 0.13f * s,
                 MaterialLibrary.Get(DesignSystem.SoftWhite, 2.0f),
@@ -168,6 +219,16 @@ namespace PereNoelDash
             PrimitiveBuilder.Box(root, "GripStripe",
                 new Vector3(0f, 0.25f * s, 0f),
                 new Vector3(0.16f, 0.02f, 1.2f) * s, glow, Vector3.zero, false);
+            // Patins de pied (pose skate : avant z=+0,13, arrière
+            // z=-0,29, pieds rentrés à x=±0,10 sur le deck).
+            PrimitiveBuilder.Box(root, "FootPad",
+                new Vector3(-0.10f * s, 0.248f * s, 0.16f * s),
+                new Vector3(0.28f, 0.02f, 0.46f) * s,
+                PrimitiveBuilder.MatHex(0x0B1226), Vector3.zero, false);
+            PrimitiveBuilder.Box(root, "FootPad",
+                new Vector3(0.10f * s, 0.248f * s, -0.26f * s),
+                new Vector3(0.28f, 0.02f, 0.46f) * s,
+                PrimitiveBuilder.MatHex(0x0B1226), Vector3.zero, false);
             for (int side = -1; side <= 1; side += 2)
             {
                 Wheel(root, new Vector3(side * 0.24f * s, 0.11f * s, 0.48f * s),
@@ -219,6 +280,24 @@ namespace PereNoelDash
             PrimitiveBuilder.Cylinder(root, "Handlebar",
                 new Vector3(0f, 1.05f * s, 0.46f * s), 0.04f * s, 0.72f * s,
                 dark, new Vector3(0f, 0f, 90f), false);
+            // Poignées (mains de la pose moto) + repose-pieds latéraux
+            // reliés au corps : les pieds astride (x=±0,34, y=0,41 en
+            // ride 0,85) se posent dessus au lieu de flotter.
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.Cylinder(root, "Grip",
+                    new Vector3(side * 0.30f * s, 1.05f * s, 0.46f * s),
+                    0.055f * s, 0.18f * s, dark,
+                    new Vector3(0f, 0f, 90f), false);
+                PrimitiveBuilder.CapsuleBetween(root, "PegArm",
+                    new Vector3(side * 0.18f * s, 0.44f * s, 0.08f * s),
+                    new Vector3(side * 0.40f * s, 0.47f * s, 0.08f * s),
+                    0.045f * s, gold);
+                PrimitiveBuilder.Box(root, "FootPeg",
+                    new Vector3(side * 0.40f * s, 0.48f * s, 0.08f * s),
+                    new Vector3(0.24f, 0.05f, 0.42f) * s, dark,
+                    Vector3.zero, false);
+            }
             PrimitiveBuilder.Sphere(root, "Headlight",
                 new Vector3(0f, 0.92f * s, 0.62f * s), 0.16f * s,
                 MaterialLibrary.Get(DesignSystem.SoftWhite, 2.0f),
@@ -252,12 +331,43 @@ namespace PereNoelDash
             PrimitiveBuilder.Capsule(root, "Hull",
                 new Vector3(0f, 0.30f * s, 0f), 0.72f * s, 1.55f * s, body,
                 new Vector3(90f, 0f, 0f));
+            // Cockpit avancé et abaissé : avant, le dôme (z=0,22,
+            // profondeur 0,78) traversait le torse du héros assis.
+            // Il forme maintenant le pare-brise devant lui.
             PrimitiveBuilder.Sphere(root, "Cockpit",
-                new Vector3(0f, 0.58f * s, 0.22f * s),
-                new Vector3(0.56f, 0.42f, 0.78f) * s,
+                new Vector3(0f, 0.52f * s, 0.48f * s),
+                new Vector3(0.56f, 0.38f, 0.66f) * s,
                 MaterialLibrary.GetIceTransparent(
                     new Color(0.55f, 0.90f, 1f, 0.8f), 0.7f),
                 Vector3.zero, false);
+            // Selle + marchepieds + poignées latérales : le héros est
+            // ASSIS sur le véhicule (hanches 0,88, pieds sur les
+            // marchepieds y=0,37, mains aux poignées), pas debout en
+            // l'air au-dessus de la coque comme avant.
+            PrimitiveBuilder.RoundedBox(root, "Saddle",
+                new Vector3(0f, 0.62f * s, -0.12f * s),
+                new Vector3(0.44f, 0.14f, 0.58f) * s, 0.06f * s,
+                PrimitiveBuilder.MatHex(0x111827));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                PrimitiveBuilder.CapsuleBetween(root, "StepArm",
+                    new Vector3(side * 0.28f * s, 0.30f * s, 0.10f * s),
+                    new Vector3(side * 0.42f * s, 0.34f * s, 0.10f * s),
+                    0.05f * s, gold);
+                PrimitiveBuilder.Box(root, "FootStep",
+                    new Vector3(side * 0.42f * s, 0.35f * s, 0.10f * s),
+                    new Vector3(0.30f, 0.05f, 0.46f) * s,
+                    PrimitiveBuilder.MatHex(0x0B1226), Vector3.zero, false);
+                PrimitiveBuilder.CapsuleBetween(root, "HandleArm",
+                    new Vector3(side * 0.30f * s, 0.44f * s, 0.34f * s),
+                    new Vector3(side * 0.42f * s, 0.70f * s, 0.30f * s),
+                    0.045f * s, gold);
+                PrimitiveBuilder.Cylinder(root, "Grip",
+                    new Vector3(side * 0.42f * s, 0.72f * s, 0.28f * s),
+                    0.052f * s, 0.20f * s,
+                    PrimitiveBuilder.MatHex(0x111827),
+                    new Vector3(90f, 0f, 0f), false);
+            }
             PrimitiveBuilder.Torus(root, "HullRing",
                 new Vector3(0f, 0.30f * s, -0.30f * s), 0.38f * s, 0.05f * s,
                 glow, Vector3.zero, false);
@@ -322,6 +432,15 @@ namespace PereNoelDash
             PrimitiveBuilder.Star(root, "BackStar",
                 new Vector3(0f, 0.12f * s, -0.20f * s), 0.26f * s, gold,
                 Vector3.zero, false);
+            // Bretelles : de la plaque dorsale vers les flancs du
+            // torse (en ride, extrémités à x=±0,30, z=-0,02, contre
+            // les côtes) — l'attache se voit, le jetpack ne flotte
+            // plus derrière le héros.
+            for (int side = -1; side <= 1; side += 2)
+                PrimitiveBuilder.CapsuleBetween(root, "Strap",
+                    new Vector3(side * 0.24f * s, 0.20f * s, 0.14f * s),
+                    new Vector3(side * 0.30f * s, 0.08f * s, 0.42f * s),
+                    0.055f * s, dark);
         }
 
         // ================= Icônes pouvoirs =================

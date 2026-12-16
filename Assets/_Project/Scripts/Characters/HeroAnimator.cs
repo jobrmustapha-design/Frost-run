@@ -164,6 +164,38 @@ namespace PereNoelDash
         // MonoBehaviour (exception à l'AddComponent en edit mode).
         private MaterialPropertyBlock _block;
 
+        // Véhicule actif détecté (correctif super-pouvoirs) : les
+        // visuels ride sont frères du modèle sous Player, construits
+        // paresseusement par PlayerController/VehicleVisuals et
+        // activés/désactivés par lui. L'animateur les repère par nom
+        // pour choisir la pose EXACTE du véhicule (avant : une seule
+        // pose HoverRide pour hoverboard/trottinette/skate/moto et
+        // une seule JetFly pour avion/drone/jetpack — pieds et mains
+        // ne touchaient rien, héros en l'air au-dessus ou à travers
+        // l'équipement) et pour suivre son bob/roll réels : les
+        // hanches compensent le déplacement vertical du véhicule,
+        // donc le contact pied/deck et main/guidon ne s'ouvre jamais.
+        private enum VehicleKind
+        {
+            None, Hoverboard, Scooter, Skate, Moto,
+            JetPlane, FlyingVehicle, Jetpack
+        }
+
+        private VehicleKind _vehicle = VehicleKind.None;
+        private float _vehicleDeltaY;   // bob réel du véhicule ce frame
+        private float _vehicleRollZ;    // roll réel (degrés, borné)
+        private float _vehiclePitchX;   // pitch réel (degrés, borné)
+        private readonly Transform[] _vehicleNodes = new Transform[7];
+        private float _vehicleSearchTimer;
+        private bool _backpackHiddenForJetpack;
+        private static readonly string[] VehicleNodeNames =
+        {
+            "Hoverboard", "ScooterRide", "SkateRide", "MotoRide",
+            "JetpackPlane", "FlyingVehicleRide", "JetpackRide"
+        };
+        private static readonly float[] VehicleBaseY =
+            { -0.16f, -0.30f, -0.24f, -0.42f, -0.18f, -0.30f, 1.02f };
+
         private struct Pose
         {
             public float HipsY, HipsX;
@@ -446,7 +478,8 @@ namespace PereNoelDash
             if (state == State && (state == HeroAnimState.Run || state == HeroAnimState.Idle
                 || state == HeroAnimState.Celebrate || state == HeroAnimState.Crash
                 || state == HeroAnimState.FastRun || state == HeroAnimState.Victory
-                || state == HeroAnimState.Present || state == HeroAnimState.Captured))
+                || state == HeroAnimState.Present || state == HeroAnimState.Captured
+                || state == HeroAnimState.HoverRide || state == HeroAnimState.JetFly))
                 return;
             HeroAnimState previous = State;
             State = state;
@@ -561,6 +594,7 @@ namespace PereNoelDash
             if (_landSquash < 0.01f) _landSquash = 0f;
 
             TrackRootMotion(dt);
+            RefreshVehicle(dt);
 
             if (State == HeroAnimState.Stumble && _stateTime > 0.65f)
                 SetState(_returnState);
@@ -787,14 +821,102 @@ namespace PereNoelDash
             _lateralVel = Mathf.Lerp(_lateralVel, Mathf.Clamp(delta.x / dt, -9f, 9f), k);
         }
 
+        /// <summary>
+        /// Repère le visuel véhicule actif (frère du modèle sous
+        /// Player, noms VehicleVisuals/PlayerController) et mesure
+        /// son bob/roll/pitch réels pour que la pose suive
+        /// l'équipement au lieu de flotter au-dessus. Recherche
+        /// paresseuse bornée (les visuels sont construits à la
+        /// première activation) ; ensuite, simple lecture d'état.
+        /// Gère aussi le sac/hotte masqué pendant le jetpack (sinon
+        /// il traverse les réservoirs) et restauré à la sortie.
+        /// </summary>
+        private void RefreshVehicle(float dt)
+        {
+            bool riding = State == HeroAnimState.HoverRide
+                || State == HeroAnimState.JetFly;
+            if (!riding)
+            {
+                _vehicle = VehicleKind.None;
+                _vehicleDeltaY = 0f;
+                _vehicleRollZ = 0f;
+                _vehiclePitchX = 0f;
+                RestoreBackpackAfterJetpack();
+                return;
+            }
+            // Noms et baseY imposés par PlayerController.UpdatePowerVisuals.
+            string[] names = VehicleNodeNames;
+            float[] baseY = VehicleBaseY;
+            _vehicleSearchTimer -= dt;
+            Transform parent = transform.parent;
+            if (parent != null && _vehicleSearchTimer <= 0f)
+            {
+                _vehicleSearchTimer = 0.4f;
+                for (int i = 0; i < names.Length; i++)
+                    if (_vehicleNodes[i] == null)
+                        _vehicleNodes[i] = parent.Find(names[i]);
+            }
+            _vehicle = VehicleKind.None;
+            _vehicleDeltaY = 0f;
+            _vehicleRollZ = 0f;
+            _vehiclePitchX = 0f;
+            for (int i = 0; i < names.Length; i++)
+            {
+                Transform node = _vehicleNodes[i];
+                if (node == null || !node.gameObject.activeInHierarchy)
+                    continue;
+                _vehicle = (VehicleKind)(i + 1);
+                // Bob réel du véhicule : les hanches le suivent à
+                // l'identique, le contact ne s'ouvre jamais (avant :
+                // bob héros et bob véhicule désynchronisés, pieds qui
+                // décollent du deck en rythme).
+                _vehicleDeltaY = Mathf.Clamp(
+                    node.localPosition.y - baseY[i], -0.08f, 0.08f);
+                Vector3 euler = node.localRotation.eulerAngles;
+                _vehiclePitchX = Mathf.Clamp(Mathf.DeltaAngle(0f, euler.x), -14f, 14f);
+                _vehicleRollZ = Mathf.Clamp(Mathf.DeltaAngle(0f, euler.z), -26f, 26f);
+                break;
+            }
+            if (_vehicle == VehicleKind.Jetpack)
+            {
+                if (!_backpackHiddenForJetpack)
+                {
+                    _backpackHiddenForJetpack = true;
+                    if (_backpack != null) _backpack.gameObject.SetActive(false);
+                    if (_hotte != null) _hotte.gameObject.SetActive(false);
+                }
+            }
+            else
+            {
+                RestoreBackpackAfterJetpack();
+            }
+        }
+
+        private void RestoreBackpackAfterJetpack()
+        {
+            if (!_backpackHiddenForJetpack) return;
+            _backpackHiddenForJetpack = false;
+            if (_backpack != null) _backpack.gameObject.SetActive(true);
+            if (_hotte != null) _hotte.gameObject.SetActive(true);
+        }
+
         /// <summary>Esquive penchée : ressort vers l'inclinaison de la vitesse latérale.</summary>
         private void ApplyLean(ref Pose pose, float dt)
         {
+            bool riding = State == HeroAnimState.HoverRide
+                || State == HeroAnimState.JetFly;
             bool dodging = State == HeroAnimState.Run || State == HeroAnimState.Jump
                 || State == HeroAnimState.Slide || State == HeroAnimState.FastRun
-                || State == HeroAnimState.Roll;
+                || State == HeroAnimState.Roll || riding;
             // Se pencher DANS le déplacement (rotation Z négative = haut vers +X).
-            float target = dodging ? Mathf.Clamp(-_lateralVel * 3.4f, -17f, 17f) : 0f;
+            // En véhicule, lean réduit : le véhicule roule déjà sous le
+            // héros (suivi partiel dans ComputePose), le buste reste
+            // plus vertical que l'engin comme un vrai pilote — avant,
+            // aucun lean : board incliné à 22°, héros raide vertical,
+            // chevilles « cassées » et contact pied/deck illisible.
+            float target = dodging
+                ? Mathf.Clamp(-_lateralVel * (riding ? 1.9f : 3.4f), -17f, 17f)
+                : 0f;
             float accel = (target - _lean) * 95f - _leanVelocity * 11.5f;
             float springDt = Mathf.Min(dt, 0.033f); // stabilité à bas FPS
             _leanVelocity = Mathf.Clamp(_leanVelocity + accel * springDt, -220f, 220f);
@@ -1606,52 +1728,170 @@ namespace PereNoelDash
                 }
                 case HeroAnimState.HoverRide:
                 {
-                    float bob = Mathf.Sin(_globalTime * 7.5f);
+                    // Pose PAR VÉHICULE (détecté dans RefreshVehicle) :
+                    // HipsY absolu calculé pour pieds PLANTÉS sur le
+                    // deck/les repose-pieds (jambe ~0,76 de descente
+                    // hanche->semelle en pose fléchie), mains au guidon
+                    // quand il y en a un, + suivi du bob réel du
+                    // véhicule et de son roll/pitch à 55 % (le pilote
+                    // reste plus vertical que l'engin). Aucun bob
+                    // hanches autonome : il décollait les pieds.
                     float sway = Mathf.Sin(_globalTime * 3.8f);
-                    p.HipsY += 0.03f + bob * 0.025f;
-                    p.HipsX = sway * 0.025f;
-                    p.Squash = 1f + bob * 0.025f;
-                    p.Hips = new Vector3(16f + bob * 3f, -18f + sway * 5f, sway * 5f);
-                    p.Head = new Vector3(-10f, 16f - sway * 5f, -sway * 3f);
-                    p.ArmL = new Vector3(-18f + sway * 10f, 0f, -86f + bob * 8f);
-                    p.ArmR = new Vector3(24f - sway * 10f, 0f, 72f - bob * 8f);
-                    p.ForearmL = new Vector3(-24f, 0f, -12f);
-                    p.ForearmR = new Vector3(-38f, 0f, 14f);
-                    p.LegL = new Vector3(-24f, 0f, -13f);
-                    p.LegR = new Vector3(20f, 0f, 13f);
-                    p.ShinL = new Vector3(30f + bob * 5f, 0f, 0f);
-                    p.ShinR = new Vector3(24f - bob * 5f, 0f, 0f);
-                    p.Accessory = new Vector3(34f + bob * 6f, sway * 8f, sway * 10f);
+                    float bob = Mathf.Sin(_globalTime * 7.5f);
+                    p.Squash = 1f + bob * 0.012f;
+                    p.Accessory = new Vector3(36f + bob * 5f, sway * 8f, sway * 10f);
                     p.Beard = new Vector3(20f, 0f, sway * 5f);
                     p.Hat = new Vector3(-12f, 0f, -sway * 5f);
                     p.Hotte = new Vector3(-8f, sway * 5f, sway * 6f);
-                    p.HairTail = new Vector3(36f, sway * 8f, sway * 12f);
+                    p.HairTail = new Vector3(38f, sway * 8f, sway * 12f);
                     p.Backpack = new Vector3(-6f, sway * 5f, sway * 6f);
+                    switch (_vehicle)
+                    {
+                        case VehicleKind.Scooter:
+                            // Deck dessus 0,27, patins z=+0,14/-0,22,
+                            // poignées y=1,14 z=0,40 x=±0,26.
+                            p.HipsY = 1.02f;
+                            p.Hips = new Vector3(11f, -6f, sway * 2.5f);
+                            p.Head = new Vector3(-7f, 5f, -sway * 1.5f);
+                            p.ArmL = new Vector3(-37f, 0f, 7f);
+                            p.ArmR = new Vector3(-37f, 0f, -7f);
+                            p.ForearmL = new Vector3(-27f, 0f, -6f);
+                            p.ForearmR = new Vector3(-27f, 0f, 6f);
+                            p.LegL = new Vector3(-26f, 0f, 6f);
+                            p.LegR = new Vector3(16f, 0f, -6f);
+                            p.ShinL = new Vector3(30f, 0f, 0f);
+                            p.ShinR = new Vector3(6f, 0f, 0f);
+                            break;
+                        case VehicleKind.Skate:
+                            // Deck dessus 0,24, stance de skate buste
+                            // tourné, bras d'équilibre, pieds décalés.
+                            p.HipsY = 0.98f;
+                            p.Hips = new Vector3(14f, -26f + sway * 4f, sway * 4f);
+                            p.Head = new Vector3(-8f, 21f - sway * 4f, -sway * 2f);
+                            p.ArmL = new Vector3(-16f + sway * 9f, 0f, -84f + bob * 6f);
+                            p.ArmR = new Vector3(22f - sway * 9f, 0f, 74f - bob * 6f);
+                            p.ForearmL = new Vector3(-22f, 0f, -12f);
+                            p.ForearmR = new Vector3(-34f, 0f, 14f);
+                            p.LegL = new Vector3(-30f, 0f, 5f);
+                            p.LegR = new Vector3(18f, 0f, -5f);
+                            p.ShinL = new Vector3(36f, 0f, 0f);
+                            p.ShinR = new Vector3(8f, 0f, 0f);
+                            break;
+                        case VehicleKind.Moto:
+                            // Assis astride : selle dessus 0,75,
+                            // repose-pieds y=0,43 x=±0,34, poignées
+                            // y=0,89 z=0,39. Cuisses écartées autour
+                            // du réservoir, buste penché au guidon.
+                            p.HipsY = 0.99f;
+                            p.Hips = new Vector3(17f, sway * 2f, sway * 2f);
+                            p.Head = new Vector3(-11f, -sway * 2f, -sway * 1.5f);
+                            p.ArmL = new Vector3(-41f, 0f, 5f);
+                            p.ArmR = new Vector3(-41f, 0f, -5f);
+                            p.ForearmL = new Vector3(-17f, 0f, -5f);
+                            p.ForearmR = new Vector3(-17f, 0f, 5f);
+                            p.LegL = new Vector3(-58f, 0f, -16f);
+                            p.LegR = new Vector3(-58f, 0f, 16f);
+                            p.ShinL = new Vector3(88f, 0f, 0f);
+                            p.ShinR = new Vector3(88f, 0f, 0f);
+                            break;
+                        default:
+                            // Hoverboard (PlayerController) : racine
+                            // joueur soulevée +0,30, deck dessus à
+                            // -0,095 dans le repère héros, patins
+                            // diagonaux z=±0,34. Avant : hanches +0,03
+                            // et pied arrière 0,10 plus haut que
+                            // l'avant — flottement net au-dessus du
+                            // deck. Crouch planté sur les patins.
+                            p.HipsY = 0.645f;
+                            p.HipsX = sway * 0.02f;
+                            p.Hips = new Vector3(16f, -18f + sway * 5f, sway * 5f);
+                            p.Head = new Vector3(-10f, 16f - sway * 5f, -sway * 3f);
+                            p.ArmL = new Vector3(-18f + sway * 10f, 0f, -86f + bob * 7f);
+                            p.ArmR = new Vector3(24f - sway * 10f, 0f, 72f - bob * 7f);
+                            p.ForearmL = new Vector3(-24f, 0f, -12f);
+                            p.ForearmR = new Vector3(-38f, 0f, 14f);
+                            p.LegL = new Vector3(-32f, 0f, -9f);
+                            p.LegR = new Vector3(22f, 0f, 9f);
+                            p.ShinL = new Vector3(38f, 0f, 0f);
+                            p.ShinR = new Vector3(2f, 0f, 0f);
+                            break;
+                    }
+                    p.HipsY += _vehicleDeltaY;
+                    p.Hips.x += _vehiclePitchX * 0.55f;
+                    p.Hips.z += _vehicleRollZ * 0.55f;
                     break;
                 }
                 case HeroAnimState.JetFly:
                 {
-                    float bob = Mathf.Sin(_globalTime * 5.6f);
+                    // Idem par véhicule volant : héros DANS/SUR
+                    // l'avion visible en vol, jamais en l'air à côté.
                     float bank = Mathf.Sin(_globalTime * 2.9f);
-                    p.HipsY += 0.06f + bob * 0.035f;
-                    p.HipsX = bank * 0.03f;
-                    p.Squash = 1f + bob * 0.02f;
-                    p.Hips = new Vector3(10f + bob * 2f, bank * 5f, bank * 7f);
-                    p.Head = new Vector3(-14f, -bank * 6f, -bank * 4f);
-                    p.ArmL = new Vector3(-8f + bob * 6f, 0f, -104f + bank * 10f);
-                    p.ArmR = new Vector3(-8f - bob * 6f, 0f, 104f + bank * 10f);
-                    p.ForearmL = new Vector3(-10f, 0f, -18f);
-                    p.ForearmR = new Vector3(-10f, 0f, 18f);
-                    p.LegL = new Vector3(12f, 0f, -10f);
-                    p.LegR = new Vector3(16f, 0f, 10f);
-                    p.ShinL = new Vector3(14f + bob * 4f, 0f, 0f);
-                    p.ShinR = new Vector3(18f - bob * 4f, 0f, 0f);
-                    p.Accessory = new Vector3(42f + bob * 7f, bank * 9f, bank * 12f);
+                    float bob = Mathf.Sin(_globalTime * 5.6f);
+                    p.Squash = 1f + bob * 0.010f;
+                    p.Accessory = new Vector3(44f + bob * 6f, bank * 9f, bank * 12f);
                     p.Beard = new Vector3(24f, 0f, bank * 6f);
                     p.Hat = new Vector3(-14f, 0f, -bank * 6f);
                     p.Hotte = new Vector3(-10f, bank * 6f, bank * 7f);
-                    p.HairTail = new Vector3(44f, bank * 9f, bank * 14f);
+                    p.HairTail = new Vector3(46f, bank * 9f, bank * 14f);
                     p.Backpack = new Vector3(-8f, bank * 6f, bank * 7f);
+                    switch (_vehicle)
+                    {
+                        case VehicleKind.FlyingVehicle:
+                            // Assis sur la selle (dessus 0,69),
+                            // pieds marchepieds y=0,37 x=±0,35,
+                            // mains poignées latérales y=0,72.
+                            p.HipsY = 0.88f;
+                            p.Hips = new Vector3(13f, bank * 3f, bank * 4f);
+                            p.Head = new Vector3(-10f, -bank * 5f, -bank * 3f);
+                            p.ArmL = new Vector3(-27f, 0f, -11f);
+                            p.ArmR = new Vector3(-27f, 0f, 11f);
+                            p.ForearmL = new Vector3(-15f, 0f, -6f);
+                            p.ForearmR = new Vector3(-15f, 0f, 6f);
+                            p.LegL = new Vector3(-62f, 0f, -18f);
+                            p.LegR = new Vector3(-62f, 0f, 18f);
+                            p.ShinL = new Vector3(92f, 0f, 0f);
+                            p.ShinR = new Vector3(92f, 0f, 0f);
+                            break;
+                        case VehicleKind.Jetpack:
+                            // Propulsé dorsal : buste penché avant,
+                            // bras en stabilisateurs arrière, jambes
+                            // tendues jointes, flammes sous les pieds.
+                            p.HipsY = 0.85f;
+                            p.HipsX = bank * 0.025f;
+                            p.Hips = new Vector3(23f + bob * 2f, bank * 4f, bank * 5f);
+                            p.Head = new Vector3(-19f, -bank * 5f, -bank * 3f);
+                            p.ArmL = new Vector3(29f + bob * 5f, 0f, -39f + bank * 8f);
+                            p.ArmR = new Vector3(29f - bob * 5f, 0f, 39f + bank * 8f);
+                            p.ForearmL = new Vector3(-11f, 0f, -14f);
+                            p.ForearmR = new Vector3(-11f, 0f, 14f);
+                            p.LegL = new Vector3(17f, 0f, -5f);
+                            p.LegR = new Vector3(21f, 0f, 5f);
+                            p.ShinL = new Vector3(9f, 0f, 0f);
+                            p.ShinR = new Vector3(11f, 0f, 0f);
+                            break;
+                        default:
+                            // Mini-avion (PlayerController) : debout
+                            // sur les repose-pieds (dessus ~0,00),
+                            // bras en ailes. Avant : hanches +0,06
+                            // et jambes repliées, pieds ~0,10
+                            // au-dessus des repose-pieds.
+                            p.HipsY = 0.76f;
+                            p.HipsX = bank * 0.025f;
+                            p.Hips = new Vector3(10f + bob * 1.5f, bank * 5f, bank * 6f);
+                            p.Head = new Vector3(-14f, -bank * 6f, -bank * 4f);
+                            p.ArmL = new Vector3(-8f + bob * 5f, 0f, -104f + bank * 9f);
+                            p.ArmR = new Vector3(-8f - bob * 5f, 0f, 104f + bank * 9f);
+                            p.ForearmL = new Vector3(-10f, 0f, -18f);
+                            p.ForearmR = new Vector3(-10f, 0f, 18f);
+                            p.LegL = new Vector3(10f, 0f, -10f);
+                            p.LegR = new Vector3(14f, 0f, 10f);
+                            p.ShinL = new Vector3(12f, 0f, 0f);
+                            p.ShinR = new Vector3(10f, 0f, 0f);
+                            break;
+                    }
+                    p.HipsY += _vehicleDeltaY;
+                    p.Hips.x += _vehiclePitchX * 0.55f;
+                    p.Hips.z += _vehicleRollZ * 0.55f;
                     break;
                 }
                 case HeroAnimState.Land:

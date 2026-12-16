@@ -79,6 +79,7 @@ public static class Program
         SecurityGate501Tests.Run(Check);
         DevPurchaseTestTests.Run(Check);
         HeroIconMappingTests.Run(Check); // ajout P1 icônes agent 3/6
+        SuperPowerTests.Run(Check); // corrective super-pouvoirs 15s/countdown
         Console.WriteLine("----------------------------------------");
         Console.WriteLine("RÉSULTAT : " + _passed + " OK, " + _failed + " échec(s).");
         return _failed == 0 ? 0 : 1;

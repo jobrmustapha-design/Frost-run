@@ -314,6 +314,20 @@ namespace PereNoelDash
             bool face = contact == ContactKind.Front &&
                         kind != ObstacleKind.TrainRamp;
 
+            // Flanc/rampe pendant la grâce : éjection SANS consommer
+            // bouclier/véhicule et sans erreur, exactement comme sans
+            // protection (EjectedGrace plus bas). Avant, avoir un
+            // bouclier en grâce coûtait la charge + une erreur là où
+            // ne rien avoir ne coûtait rien : protection pénalisée.
+            // Le front, lui, reste fatal sans protection : la grâce
+            // seule ne sauve jamais d'un mur/train de face.
+            if (!face && state.Grace && state.SafeLaneAvailable)
+            {
+                d.Verdict = CollisionVerdict.EjectedGrace;
+                d.NeedsEject = true;
+                return d;
+            }
+
             if (state.Hoverboard || state.Shield)
             {
                 if (!state.SafeLaneAvailable)
@@ -362,6 +376,43 @@ namespace PereNoelDash
                 ? CollisionVerdict.FatalCapture
                 : CollisionVerdict.Stumbled;
             d.CountsAsError = true;
+            return d;
+        }
+
+        /// <summary>
+        /// Contact pendant un vol actif (mini-avion / jetpack /
+        /// véhicule volant), décision pure appelée par
+        /// PlayerController.RegisterHit quand IsJetFlying. En
+        /// croisière les pieds sont au-dessus de tout (aucun
+        /// recouvrement AABB) ; le contact ne peut arriver qu'au
+        /// décollage (0,85 s) et à l'atterrissage (1,25 s), phases
+        /// où le joueur ne peut ni sauter ni glisser. Le catalogue
+        /// promet « vol au-dessus des obstacles » : jamais d'erreur,
+        /// jamais de capture, jamais de charge consommée pendant
+        /// tout le vol, fin comprise. Cassable/rampe : survolé
+        /// (PassedGrace, rien détruit). Solide : éjection latérale
+        /// si une voie sûre existe (EjectedGrace, jamais traversé) ;
+        /// sans voie sûre, pas d'erreur non plus — le push-out
+        /// géométrique de TrackManager sort le héros du volume et
+        /// la montée/descente termine la sortie.
+        /// </summary>
+        public static CollisionDecision DecideFlying(ObstacleKind kind,
+            bool safeLaneAvailable)
+        {
+            CollisionDecision d;
+            d.CountsAsError = false;
+            d.ConsumeShield = false;
+            d.ConsumeHoverboard = false;
+            if (IsSolid(kind))
+            {
+                d.Verdict = CollisionVerdict.EjectedGrace;
+                d.NeedsEject = safeLaneAvailable;
+            }
+            else
+            {
+                d.Verdict = CollisionVerdict.PassedGrace;
+                d.NeedsEject = false;
+            }
             return d;
         }
 

@@ -470,11 +470,48 @@ namespace PereNoelDash
 
         // HUD
         private Text _hudScore, _hudDistance, _hudGifts, _hudStars, _hudCoins, _hudCombo;
-        private RectTransform _hudPowerUpBar;
-        private Text _hudPowerUpLabel, _hudPowerUpTime;
-        private UiGauge _hudPowerUpGauge;
-        private Image _hudPowerUpIconBg;
-        private Text _hudPowerUpGlyph;
+        // Countdown super-pouvoirs (corrective DEV) : UNE ligne par pouvoir
+        // actif simultanément (avion/véhicules compris), icône + nom +
+        // jauge + secondes en gros (15, 14, … 1, puis 0 maintenu 0,65 s).
+        // Géométrie réf. 1080 : pile x 360..904 (décalée à droite pour ne
+        // jamais recouvrir la pastille réaction héros x 16..356 y 452..556),
+        // 1re ligne y 336..412 sous le combo (bas 308), lignes de 76 + 8
+        // d'écart ; bannière/événement repoussés sous la pile si besoin
+        // (voir RefreshHudPowerUp). Ancrage haut : stable 540x960 ->
+        // 1080x2400, safe area du _safeRoot comme le reste du HUD.
+        private const float PowerRowTop = 336f;
+        private const float PowerRowHeight = 76f;
+        private const float PowerRowPitch = 84f;
+        private const float PowerRowWidth = 544f;
+        private const float PowerStackCenterX = 132f;
+        private const int PowerRowMax = 10;
+        private const float PowerZeroHoldSeconds = 0.65f;
+        private const float BannerBaseCenterY = -672f;
+        private class PowerCountdownRow
+        {
+            public RectTransform Root;
+            public Image IconBg;
+            public Text Glyph, Name, Time;
+            public UiGauge Gauge;
+            public string Key;
+            public string LastName;
+            public int LastSec = -1;
+            public bool Urgent;
+        }
+        private RectTransform _hudPowerUpStack;
+        private readonly List<PowerCountdownRow> _powerRows =
+            new List<PowerCountdownRow>(PowerRowMax);
+        private readonly Dictionary<string, UiPowerUpState> _powerStates =
+            new Dictionary<string, UiPowerUpState>();
+        private readonly Dictionary<string, float> _powerPeak =
+            new Dictionary<string, float>();
+        private readonly Dictionary<string, float> _powerZeroUntil =
+            new Dictionary<string, float>();
+        private readonly Dictionary<string, int> _powerPriority =
+            new Dictionary<string, int>();
+        private readonly HashSet<string> _powerSeen = new HashSet<string>();
+        private readonly List<UiPowerUpState> _powerList =
+            new List<UiPowerUpState>(PowerRowMax);
         private RectTransform _hudChaser;
         private Text _hudChaserLabel;
         private UiGauge _hudChaserGauge;
@@ -497,9 +534,8 @@ namespace PereNoelDash
         // change (même garde que le score). -1 = jamais affiché.
         private int _lastHudDistanceM = -1, _lastHudGifts = -1,
             _lastHudStars = -1, _lastHudCoins = -1,
-            _lastHudChargePct = -1, _lastHudPowerUpSec = -1;
-        private string _lastHudAbilityText, _lastHudPowerUpText,
-            _lastHudChaserText;
+            _lastHudChargePct = -1;
+        private string _lastHudAbilityText, _lastHudChaserText;
         private bool _lastAbilityReady;
         private float _lastDistance;
 
@@ -1172,9 +1208,11 @@ namespace PereNoelDash
         }
 
         /// <summary>
-        /// TODO-INTEGRATION gameplay : PowerUpManager peut pousser l'état du
-        /// bonus actif ici (ou brancher UiIntegration.PowerUps). Le HUD
-        /// affiche icône, nom, jauge et temps restant.
+        /// Appoint optionnel : le HUD lit déjà TOUS les pouvoirs actifs
+        /// (PowerUpManager.GetActiveAt + timers PlayerController, avion
+        /// compris) et affiche un countdown par pouvoir. Un état poussé
+        /// ici (ou via UiIntegration.PowerUps) s'ajoute en ligne
+        /// supplémentaire s'il ne duplique pas un pouvoir déjà affiché.
         /// </summary>
         public void NotifyPowerUp(UiPowerUpState state)
         {
@@ -1289,8 +1327,9 @@ namespace PereNoelDash
             _lastCombo = -1;
             _lastHudDistanceM = -1; _lastHudGifts = -1;
             _lastHudStars = -1; _lastHudCoins = -1;
-            _lastHudChargePct = -1; _lastHudPowerUpSec = -1;
-            _lastHudAbilityText = null; _lastHudPowerUpText = null;
+            _lastHudChargePct = -1;
+            _lastHudAbilityText = null;
+            ClearPowerCountdown();
             _lastHudChaserText = null;
             BuildScreens();
             ShowScreen(restore);
@@ -6120,28 +6159,16 @@ namespace PereNoelDash
             _comboGroup = PriorityGroup(_hudComboBadge);
             _hudComboBadge.gameObject.SetActive(false);
 
-            // Bonus actif : icône + nom + jauge + temps restant (haut-centre).
-            _hudPowerUpBar = UiFactory.FrozenGlassPanel(screen, "PowerUpBar",
-                0.5f, 1f, 0f, -392f, 580f, 104f, 52);
-            RectTransform powerIcon = UiFactory.Rect(_hudPowerUpBar, "PowerIcon",
-                0f, 0.5f, 62f, 0f, 84f, 84f);
-            _hudPowerUpIconBg = powerIcon.gameObject.AddComponent<Image>();
-            _hudPowerUpIconBg.sprite = UiFactory.CircleSprite();
-            _hudPowerUpIconBg.color = DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.35f);
-            _hudPowerUpIconBg.raycastTarget = false;
-            _hudPowerUpGlyph = UiFactory.Label(powerIcon, "PowerGlyph", "★", 48, DesignSystem.SoftWhite);
-            UiFactory.AddShadow(_hudPowerUpGlyph, 0f, -3f, 0.45f);
-            _hudPowerUpLabel = UiFactory.LabelAt(_hudPowerUpBar, "PowerName", string.Empty, 38,
-                DesignSystem.SoftWhite, 0f, 1f, 124f, -16f, 320f, 50f, TextAnchor.MiddleLeft);
-            UiFactory.FitText(_hudPowerUpLabel, 26);
-            UiFactory.AddShadow(_hudPowerUpLabel, 0f, -3f, 0.45f);
-            _hudPowerUpGauge = UiFactory.ProgressBar(_hudPowerUpBar, "PowerGauge",
-                DesignSystem.ElectricCyan, 0f, 0f, 289f, 26f, 330f, 22f);
-            _hudPowerUpTime = UiFactory.LabelAt(_hudPowerUpBar, "PowerTime", string.Empty, 42,
-                DesignSystem.PremiumGold, 1f, 0.5f, -28f, 0f, 110f, 64f, TextAnchor.MiddleRight);
-            UiFactory.AddShadow(_hudPowerUpTime, 0f, -3f, 0.45f);
-            _powerUpGroup = PriorityGroup(_hudPowerUpBar);
-            _hudPowerUpBar.gameObject.SetActive(false);
+            // Countdown super-pouvoirs : pile de lignes (une par pouvoir
+            // actif, voir champs PowerRow*). Lignes pré-construites
+            // inactives : zéro création pendant la course.
+            _hudPowerUpStack = UiFactory.Rect(screen, "PowerUpCountdownStack",
+                0.5f, 1f, PowerStackCenterX, -PowerRowTop, PowerRowWidth, 0f);
+            _powerUpGroup = PriorityGroup(_hudPowerUpStack);
+            _powerRows.Clear();
+            for (int i = 0; i < PowerRowMax; i++)
+                _powerRows.Add(BuildPowerCountdownRow(_hudPowerUpStack, i));
+            _hudPowerUpStack.gameObject.SetActive(false);
 
             // Indicateur de poursuite (bas-gauche) : alerte + proximité.
             _hudChaser = UiFactory.Rect(screen, "ChaserIndicator", 0f, 0f, 292f, 158f, 540f, 118f);
@@ -6330,7 +6357,11 @@ namespace PereNoelDash
             }
 
             // Bannière de zone tous les 500 m.
-            if (distance < _lastDistance - 1f) _lastZone = 0; // nouvelle course
+            if (distance < _lastDistance - 1f)
+            {
+                _lastZone = 0; // nouvelle course
+                ClearPowerCountdown();
+            }
             _lastDistance = distance;
             int zone = Mathf.FloorToInt(distance / 500f);
             if (_current == GameState.Playing && zone > _lastZone && zone >= 1)
@@ -6368,55 +6399,219 @@ namespace PereNoelDash
             }
         }
 
-        /// <summary>Bonus actif : provider gameplay, sinon poussé, sinon PlayerController.</summary>
-        private UiPowerUpState ResolvePowerUp()
+        /// <summary>Une ligne countdown : icône + nom + jauge + secondes.</summary>
+        private PowerCountdownRow BuildPowerCountdownRow(RectTransform stack, int index)
         {
+            RectTransform bar = UiFactory.FrozenGlassPanel(stack,
+                "PowerCountdown" + index, 0.5f, 1f, 0f,
+                -(PowerRowHeight * 0.5f + index * PowerRowPitch),
+                PowerRowWidth, PowerRowHeight, 38);
+            RectTransform icon = UiFactory.Rect(bar, "PowerIcon",
+                0f, 0.5f, 40f, 4f, 62f, 62f);
+            var row = new PowerCountdownRow { Root = bar };
+            row.IconBg = icon.gameObject.AddComponent<Image>();
+            row.IconBg.sprite = UiFactory.CircleSprite();
+            row.IconBg.color = DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.40f);
+            row.IconBg.raycastTarget = false;
+            row.Glyph = UiFactory.Label(icon, "PowerGlyph", "★", 38, DesignSystem.SoftWhite);
+            UiFactory.AddShadow(row.Glyph, 0f, -3f, 0.45f);
+            row.Name = UiFactory.LabelAt(bar, "PowerName", string.Empty, 36,
+                DesignSystem.SoftWhite, 0f, 1f, 84f, -8f, 292f, 44f,
+                TextAnchor.MiddleLeft);
+            UiFactory.FitText(row.Name, 24);
+            UiFactory.AddShadow(row.Name, 0f, -3f, 0.45f);
+            row.Gauge = UiFactory.ProgressBar(bar, "PowerGauge",
+                DesignSystem.ElectricCyan, 0f, 0f, 230f, 14f, 292f, 16f);
+            // Secondes en GROS (56, police bouton) : lisibles en course,
+            // boîte réservée 132 de large, jamais sur le nom (fin 376).
+            row.Time = UiFactory.LabelAt(bar, "PowerTime", string.Empty, 56,
+                DesignSystem.PremiumGold, 1f, 0.5f, -16f, 0f, 132f, 68f,
+                TextAnchor.MiddleRight);
+            UiFactory.ApplyButtonFont(row.Time);
+            UiFactory.AddShadow(row.Time, 0f, -3f, 0.45f);
+            bar.gameObject.SetActive(false);
+            return row;
+        }
+
+        private void ClearPowerCountdown()
+        {
+            _powerPeak.Clear();
+            _powerZeroUntil.Clear();
+            _powerSeen.Clear();
+            _powerList.Clear();
+        }
+
+        /// <summary>
+        /// Ajoute/fusionne un pouvoir actif dans la collecte du frame.
+        /// Même clé vue deux fois (manager + timer joueur) : on garde le
+        /// temps restant le plus long, jamais un doublon de ligne.
+        /// </summary>
+        private void UpsertPowerCountdown(string key, string glyph,
+            string nameFr, string nameEn, Color color,
+            float remaining, float duration, int priority)
+        {
+            if (string.IsNullOrEmpty(key) || remaining <= 0.001f) return;
+            UiPowerUpState state;
+            if (!_powerStates.TryGetValue(key, out state))
+            {
+                state = new UiPowerUpState { Key = key };
+                _powerStates[key] = state;
+            }
+            if (_powerSeen.Contains(key))
+            {
+                state.RemainingSeconds = Mathf.Max(state.RemainingSeconds, remaining);
+                state.DurationSeconds = Mathf.Max(state.DurationSeconds, duration);
+            }
+            else
+            {
+                _powerSeen.Add(key);
+                state.Glyph = glyph;
+                state.NameFr = nameFr;
+                state.NameEn = nameEn;
+                state.Color = color;
+                state.RemainingSeconds = remaining;
+                state.DurationSeconds = Mathf.Max(duration, remaining);
+                _powerPriority[key] = priority;
+                _powerZeroUntil.Remove(key);
+            }
+            float peak;
+            _powerPeak.TryGetValue(key, out peak);
+            _powerPeak[key] = Mathf.Max(peak,
+                Mathf.Max(state.RemainingSeconds, state.DurationSeconds));
+        }
+
+        private void UpsertFrostPower(FrostPowerUpType type, float remaining,
+            float duration, int priority)
+        {
+            if (type == FrostPowerUpType.None
+                || type == FrostPowerUpType.MysteryGift
+                || type == FrostPowerUpType.Resurrection) return;
+            UpsertPowerCountdown(type.ToString(), FrostPowerUpGlyph(type),
+                PowerUpManager.DisplayNameFr(type),
+                PowerUpManager.DisplayNameEn(type),
+                PowerUpManager.IconColor(type), remaining, duration, priority);
+        }
+
+        private static bool IsVehiclePower(FrostPowerUpType type)
+        {
+            switch (type)
+            {
+                case FrostPowerUpType.Hoverboard:
+                case FrostPowerUpType.JetpackPlane:
+                case FrostPowerUpType.Scooter:
+                case FrostPowerUpType.Skate:
+                case FrostPowerUpType.Moto:
+                case FrostPowerUpType.FlyingVehicle:
+                case FrostPowerUpType.Jetpack:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// Collecte TOUS les pouvoirs actifs : énumération complète du
+        /// PowerUpManager (GetActiveAt, avion compris), fusionnée avec les
+        /// timers PlayerController (pouvoir héros bouclier/aimant/dash et
+        /// prolongations véhicule), puis provider/poussé en appoint.
+        /// Résurrection (charge, pas de timer) et cadeau mystère
+        /// (instantané) n'ont pas de countdown, par nature.
+        /// </summary>
+        private void CollectPowerCountdowns()
+        {
+            _powerSeen.Clear();
+            PowerUpManager powerUps = PowerUpManager.Instance;
+            if (powerUps != null)
+            {
+                for (int i = 0; i < powerUps.ActiveCount; i++)
+                {
+                    FrostPowerUpType type;
+                    float remaining, duration;
+                    if (powerUps.GetActiveAt(i, out type, out remaining, out duration))
+                        UpsertFrostPower(type, remaining, duration,
+                            IsVehiclePower(type) ? 0 : 1);
+                }
+            }
+            if (_game != null && _game.Player != null)
+            {
+                PlayerController player = _game.Player;
+                // Timers fusionnés max(manager, joueur) par les getters :
+                // couvre le pouvoir héros (bouclier Niko/Arsalan, aimant
+                // Zia/Elaphe) même sans ramassage du même type.
+                UpsertFrostPower(FrostPowerUpType.IceShield,
+                    player.ShieldRemaining, player.ShieldRemaining, 1);
+                UpsertFrostPower(FrostPowerUpType.Magnet,
+                    player.MagnetRemaining, player.MagnetRemaining, 1);
+                UpsertFrostPower(FrostPowerUpType.SuperJump,
+                    player.BootsRemaining, player.BootsRemaining, 1);
+                UpsertFrostPower(FrostPowerUpType.ScoreX2,
+                    player.ScoreX2Remaining, player.ScoreX2Remaining, 1);
+                UpsertFrostPower(FrostPowerUpType.ChristmasRocket,
+                    player.RocketRemaining, player.RocketRemaining, 1);
+                UpsertFrostPower(FrostPowerUpType.Invincibility,
+                    player.InvincibilityRemaining, player.InvincibilityRemaining, 1);
+                UpsertFrostPower(FrostPowerUpType.Hoverboard,
+                    player.HoverboardRemaining, player.HoverboardRemaining, 0);
+                // Avion / véhicule volant / jetpack : le type RÉELLEMENT
+                // piloté, avec son timer joueur (prolongé en vol).
+                if (player.FlightVehicleType != FrostPowerUpType.None)
+                    UpsertFrostPower(player.FlightVehicleType,
+                        player.JetRemaining, player.JetRemaining, 0);
+                if (player.GroundVehicleType != FrostPowerUpType.None)
+                    UpsertFrostPower(player.GroundVehicleType,
+                        player.GroundVehicleRemaining,
+                        player.GroundVehicleRemaining, 0);
+                UpsertFrostPower(FrostPowerUpType.DoubleJump,
+                    player.DoubleJumpRemaining, player.DoubleJumpRemaining, 1);
+                UpsertFrostPower(FrostPowerUpType.SlowTime,
+                    player.SlowTimeRemaining, player.SlowTimeRemaining, 1);
+                UpsertFrostPower(FrostPowerUpType.Turbo,
+                    player.TurboRemaining, player.TurboRemaining, 1);
+                // Dash/sprint héros (Amira/Elaphe) : hors PowerUpManager.
+                if (player.SprintRemaining > 0.001f)
+                {
+                    UiCharacterInfo hero = SelectedCharacter();
+                    UpsertPowerCountdown("hero_sprint",
+                        hero != null ? hero.PowerGlyph : "»",
+                        hero != null ? hero.PowerNameFr : "Dash",
+                        hero != null ? hero.PowerNameEn : "Dash",
+                        hero != null ? hero.AccentColor : DesignSystem.CoralRed,
+                        player.SprintRemaining, player.SprintRemaining, 1);
+                }
+            }
+            // Appoint : provider branché / état poussé, sans doublon si le
+            // même pouvoir est déjà collecté (clé type ou id catalogue).
+            UiPowerUpState extra = null;
             if (UiIntegration.PowerUps != null)
             {
                 try
                 {
                     UiPowerUpState provided;
-                    if (UiIntegration.PowerUps.TryGetActivePowerUp(out provided) && provided != null)
-                        return provided;
+                    if (UiIntegration.PowerUps.TryGetActivePowerUp(out provided)
+                        && provided != null && provided.RemainingSeconds > 0.001f)
+                        extra = provided;
                 }
-                catch { /* repli ci-dessous */ }
+                catch { /* appoint seulement */ }
             }
-            if (_pushedPowerUp != null && Time.unscaledTime < _pushedPowerUpUntil)
+            if (extra == null && _pushedPowerUp != null
+                && Time.unscaledTime < _pushedPowerUpUntil)
             {
-                _pushedPowerUp.RemainingSeconds = Mathf.Max(0f, _pushedPowerUpUntil - Time.unscaledTime);
-                return _pushedPowerUp;
+                _pushedPowerUp.RemainingSeconds =
+                    Mathf.Max(0f, _pushedPowerUpUntil - Time.unscaledTime);
+                extra = _pushedPowerUp;
             }
-            // PowerUpManager réel (agent gameplay) : type principal actif.
-            PowerUpManager powerUps = PowerUpManager.Instance;
-            if (powerUps != null && powerUps.PrimaryType != FrostPowerUpType.None
-                && powerUps.PrimaryRemaining > 0.05f)
+            if (extra != null && !string.IsNullOrEmpty(extra.Key))
             {
-                FrostPowerUpType type = powerUps.PrimaryType;
-                return new UiPowerUpState
-                {
-                    Key = type.ToString(),
-                    Glyph = FrostPowerUpGlyph(type),
-                    NameFr = PowerUpManager.DisplayNameFr(type),
-                    NameEn = PowerUpManager.DisplayNameEn(type),
-                    Color = PowerUpManager.IconColor(type),
-                    RemainingSeconds = powerUps.PrimaryRemaining,
-                    DurationSeconds = Mathf.Max(powerUps.PrimaryDuration, powerUps.PrimaryRemaining),
-                };
+                bool duplicate = false;
+                foreach (string seen in _powerSeen)
+                    if (string.Equals(seen, extra.Key,
+                            StringComparison.OrdinalIgnoreCase))
+                    { duplicate = true; break; }
+                if (!duplicate)
+                    UpsertPowerCountdown(extra.Key, extra.Glyph,
+                        extra.NameFr, extra.NameEn, extra.Color,
+                        extra.RemainingSeconds, extra.DurationSeconds, 2);
             }
-            if (_game == null || _game.Player == null) return null;
-            PlayerController player = _game.Player;
-            UiPowerUpState best = null;
-            best = BetterPowerUp(best, "boots", "»", "powerup_boots", DesignSystem.SuccessGreen,
-                player.BootsRemaining, 8f);
-            best = BetterPowerUp(best, "score_x2", "x2", "powerup_score_x2", DesignSystem.PremiumGold,
-                player.ScoreX2Remaining, 10f);
-            best = BetterPowerUp(best, "shield", "◇", "powerup_shield", DesignSystem.ElectricCyan,
-                player.ShieldRemaining, 12f);
-            best = BetterPowerUp(best, "magnet", "U", "powerup_magnet", DesignSystem.Hex(0xFF4FD8),
-                player.MagnetRemaining, 8f);
-            best = BetterPowerUp(best, "sprint", "»", "powerup_sprint", DesignSystem.CoralRed,
-                player.SprintRemaining, 4f);
-            return best;
         }
 
         private static string FrostPowerUpGlyph(FrostPowerUpType type)
@@ -6432,54 +6627,150 @@ namespace PereNoelDash
                 case FrostPowerUpType.Invincibility: return "★";
                 case FrostPowerUpType.Hoverboard: return "≋";
                 case FrostPowerUpType.JetpackPlane: return "✈";
+                case FrostPowerUpType.Scooter: return "◉";
+                case FrostPowerUpType.Skate: return "≋";
+                case FrostPowerUpType.Moto: return "⬢";
+                case FrostPowerUpType.FlyingVehicle: return "✈";
+                case FrostPowerUpType.Jetpack: return "▲";
+                case FrostPowerUpType.DoubleJump: return "↑";
+                case FrostPowerUpType.SlowTime: return "●";
+                case FrostPowerUpType.Resurrection: return "♥";
+                case FrostPowerUpType.Turbo: return "»";
                 default: return "★";
             }
         }
 
-        private static UiPowerUpState BetterPowerUp(UiPowerUpState current, string key, string glyph,
-            string nameKey, Color color, float remaining, float duration)
-        {
-            if (remaining <= 0.05f) return current;
-            // Durée prolongée par les améliorations boutique (+15 %/niveau).
-            float upgradedDuration = duration * (1f + 0.15f * UiIntegration.UpgradeLevel(key));
-            var candidate = new UiPowerUpState
-            {
-                Key = key,
-                Glyph = glyph,
-                NameFr = Localization.T(nameKey),
-                NameEn = Localization.T(nameKey),
-                Color = color,
-                RemainingSeconds = remaining,
-                DurationSeconds = Mathf.Max(upgradedDuration, remaining),
-            };
-            if (current == null || candidate.Ratio01 > current.Ratio01) return candidate;
-            return current;
-        }
-
+        /// <summary>
+        /// Affiche la pile countdown : véhicules d'abord (avion toujours
+        /// visible), puis fin la plus proche. Secondes = plafond du temps
+        /// restant (15,0 -> « 15s », …, 0,2 -> « 1s »), puis « 0s »
+        /// maintenu 0,65 s à l'expiration/consommation avant disparition.
+        /// Bannière zone et bannière événement sont repoussées sous la
+        /// pile : aucun chevauchement, quelle que soit la taille d'écran
+        /// (ancrage haut + safe area, comme le reste du HUD).
+        /// </summary>
         private void RefreshHudPowerUp()
         {
-            if (_hudPowerUpBar == null) return;
-            UiPowerUpState state = _current == GameState.Playing ? ResolvePowerUp() : null;
-            _hudPowerUpBar.gameObject.SetActive(state != null);
-            if (state == null) return;
-            if (_hudPowerUpGlyph != null) _hudPowerUpGlyph.text = state.Glyph;
-            if (_hudPowerUpIconBg != null)
-                _hudPowerUpIconBg.color = DesignSystem.WithAlpha(state.Color, 0.40f);
-            if (_hudPowerUpLabel != null && state.Name != _lastHudPowerUpText)
+            if (_hudPowerUpStack == null) return;
+            _powerList.Clear();
+            if (_current == GameState.Playing)
             {
-                _lastHudPowerUpText = state.Name;
-                _hudPowerUpLabel.text = state.Name;
+                CollectPowerCountdowns();
+                float now = Time.unscaledTime;
+                foreach (KeyValuePair<string, UiPowerUpState> pair in _powerStates)
+                {
+                    UiPowerUpState state = pair.Value;
+                    if (_powerSeen.Contains(pair.Key))
+                    {
+                        _powerList.Add(state);
+                        continue;
+                    }
+                    float peak;
+                    if (!_powerPeak.TryGetValue(pair.Key, out peak) || peak <= 0f)
+                        continue;
+                    float zeroUntil;
+                    if (!_powerZeroUntil.TryGetValue(pair.Key, out zeroUntil))
+                    {
+                        // Vient d'expirer (ou d'être consommé) : montrer 0.
+                        zeroUntil = now + PowerZeroHoldSeconds;
+                        _powerZeroUntil[pair.Key] = zeroUntil;
+                    }
+                    if (now < zeroUntil)
+                    {
+                        state.RemainingSeconds = 0f;
+                        _powerList.Add(state);
+                    }
+                    else
+                    {
+                        _powerPeak.Remove(pair.Key);
+                        _powerZeroUntil.Remove(pair.Key);
+                    }
+                }
+                _powerList.Sort((a, b) =>
+                {
+                    int pa, pb;
+                    _powerPriority.TryGetValue(a.Key, out pa);
+                    _powerPriority.TryGetValue(b.Key, out pb);
+                    if (pa != pb) return pa.CompareTo(pb);
+                    return a.RemainingSeconds.CompareTo(b.RemainingSeconds);
+                });
             }
-            if (_hudPowerUpGauge != null)
+            else
             {
-                _hudPowerUpGauge.SetColor(state.Color);
-                _hudPowerUpGauge.Set01(state.Ratio01, instant: true);
+                ClearPowerCountdown();
             }
-            int powerUpSec = Mathf.CeilToInt(state.RemainingSeconds);
-            if (_hudPowerUpTime != null && powerUpSec != _lastHudPowerUpSec)
+
+            int shown = Mathf.Min(_powerList.Count, _powerRows.Count);
+            _hudPowerUpStack.gameObject.SetActive(shown > 0);
+            for (int i = 0; i < _powerRows.Count; i++)
             {
-                _lastHudPowerUpSec = powerUpSec;
-                _hudPowerUpTime.text = powerUpSec + "s";
+                PowerCountdownRow row = _powerRows[i];
+                if (i >= shown)
+                {
+                    row.Root.gameObject.SetActive(false);
+                    row.Key = null;
+                    row.LastSec = -1;
+                    row.LastName = null;
+                    continue;
+                }
+                UiPowerUpState state = _powerList[i];
+                row.Root.gameObject.SetActive(true);
+                row.Root.anchoredPosition = new Vector2(0f,
+                    -(PowerRowHeight * 0.5f + i * PowerRowPitch));
+                if (row.Key != state.Key)
+                {
+                    row.Key = state.Key;
+                    row.LastSec = -1;
+                    row.LastName = null;
+                    row.Glyph.text = state.Glyph;
+                    row.IconBg.color =
+                        DesignSystem.WithAlpha(state.Color, 0.40f);
+                    row.Gauge.SetColor(state.Color);
+                }
+                if (row.LastName != state.Name)
+                {
+                    row.LastName = state.Name;
+                    row.Name.text = state.Name;
+                }
+                float peak;
+                _powerPeak.TryGetValue(state.Key, out peak);
+                row.Gauge.Set01(peak > 0.01f
+                    ? Mathf.Clamp01(state.RemainingSeconds / peak) : 0f,
+                    instant: true);
+                int sec = Mathf.CeilToInt(Mathf.Max(0f, state.RemainingSeconds));
+                if (sec != row.LastSec)
+                {
+                    row.LastSec = sec;
+                    row.Time.text = sec + "s";
+                }
+                bool urgent = sec <= 3;
+                if (urgent != row.Urgent)
+                {
+                    row.Urgent = urgent;
+                    row.Time.color = urgent
+                        ? DesignSystem.CoralRed : DesignSystem.PremiumGold;
+                }
+            }
+
+            // Bannière/événement sous la pile (base -672 inchangée si la
+            // pile tient au-dessus, cas 1-2 pouvoirs).
+            float stackBottom = shown > 0
+                ? PowerRowTop + shown * PowerRowHeight
+                    + (shown - 1) * (PowerRowPitch - PowerRowHeight)
+                : 0f;
+            if (_banner != null)
+            {
+                float centerY = -Mathf.Max(-BannerBaseCenterY,
+                    stackBottom + 16f + 56f);
+                _banner.anchoredPosition =
+                    new Vector2(_banner.anchoredPosition.x, centerY);
+            }
+            if (_eventBanner != null)
+            {
+                float centerY = -Mathf.Max(-BannerBaseCenterY,
+                    stackBottom + 16f + 70f);
+                _eventBanner.anchoredPosition =
+                    new Vector2(_eventBanner.anchoredPosition.x, centerY);
             }
         }
 
@@ -6551,7 +6842,9 @@ namespace PereNoelDash
         private void ApplyHudPriority()
         {
             float combo = _chaserCritical ? 0.30f : _chaserNear ? 0.65f : 1f;
-            float powerUp = _chaserCritical ? 0.45f : _chaserNear ? 0.80f : 1f;
+            // Countdown pouvoirs : quasi pleine opacité même en alerte
+            // critique (exigence Mustapha : secondes toujours lisibles).
+            float powerUp = _chaserCritical ? 0.92f : 1f;
             float phrase = _chaserCritical ? 0.15f : _chaserNear ? 0.70f : 1f;
             float banner = _bannerUrgent ? 1f
                 : _chaserCritical ? 0.30f : _chaserNear ? 0.80f : 1f;

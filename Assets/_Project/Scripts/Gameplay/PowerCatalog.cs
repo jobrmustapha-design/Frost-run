@@ -80,6 +80,12 @@ namespace PereNoelDash
     public static class PowerCatalog
     {
         public const int MaxLevel = 5;
+        /// <summary>Durée de base de TOUS les véhicules (trottinette,
+        /// hoverboard, skate, moto, véhicule volant, mini-avion,
+        /// jetpack) : 15 s, countdown HUD 15..0 (demande Mustapha,
+        /// corrective DEV super-pouvoirs). Les améliorations boutique
+        /// ajoutent ensuite +15 %/niveau comme le reste du catalogue.</summary>
+        public const float VehicleDurationSeconds = 15f;
         /// <summary>+15 % de durée par niveau (règle historique boutique).</summary>
         public const float DurationBonusPerLevel = 0.15f;
         /// <summary>Grille de prix historique (étoiles), niveaux 0-&gt;1 .. 4-&gt;5.</summary>
@@ -116,7 +122,7 @@ namespace PereNoelDash
                 DescFr = "Vitesse + protection contre un crash. Saut et glissade libres, changements de voie plus vifs.",
                 DescEn = "Speed + one-crash protection. Jump and slide freely, snappier lane changes.",
                 Effects = PowerEffect.Acceleration | PowerEffect.AbsorbCrash,
-                BaseDuration = 8f, BaseUses = 1, CostScale = 1.2f,
+                BaseDuration = VehicleDurationSeconds, BaseUses = 1, CostScale = 1.2f,
                 UnlockDistance = 0f, SpawnWeight = 6,
                 FrostType = FrostScooter, EffectWired = true,
             },
@@ -127,7 +133,7 @@ namespace PereNoelDash
                 DescFr = "Planche volante : vitesse et protection contre un crash.",
                 DescEn = "Flying board: speed and one-crash protection.",
                 Effects = PowerEffect.Acceleration | PowerEffect.AbsorbCrash,
-                BaseDuration = 10f, BaseUses = 1, CostScale = 1.2f,
+                BaseDuration = VehicleDurationSeconds, BaseUses = 1, CostScale = 1.2f,
                 UnlockDistance = 0f, SpawnWeight = 7,
                 FrostType = FrostHoverboard, EffectWired = true,
             },
@@ -139,7 +145,7 @@ namespace PereNoelDash
                 DescEn = "Speed, one-crash protection and double jump while riding.",
                 Effects = PowerEffect.Acceleration | PowerEffect.AbsorbCrash |
                     PowerEffect.DoubleJump,
-                BaseDuration = 7f, BaseUses = 1, CostScale = 1.2f,
+                BaseDuration = VehicleDurationSeconds, BaseUses = 1, CostScale = 1.2f,
                 UnlockDistance = 300f, SpawnWeight = 5,
                 FrostType = FrostSkate, EffectWired = true,
             },
@@ -150,7 +156,7 @@ namespace PereNoelDash
                 DescFr = "La plus rapide des protections : encaisse un crash (deux dès le niveau 3).",
                 DescEn = "Fastest protection: absorbs one crash (two from level 3).",
                 Effects = PowerEffect.Acceleration | PowerEffect.AbsorbCrash,
-                BaseDuration = 6f, BaseUses = 1, ExtraUseAtLevel1 = 3,
+                BaseDuration = VehicleDurationSeconds, BaseUses = 1, ExtraUseAtLevel1 = 3,
                 CostScale = 1.5f, UnlockDistance = 800f, SpawnWeight = 4,
                 FrostType = FrostMoto, EffectWired = true,
             },
@@ -161,7 +167,7 @@ namespace PereNoelDash
                 DescFr = "Vol bas et long au-dessus des obstacles, pièces en hauteur.",
                 DescEn = "Long low flight above obstacles, coins up high.",
                 Effects = PowerEffect.Flight | PowerEffect.Acceleration,
-                BaseDuration = 10f, BaseUses = 1, CostScale = 1.5f,
+                BaseDuration = VehicleDurationSeconds, BaseUses = 1, CostScale = 1.5f,
                 UnlockDistance = 1200f, SpawnWeight = 4,
                 FrostType = FrostFlyingVehicle, EffectWired = true,
             },
@@ -172,7 +178,7 @@ namespace PereNoelDash
                 DescFr = "Vol au-dessus de la piste et des trains, lignes de pièces en hauteur.",
                 DescEn = "Fly above the track and trains, coin lines up high.",
                 Effects = PowerEffect.Flight | PowerEffect.Acceleration,
-                BaseDuration = 8f, BaseUses = 1, CostScale = 1.2f,
+                BaseDuration = VehicleDurationSeconds, BaseUses = 1, CostScale = 1.2f,
                 UnlockDistance = 0f, SpawnWeight = 5,
                 FrostType = FrostJetpackPlane, EffectWired = true,
             },
@@ -183,7 +189,7 @@ namespace PereNoelDash
                 DescFr = "Propulsion dorsale : vol haut et précis entre les voies.",
                 DescEn = "Backpack thrust: high, precise flight between lanes.",
                 Effects = PowerEffect.Flight | PowerEffect.Acceleration,
-                BaseDuration = 7f, BaseUses = 1, CostScale = 1.2f,
+                BaseDuration = VehicleDurationSeconds, BaseUses = 1, CostScale = 1.2f,
                 UnlockDistance = 600f, SpawnWeight = 4,
                 FrostType = FrostJetpack, EffectWired = true,
             },
@@ -384,6 +390,51 @@ namespace PereNoelDash
             float cost = BaseUpgradeCosts[lvl] * entry.CostScale;
             // Arrondi à la dizaine pour des prix lisibles en boutique.
             return (int)Math.Round(cost / 10.0) * 10;
+        }
+
+        // ================= Timers (logique pure, testée) =================
+        // Source unique du countdown : PowerUpManager (Unity) délègue
+        // ici pour que activation / refresh / expiration / affichage
+        // entier soient prouvés par tools/logic-tests sans Unity.
+
+        /// <summary>Secondes entières affichées au HUD : ceil, jamais
+        /// négatif, NaN/infini = 0. 15,0 -> 15 ; 14,2 -> 15 ; 0,2 -> 1 ;
+        /// 0 -> 0. Le countdown descend donc 15..1 puis disparaît à 0.</summary>
+        public static int CountdownSeconds(float remaining)
+        {
+            if (!(remaining > 0f) || float.IsInfinity(remaining))
+                return 0;
+            return (int)Math.Ceiling(remaining);
+        }
+
+        /// <summary>Re-ramassage pendant l'effet : on garde le plus
+        /// long des deux, jamais d'écrasement à la baisse, NaN ignoré.</summary>
+        public static float RefreshedRemaining(float current, float granted)
+        {
+            float cur = current > 0f && !float.IsInfinity(current)
+                ? current : 0f;
+            float add = granted > 0f && !float.IsInfinity(granted)
+                ? granted : 0f;
+            return cur > add ? cur : add;
+        }
+
+        /// <summary>Un pas de timer : descend de dt (borné >= 0),
+        /// clampé à 0 exactement (fin propre, jamais négatif).</summary>
+        public static float TickRemaining(float remaining, float dt)
+        {
+            if (!(remaining > 0f) || float.IsInfinity(remaining))
+                return 0f;
+            float step = dt > 0f && !float.IsInfinity(dt) ? dt : 0f;
+            float next = remaining - step;
+            return next > 0f ? next : 0f;
+        }
+
+        /// <summary>Ratio jauge HUD 0..1, sûr si durée absente.</summary>
+        public static float Ratio01(float remaining, float duration)
+        {
+            if (!(remaining > 0f) || !(duration > 0f)) return 0f;
+            float ratio = remaining / duration;
+            return ratio > 1f ? 1f : ratio;
         }
 
         /// <summary>Coût total 0 -&gt; niveau max (transparence boutique).</summary>

@@ -37,7 +37,13 @@ namespace PereNoelDash
         {
             if (Visual == null)
             {
+                // "Visual" (types historiques) ou "V4PickupVisual"
+                // (véhicules/pouvoirs V4 construits par
+                // VehicleVisuals via CollectibleFactory) : sans ce
+                // second nom, _visualBasePos était capturé sur la
+                // racine et le reset pooling visait le mauvais nœud.
                 Transform found = transform.Find("Visual");
+                if (found == null) found = transform.Find("V4PickupVisual");
                 Visual = found != null ? found : transform;
             }
             _visualBasePos = Visual.localPosition;

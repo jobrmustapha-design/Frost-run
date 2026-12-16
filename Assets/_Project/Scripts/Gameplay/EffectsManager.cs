@@ -968,7 +968,16 @@ namespace PereNoelDash
                 TrackDefinition def = GameCatalog.Track(_gm.CurrentTrack);
                 speed01 = Mathf.InverseLerp(def.BaseSpeed * 1.25f, def.MaxSpeed * 1.35f,
                     _gm.EffectiveSpeed);
-                if (_player != null && _player.IsSprinting) speed01 = Mathf.Max(speed01, 0.85f);
+                // Tous les pouvoirs de vitesse donnent le même boost
+                // réel (x1,4 GameManager) : lignes de vitesse pour
+                // chacun, pas seulement le sprint héros — fusée,
+                // hoverboard, véhicule au sol, vol et turbo inclus.
+                if (_player != null && (_player.IsSprinting
+                    || _player.IsRocketing || _player.IsHoverboarding
+                    || _player.IsGroundVehicleActive
+                    || _player.IsJetFlying
+                    || _player.TurboRemaining > 0f))
+                    speed01 = Mathf.Max(speed01, 0.85f);
                 if (ChaserController.Instance != null)
                     speed01 = Mathf.Max(speed01, ChaserController.Instance.Threat01 * 0.75f);
             }
@@ -1037,7 +1046,12 @@ namespace PereNoelDash
                 bool show = state == GameState.Playing
                     && (speed01 > 0.35f || mythicPowerActive
                         || (_player != null
-                            && (_player.IsSprinting || _player.IsRocketing)));
+                            && (_player.IsSprinting || _player.IsRocketing
+                                || _player.IsHoverboarding
+                                || _player.IsGroundVehicleActive
+                                || _player.IsJetFlying
+                                || _player.TurboRemaining > 0f
+                                || _player.HasInvincibility)));
                 _heroTrail.emitting = show;
                 if (show)
                 {
@@ -1046,7 +1060,11 @@ namespace PereNoelDash
                     _heroTrail.startWidth = w;
                     _heroTrail.time = 0.22f + speed01 * 0.22f
                         + (mythicPowerActive ? 0.12f : 0f);
-                    Color c = _player != null && _player.IsRocketing
+                    // Or pour les protections propulsées (fusée,
+                    // turbo, invincibilité), cyan pour les véhicules.
+                    Color c = _player != null && (_player.IsRocketing
+                        || _player.TurboRemaining > 0f
+                        || _player.HasInvincibility)
                         ? DesignSystem.PremiumGold : DesignSystem.ElectricCyan;
                     if (mythicPowerActive && _player != null)
                     {
