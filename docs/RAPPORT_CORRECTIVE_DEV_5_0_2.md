@@ -163,8 +163,7 @@ gate packaging exacte package/label, zipalign, apksigner v2+v3,
 badging 5.0.2-test/vc16/targetSdk 36/non-debuggable, resources.arsc
 STORED. SHA-256 APK DEV final :
 `ed391b3489ba613f6fd41bd0bce140265eaee6df5476c363d3d16a30163107cb`
-(101 835 993 octets avant correctif pastille/flèches ; taille finale
-re-vérifiée par gate). libil2cpp.so SHA-256
+(101 983 449 octets). libil2cpp.so SHA-256
 `82ee44cfbecfb88d9414706c178e17c41d81d1def3b03ba131f2c7d3629fd4f3`,
 global-metadata.dat SHA-256
 `bb469b11379a6f9a35be7081b6daf06e7693357dbccaf82bf2b35d914f7c5b82`,
