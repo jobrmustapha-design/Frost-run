@@ -372,10 +372,11 @@ namespace PereNoelDash
 
             CharacterId hero = CurrentHero();
             int skin = CurrentSkin(hero);
-            string outfit = string.Empty;
-            try { outfit = WardrobeCatalog.EffectiveOutfit(hero).Id; }
-            catch { /* tenue inconnue : clé héros+skin suffit */ }
-            string key = hero + "_" + skin + "_" + outfit;
+            // Signature tenue+accessoires (avant : tenue seule, un
+            // changement d'accessoire ne relançait pas le pré-rendu ;
+            // le ticker provider ré-écrit de toute façon en place).
+            string key = hero + "_" + skin + "_"
+                + HeroPortraitProvider.WardrobeSignature(hero);
             if (key != _prewarmKey)
             {
                 _prewarmKey = key;
@@ -573,19 +574,12 @@ namespace PereNoelDash
 
         private static string HeroIdString(CharacterId hero)
         {
-            switch (hero)
-            {
-                case CharacterId.Zia: return "zia";
-                case CharacterId.Kai: return "kai";
-                case CharacterId.Amira: return "amira";
-                case CharacterId.Santa: return "santa";
-                default:
-                    // Elaphe (5) / Arsalan (6) en cast défensif : le repli
-                    // portrait doit rester LEUR portrait, jamais Niko.
-                    if ((int)hero == 5) return "elaphe";
-                    if ((int)hero == 6) return "arsalan";
-                    return "niko";
-            }
+            // Source unique catalogue (7 héros, Elaphe/Arsalan compris) ;
+            // id invalide -> "niko" uniquement ici car CurrentHero()
+            // garantit déjà un héros valide et le repli doit rester
+            // affichable.
+            string id = CharacterCatalog.IdString(hero);
+            return string.IsNullOrEmpty(id) ? "niko" : id;
         }
 
         private static CharacterId CurrentHero()
@@ -597,33 +591,12 @@ namespace PereNoelDash
 
         private static int CurrentSkin(CharacterId hero)
         {
-            try
-            {
-                SaveData data = SaveManager.Data;
-                int index = (int)hero;
-                if (data != null && data.EquippedSkins != null &&
-                    index >= 0 && index < data.EquippedSkins.Length)
-                    return data.EquippedSkins[index];
-                // Non-legacy (Santa/Elaphe/Arsalan) : EquippedSkins[4]
-                // ne les couvre pas, le skin équipé vit en clé
-                // "frost:skin:<id>:<skin>" (CharacterManager) — sans
-                // cette lecture, le portrait HUD restait en tenue
-                // classique malgré un skin équipé.
-                if (data != null && data.OwnedSkins != null)
-                {
-                    string prefix = "frost:skin:" + index + ":";
-                    for (int i = 0; i < data.OwnedSkins.Count; i++)
-                    {
-                        string key = data.OwnedSkins[i];
-                        int skin;
-                        if (key != null && key.StartsWith(prefix) &&
-                            int.TryParse(key.Substring(prefix.Length), out skin))
-                            return Mathf.Max(0, skin);
-                    }
-                }
-            }
-            catch { /* sauvegarde pas encore chargée : skin 0 */ }
-            return 0;
+            // Source unique provider (P1 icônes) : skin équipé avec
+            // possession vérifiée, Santa/Elaphe/Arsalan via clé frost:.
+            // Avant : copie locale sans contrôle de possession (un skin
+            // équipé puis non possédé illustrait le HUD en tenue non
+            // acquise) et risque de divergence avec l'accueil.
+            return HeroPortraitProvider.EquippedSkinIndex(hero);
         }
 
         private void SetVisible(bool visible)

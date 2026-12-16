@@ -23,6 +23,23 @@ namespace PereNoelDash.Editor
         public const string MainMenuScene = ScenesFolder + "/MainMenu.unity";
         public const string GameplayScene = ScenesFolder + "/Gameplay.unity";
         public const string BundleId = "com.aimadepractical.perenoeldash";
+        public const string ProdProductName = "ELARUSH";
+        // Variante DEV/STAGING corrective (agent 6) : package DISTINCT
+        // suffixé .dev => coexiste avec la PROD sur le Redmi (données,
+        // PlayerPrefs et droits isolés, aucun écrasement de la 5.0.1),
+        // label « ELARUSH TEST » impossible à confondre sur l'écran
+        // d'accueil. Posés UNIQUEMENT par BuildTools.ExportAndroidDevProject
+        // le temps de l'export, puis restaurés : EnsureProject/ApplyPlayerSettings
+        // ci-dessous restent 100 % PROD (défaut sûr).
+        public const string DevBundleId = BundleId + ".dev";
+        public const string DevProductName = "ELARUSH TEST";
+        // Version DEV par défaut : corrective post-5.0.1, suffixe -test
+        // obligatoire (garde BuildTools), versionCode > 15 (PROD 5.0.1).
+        // Le namespace versionCode du package .dev est séparé de la PROD :
+        // aucun impact sur la monotonie Play du package de production.
+        // Surchargeables par FROST_DEV_VERSION_NAME / FROST_DEV_VERSION_CODE.
+        public const string DevVersionName = "5.0.2-test";
+        public const int DevVersionCode = 16;
         public const string IconPath = "Assets/_Project/Art/AppIcon.png";
 
         private static readonly string[] ScenePaths = { BootstrapScene, MainMenuScene, GameplayScene };
@@ -193,7 +210,7 @@ namespace PereNoelDash.Editor
         private static void ApplyPlayerSettings()
         {
             PlayerSettings.companyName = "AI Made Practical";
-            PlayerSettings.productName = "ELARUSH"; // 4.0.2, nom validé par Mustapha
+            PlayerSettings.productName = ProdProductName; // 4.0.2, nom validé par Mustapha
             // VERSION : ne JAMAIS la forcer ici (V4, agent 6). EnsureProject
             // est appelé avant chaque build ; l'ancien code réécrivait
             // 3.1.0/code 6 et aurait silencieusement rétrogradé la

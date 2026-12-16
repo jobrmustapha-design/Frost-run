@@ -468,17 +468,22 @@ namespace PereNoelDash
                 case "acc:hero-scarf":
                 {
                     HideBase(rig, "Scarf");
+                    // Pivot au CENTRE du cou (centre de l'anneau) : avant,
+                    // pivot derrière le cou (z -0,20) et anneau à z +0,16
+                    // du pivot — le ressort faisait orbiter l'anneau
+                    // autour du cou (flottement/cisaillement). Repos
+                    // identique, offsets compensés.
                     Transform scarf = PrimitiveBuilder.Group(rig.Hips, "Scarf",
-                        new Vector3(0f, 0.46f, -0.20f));
+                        new Vector3(0f, 0.48f, -0.04f));
                     PrimitiveBuilder.Torus(scarf, "AccScarfWrap",
-                        new Vector3(0f, 0.02f, 0.16f), 0.24f, 0.075f, primary,
+                        Vector3.zero, 0.24f, 0.075f, primary,
                         new Vector3(82f, 0f, 0f), false);
                     PrimitiveBuilder.RoundedBox(scarf, "AccScarfTail",
-                        new Vector3(-0.12f, -0.34f, -0.16f),
+                        new Vector3(-0.12f, -0.36f, -0.32f),
                         new Vector3(0.22f, 0.68f, 0.045f), 0.02f, primary,
                         new Vector3(16f, 0f, 9f), false);
                     PrimitiveBuilder.Box(scarf, "AccScarfStripe",
-                        new Vector3(-0.12f, -0.60f, -0.225f),
+                        new Vector3(-0.12f, -0.62f, -0.385f),
                         new Vector3(0.22f, 0.08f, 0.05f), accent,
                         new Vector3(16f, 0f, 9f), false);
                     break;
@@ -535,26 +540,25 @@ namespace PereNoelDash
         }
 
         // ---------- utilitaires ----------
-        /// <summary>Masque une pièce signature de base incompatible
-        /// (chapeau sous un bonnet, sac sous une cape...). Ne masque
-        /// jamais visage/cheveux/barbe : l'identité du héros reste.</summary>
+        /// <summary>Masque TOUTES les pièces de ce nom (base + éventuel
+        /// remplacement de tenue déjà posé) : le dernier remplacement
+        /// gagne et il ne reste qu'UN nœud actif par nom animé
+        /// (Hat/Scarf/Hotte/Backpack). Avant, seul le premier nœud
+        /// trouvé était masqué : tenue Noël + couronne = deux chapeaux
+        /// actifs superposés, et l'animateur suivait le mauvais.
+        /// Ne masque jamais visage/cheveux/barbe : l'identité reste.</summary>
         private static void HideBase(Rig rig, string nodeName)
         {
-            Transform node = FindDeep(rig.Root, nodeName);
-            // Ne pas masquer nos propres nœuds Wardrobe_* déjà posés.
-            if (node != null && !IsUnderWardrobe(node))
-                node.gameObject.SetActive(false);
+            HideAllNamed(rig.Root, nodeName);
         }
 
-        private static bool IsUnderWardrobe(Transform node)
+        private static void HideAllNamed(Transform node, string nodeName)
         {
-            Transform current = node;
-            while (current != null)
-            {
-                if (current.name.StartsWith("Wardrobe_")) return true;
-                current = current.parent;
-            }
-            return false;
+            if (node == null) return;
+            if (node.name == nodeName)
+                node.gameObject.SetActive(false);
+            foreach (Transform child in node)
+                HideAllNamed(child, nodeName);
         }
 
         private static Transform FindDeep(Transform root, string name)

@@ -184,11 +184,156 @@ namespace PereNoelDash
             // (avant l'animateur, pour que ses nœuds follow-through
             // Scarf/Hat/Hotte de remplacement soient retrouvés).
             WardrobeGeometry.Apply(root, character, outfit, accessories);
+            string attachmentError;
+            if (!ValidateAttachmentStructure(root, out attachmentError))
+                Debug.LogError("[ELARUSH] Attachement héros invalide (" +
+                    heroName + ") : " + attachmentError);
             OptimizeHeroRenderers(root);
 
             HeroAnimator animator = root.AddComponent<HeroAnimator>();
             animator.SetCharacter(character);
             return root;
+        }
+
+        /// <summary>
+        /// Validation structurelle d'attachement (appelée à chaque
+        /// création, coût = un parcours de hiérarchie) : articulations
+        /// présentes avec le bon parent, au plus UN nœud actif par nom
+        /// follow-through (un remplacement vestiaire ne doit jamais
+        /// coexister actif avec la pièce de base), ancres sous Head/Hips
+        /// selon la pièce, échelles unitaires sur articulations et
+        /// ancres (aucune déformation par parent non uniforme), positions
+        /// finies. Retourne false + première erreur trouvée.
+        /// </summary>
+        public static bool ValidateAttachmentStructure(GameObject root, out string error)
+        {
+            error = null;
+            if (root == null) { error = "racine null"; return false; }
+            Transform[] all = root.GetComponentsInChildren<Transform>(true);
+
+            string[] joints = { "Hips", "Head", "ArmL", "ArmR", "ForearmL",
+                "ForearmR", "LegL", "LegR", "ShinL", "ShinR",
+                "EyeL", "EyeR", "BrowL", "BrowR", "Mouth" };
+            for (int i = 0; i < joints.Length; i++)
+            {
+                Transform joint = FindActiveNode(all, joints[i]);
+                if (joint == null)
+                {
+                    error = "articulation active manquante : " + joints[i];
+                    return false;
+                }
+                if (!IsUnitScale(joint.localScale))
+                {
+                    error = "échelle non unitaire sur " + joints[i] + " : " + joint.localScale;
+                    return false;
+                }
+            }
+            // Chaînes de parenté : tête/bras/jambes sous Hips, avant-bras
+            // sous bras, tibias sous jambes, visage sous Head.
+            string[,] chains =
+            {
+                { "Head", "Hips" }, { "ArmL", "Hips" }, { "ArmR", "Hips" },
+                { "LegL", "Hips" }, { "LegR", "Hips" },
+                { "ForearmL", "ArmL" }, { "ForearmR", "ArmR" },
+                { "ShinL", "LegL" }, { "ShinR", "LegR" },
+                { "EyeL", "Head" }, { "EyeR", "Head" },
+                { "BrowL", "Head" }, { "BrowR", "Head" }, { "Mouth", "Head" },
+            };
+            for (int i = 0; i < chains.GetLength(0); i++)
+            {
+                Transform node = FindActiveNode(all, chains[i, 0]);
+                if (node == null || node.parent == null
+                    || node.parent.name != chains[i, 1])
+                {
+                    error = chains[i, 0] + " doit être enfant direct de " + chains[i, 1];
+                    return false;
+                }
+            }
+
+            // Pièces follow-through : 0 ou 1 actif, ancre attendue.
+            string[,] follow =
+            {
+                { "Beard", "Head" }, { "Hat", "Head" }, { "HairTail", "Head" },
+                { "Scarf", "Hips" }, { "Accessory", "Hips" },
+                { "Hotte", "Hips" }, { "Backpack", "Hips" },
+                { "ScarfTailA", "Scarf" }, { "ScarfTailB", "Scarf" },
+                { "Pompon", "Hat" },
+            };
+            for (int i = 0; i < follow.GetLength(0); i++)
+            {
+                int active = 0;
+                Transform node = null;
+                for (int j = 0; j < all.Length; j++)
+                    if (all[j].name == follow[i, 0]
+                        && all[j].gameObject.activeInHierarchy)
+                    {
+                        active++;
+                        node = all[j];
+                    }
+                if (active > 1)
+                {
+                    error = active + " nœuds actifs '" + follow[i, 0]
+                        + "' (base + remplacement vestiaire ?)";
+                    return false;
+                }
+                if (node == null) continue;
+                if (!HasAncestorNamed(node, follow[i, 1]))
+                {
+                    error = follow[i, 0] + " doit être sous " + follow[i, 1];
+                    return false;
+                }
+                if (!IsUnitScale(node.localScale))
+                {
+                    error = "échelle non unitaire sur " + follow[i, 0];
+                    return false;
+                }
+                // Aucun ancêtre à échelle non uniforme entre l'ancre et
+                // la racine : sinon rotation = cisaillement/déformation.
+                for (Transform a = node.parent; a != null; a = a.parent)
+                    if (!IsUnitScale(a.localScale))
+                    {
+                        error = "ancêtre " + a.name + " de " + follow[i, 0]
+                            + " à échelle non unitaire " + a.localScale;
+                        return false;
+                    }
+            }
+
+            for (int i = 0; i < all.Length; i++)
+            {
+                Vector3 pos = all[i].localPosition;
+                Vector3 scale = all[i].localScale;
+                if (float.IsNaN(pos.x) || float.IsNaN(pos.y) || float.IsNaN(pos.z)
+                    || float.IsInfinity(pos.x) || float.IsInfinity(pos.y)
+                    || float.IsInfinity(pos.z)
+                    || scale.x == 0f || scale.y == 0f || scale.z == 0f)
+                {
+                    error = "transform invalide : " + all[i].name;
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static Transform FindActiveNode(Transform[] all, string name)
+        {
+            for (int i = 0; i < all.Length; i++)
+                if (all[i].name == name && all[i].gameObject.activeInHierarchy)
+                    return all[i];
+            return null;
+        }
+
+        private static bool HasAncestorNamed(Transform node, string name)
+        {
+            for (Transform a = node.parent; a != null; a = a.parent)
+                if (a.name == name) return true;
+            return false;
+        }
+
+        private static bool IsUnitScale(Vector3 scale)
+        {
+            return Mathf.Abs(scale.x - 1f) < 0.001f
+                && Mathf.Abs(scale.y - 1f) < 0.001f
+                && Mathf.Abs(scale.z - 1f) < 0.001f;
         }
 
         /// <summary>
@@ -1438,34 +1583,44 @@ namespace PereNoelDash
             scarfRing.transform.localScale = new Vector3(1f, 0.88f, 1f);
             PrimitiveBuilder.Blob(rig.Hips, "ScarfKnot", new Vector3(0.21f, 0.30f, 0.16f),
                 new Vector3(0.17f, 0.15f, 0.15f), scarfMat, new Vector3(0f, 0f, -18f), 0.1f, 0.1f);
+            // Pivot au milieu des deux racines de pans, et chaque pan est
+            // un GROUPE pivoté à SA racine : avant, ScarfTailB était un
+            // mesh dont les sommets partaient à x -0,26 de l'origine du
+            // nœud — le ressort de queue le faisait orbiter autour du
+            // pivot de l'écharpe et sa racine quittait l'anneau/nœud.
+            // Géométrie de repos inchangée (offsets compensés).
             Transform scarf = PrimitiveBuilder.Group(rig.Hips, "Scarf",
-                new Vector3(0.14f, 0.38f, -0.20f));
+                new Vector3(0.01f, 0.37f, -0.195f));
+            Transform scarfTailA = PrimitiveBuilder.Group(scarf, "ScarfTailA",
+                new Vector3(0.13f, 0.01f, -0.005f));
             Vector3[] tailA =
             {
                 new Vector3(0f, 0f, 0f), new Vector3(0.06f, -0.16f, -0.22f),
                 new Vector3(0.0f, -0.35f, -0.40f), new Vector3(0.08f, -0.54f, -0.48f)
             };
-            Vector3[] tailB =
-            {
-                new Vector3(-0.26f, -0.02f, 0.01f), new Vector3(-0.33f, -0.15f, -0.18f),
-                new Vector3(-0.27f, -0.31f, -0.33f), new Vector3(-0.34f, -0.44f, -0.41f)
-            };
-            PrimitiveBuilder.Ribbon(scarf, "ScarfTailA", tailA, 0.20f, 0.048f, scarfMat);
-            PrimitiveBuilder.Ribbon(scarf, "ScarfTailB", tailB, 0.165f, 0.045f,
-                Fabric(Hex(0xB91C3A)));
+            PrimitiveBuilder.Ribbon(scarfTailA, "ScarfTailAMesh", tailA, 0.20f, 0.048f, scarfMat);
             // Flocon blanc brodé au bout du grand pan, face caméra.
-            PrimitiveBuilder.Snowflake(scarf, "ScarfFlake",
+            PrimitiveBuilder.Snowflake(scarfTailA, "ScarfFlake",
                 new Vector3(0.045f, -0.44f, -0.475f), 0.17f,
                 Glow(Cream, 0.30f), new Vector3(-14f, 180f, 0f));
-            PrimitiveBuilder.Ribbon(scarf, "ScarfStripeB",
-                new[] { new Vector3(-0.28f, -0.325f, -0.345f), new Vector3(-0.315f, -0.395f, -0.385f) },
-                0.172f, 0.052f, Fabric(Cream), false);
             // Rayures crème tricotées près des franges (référence image).
-            PrimitiveBuilder.Ribbon(scarf, "ScarfStripeA",
+            PrimitiveBuilder.Ribbon(scarfTailA, "ScarfStripeA",
                 new[] { new Vector3(0.012f, -0.385f, -0.44f), new Vector3(0.045f, -0.455f, -0.465f) },
                 0.205f, 0.052f, Knit(Cream), false);
-            AddFringe(scarf, tailA[3], 0.20f, scarfMat);
-            AddFringe(scarf, tailB[3], 0.165f, scarfMat);
+            AddFringe(scarfTailA, tailA[3], 0.20f, scarfMat);
+            Transform scarfTailB = PrimitiveBuilder.Group(scarf, "ScarfTailB",
+                new Vector3(-0.13f, -0.01f, 0.005f));
+            Vector3[] tailB =
+            {
+                new Vector3(0f, 0f, 0f), new Vector3(-0.07f, -0.13f, -0.19f),
+                new Vector3(-0.01f, -0.29f, -0.34f), new Vector3(-0.08f, -0.42f, -0.42f)
+            };
+            PrimitiveBuilder.Ribbon(scarfTailB, "ScarfTailBMesh", tailB, 0.165f, 0.045f,
+                Fabric(Hex(0xB91C3A)));
+            PrimitiveBuilder.Ribbon(scarfTailB, "ScarfStripeB",
+                new[] { new Vector3(-0.02f, -0.305f, -0.355f), new Vector3(-0.055f, -0.375f, -0.395f) },
+                0.172f, 0.052f, Fabric(Cream), false);
+            AddFringe(scarfTailB, tailB[3], 0.165f, scarfMat);
             // --- Dos V3 : ourlet fourrure festonné au bas de la capuche
             // (arc de pompons qui épouse la coque, vu caméra), chevrons
             // réfléchissants sur les omoplates de la parka, couture crème
@@ -1537,8 +1692,16 @@ namespace PereNoelDash
             // --- Barbe nuage (nœud Beard) : profil lathe ROND, bas festonné ---
             // Reculée et abaissée : joues roses et sourire restent visibles
             // devant la barbe (jamais de visage avalé par la masse blanche).
+            // Pivot à la ligne d'attache joues/moustache (y -0,10), pas
+            // au menton : la géométrie est décalée en sens inverse dans
+            // BeardAnchorOffset, donc le repos est identique, mais le
+            // ressort fait pivoter le bas de la barbe sans arracher le
+            // haut/moustache du visage (avant : pivot y -0,215, haut à
+            // +0,22 du pivot, déplacé en sens opposé au bas).
             Transform beard = PrimitiveBuilder.Group(rig.Head, "Beard",
-                new Vector3(0f, -0.215f, 0.0f), new Vector3(-10f, 0f, 0f));
+                new Vector3(0f, -0.10f, 0.0f), new Vector3(-10f, 0f, 0f));
+            Transform beardMesh = PrimitiveBuilder.Group(beard, "BeardAnchorOffset",
+                new Vector3(0f, -0.113f, -0.020f));
             Vector2[] beardProfile =
             {
                 new Vector2(0.00f, -0.46f), new Vector2(0.14f, -0.44f),
@@ -1546,23 +1709,23 @@ namespace PereNoelDash
                 new Vector2(0.275f, -0.02f), new Vector2(0.25f, 0.10f),
                 new Vector2(0.19f, 0.18f), new Vector2(0.00f, 0.22f)
             };
-            PrimitiveBuilder.Lathe(beard, "BeardMain", Vector3.zero, beardProfile, fur,
+            PrimitiveBuilder.Lathe(beardMesh, "BeardMain", Vector3.zero, beardProfile, fur,
                 Vector3.zero, 26, true, new Vector3(1.16f, 1f, 0.82f));
             // Lobes duveteux au bas et sur les côtés : silhouette nuage.
             float[] lobeX = { -0.22f, -0.11f, 0f, 0.11f, 0.22f };
             for (int i = 0; i < lobeX.Length; i++)
             {
-                PrimitiveBuilder.FluffyBall(beard, "BeardLobe",
+                PrimitiveBuilder.FluffyBall(beardMesh, "BeardLobe",
                     new Vector3(lobeX[i], -0.40f + Mathf.Abs(lobeX[i]) * 0.35f,
                         0.10f - Mathf.Abs(lobeX[i]) * 0.18f),
                     0.225f, i % 2 == 0 ? fur : furShade, 8);
             }
             for (int side = -1; side <= 1; side += 2)
             {
-                PrimitiveBuilder.FluffyBall(beard, "BeardCheek",
+                PrimitiveBuilder.FluffyBall(beardMesh, "BeardCheek",
                     new Vector3(side * 0.28f, -0.08f, 0.06f), 0.26f, fur, 8);
                 // Moustache tombante qui encadre le sourire sans le cacher.
-                PrimitiveBuilder.TubeFlat(beard, side < 0 ? "MustacheL" : "MustacheR",
+                PrimitiveBuilder.TubeFlat(beardMesh, side < 0 ? "MustacheL" : "MustacheR",
                     new[]
                     {
                         new Vector3(side * 0.015f, 0.055f, 0.22f),
@@ -2291,24 +2454,30 @@ namespace PereNoelDash
                     Vector3.zero, false);
             }
             // Écharpe courte turquoise dans le dos (nœud Scarf).
+            // Même correction que Niko : pivot au milieu des racines,
+            // chaque pan pivoté à sa racine (repos inchangé).
             Transform scarf = PrimitiveBuilder.Group(rig.Hips, "Scarf",
-                new Vector3(-0.06f, 0.52f, -0.24f));
-            PrimitiveBuilder.Ribbon(scarf, "ScarfTailA",
+                new Vector3(0.015f, 0.51f, -0.235f));
+            Transform scarfTailA = PrimitiveBuilder.Group(scarf, "ScarfTailA",
+                new Vector3(-0.075f, 0.01f, -0.005f));
+            PrimitiveBuilder.Ribbon(scarfTailA, "ScarfTailAMesh",
                 new[]
                 {
                     new Vector3(0f, 0f, 0f), new Vector3(0.03f, -0.26f, -0.16f),
                     new Vector3(-0.02f, -0.48f, -0.28f)
                 },
                 0.19f, 0.045f, Knit(pal.Secondary));
-            PrimitiveBuilder.Ribbon(scarf, "ScarfTailB",
+            PrimitiveBuilder.Star(scarfTailA, "ScarfStar", new Vector3(-0.01f, -0.40f, -0.30f),
+                0.13f, Gold(pal.Accent, 0.55f), new Vector3(0f, 180f, 0f), false);
+            Transform scarfTailB = PrimitiveBuilder.Group(scarf, "ScarfTailB",
+                new Vector3(0.075f, -0.01f, 0.005f));
+            PrimitiveBuilder.Ribbon(scarfTailB, "ScarfTailBMesh",
                 new[]
                 {
-                    new Vector3(0.15f, -0.02f, 0.01f), new Vector3(0.19f, -0.22f, -0.13f),
-                    new Vector3(0.14f, -0.38f, -0.23f)
+                    new Vector3(0f, 0f, 0f), new Vector3(0.04f, -0.20f, -0.14f),
+                    new Vector3(-0.01f, -0.36f, -0.24f)
                 },
                 0.15f, 0.042f, Fabric(pal.Primary));
-            PrimitiveBuilder.Star(scarf, "ScarfStar", new Vector3(-0.01f, -0.40f, -0.30f),
-                0.13f, Gold(pal.Accent, 0.55f), new Vector3(0f, 180f, 0f), false);
 
             // Sac slim turquoise + étoile dorée + gourde (vue caméra).
             Transform pack = PrimitiveBuilder.Group(rig.Hips, "Backpack",
@@ -2424,7 +2593,7 @@ namespace PereNoelDash
         /// doubles bleus Arsalan).</summary>
         private static void AddLogoHoodie(Rig rig, Palette pal, Color trim,
             Color hoodColor, Color wristband, bool doubleWristband,
-            float torsoScaleX)
+            float torsoScaleX, float shoulderX)
         {
             // Capuche dans le dos, au-dessus du sac + col qui la prolonge
             // autour du cou (l'orange d'Arsalan se voit de face et de dos).
@@ -2450,11 +2619,15 @@ namespace PereNoelDash
             // le long du dessus de la manche courte jusqu'à l'ourlet.
             for (int side = -1; side <= 1; side += 2)
             {
-                PrimitiveBuilder.Blob(rig.Hips, "ShoulderPanel",
-                    new Vector3(side * 0.30f, 0.465f, 0f),
+                Transform arm = side < 0 ? rig.ArmL : rig.ArmR;
+                // Panneau d'épaule enfant du BRAS (avant : enfant Hips,
+                // il restait sur le torse pendant que l'épaule/manche
+                // tournait — séparation visible bras levés/course).
+                // Coordonnées compensées : repos identique.
+                PrimitiveBuilder.Blob(arm, "ShoulderPanel",
+                    new Vector3(side * (0.30f - shoulderX), 0.045f, 0f),
                     new Vector3(0.28f, 0.16f, 0.34f), Fabric(trim),
                     new Vector3(0f, 0f, side * -16f), 0.35f, 0.2f, false);
-                Transform arm = side < 0 ? rig.ArmL : rig.ArmR;
                 PrimitiveBuilder.Tube(arm, "SleeveTopStripe",
                     new[]
                     {
@@ -2752,7 +2925,7 @@ namespace PereNoelDash
                 0.130f, 0.040f, Fabric(Hex(0x8A4B2A)), new Vector3(30f, 0f, -20f), false);
 
             AddStarHeadband(rig, Hex(0x14B8D8), pink, -5f, true);
-            AddLogoHoodie(rig, pal, pal.Secondary, pal.Primary, Hex(0xD81B7A), false, 0.97f);
+            AddLogoHoodie(rig, pal, pal.Secondary, pal.Primary, Hex(0xD81B7A), false, 0.97f, 0.345f);
             AddLogoBackpack(rig, pal.Pants, Lighten(pal.Pants, 0.10f), Darken(pal.Pants, 0.72f));
             AddLogoShorts(rig, pal, Hex(0xFFD1E8));
         }
@@ -2848,7 +3021,7 @@ namespace PereNoelDash
                 0.055f, 0.025f, hairShade, 8);
 
             AddStarHeadband(rig, Hex(0x1293D6), orange, 5f, false);
-            AddLogoHoodie(rig, pal, pal.Secondary, orange, Hex(0x1456A0), true, 1.02f);
+            AddLogoHoodie(rig, pal, pal.Secondary, orange, Hex(0x1456A0), true, 1.02f, 0.365f);
             AddLogoBackpack(rig, Hex(0x1E7FC4), Hex(0x2B8FD6), orange);
             AddLogoShorts(rig, pal, orange);
         }

@@ -188,22 +188,93 @@ namespace PereNoelDash
             // (rue gelée du marché), lignes dorées pour le distinguer.
             bool ice = track == TrackId.IceKingdom || track == TrackId.ChristmasVillage;
             bool village = track == TrackId.ChristmasVillage;
+            // P1 LISIBILITÉ (retour gameplay : route/côtés/obstacles
+            // mêmes couleurs). Palette de lecture par circuit, locale à
+            // la piste (GameCatalog inchangé) : chaussée éclaircie et
+            // saturée, sol/bas-côtés assombris, séparations de voies
+            // larges et émissives, bordure d'edge saturée, blocs de
+            // bordure alternés clair/saturé. Sur les chaussées très
+            // claires (désert/île) les marquages passent en foncé.
             Color bedColor;
+            Color groundColor;
+            Color laneColor;
+            Color edgeColor;
             Color curbColor;
+            Color curbAltColor;
             switch (track)
             {
-                case TrackId.NeonCity: bedColor = PrimitiveBuilder.Hex(0x20284A); curbColor = PrimitiveBuilder.Hex(0x2A1454); break;
-                case TrackId.Jungle: bedColor = PrimitiveBuilder.Hex(0x9A7B4F); curbColor = PrimitiveBuilder.Hex(0x2F6B3A); break;
-                case TrackId.GoldenDesert: bedColor = PrimitiveBuilder.Hex(0xD9A44A); curbColor = PrimitiveBuilder.Hex(0xB45309); break;
-                case TrackId.EnchantedForest: bedColor = PrimitiveBuilder.Hex(0x3E5A3A); curbColor = PrimitiveBuilder.Hex(0x2A3D2E); break;
-                case TrackId.TropicalIsland: bedColor = PrimitiveBuilder.Hex(0xE8CF96); curbColor = PrimitiveBuilder.Hex(0xC98F5A); break;
-                case TrackId.VolcanoKingdom: bedColor = PrimitiveBuilder.Hex(0x453038); curbColor = PrimitiveBuilder.Hex(0x241A20); break;
-                case TrackId.FantasyMountains: bedColor = PrimitiveBuilder.Hex(0x46525E); curbColor = PrimitiveBuilder.Hex(0x2E3942); break;
-                case TrackId.Paris: bedColor = PrimitiveBuilder.Hex(0x7A6A62); curbColor = PrimitiveBuilder.Hex(0xC9A86A); break;
-                case TrackId.NewYork: bedColor = PrimitiveBuilder.Hex(0x3E4652); curbColor = PrimitiveBuilder.Hex(0xFFC61A); break;
-                default: bedColor = PrimitiveBuilder.Hex(0x8FC9F0); curbColor = DesignSystem.SoftWhite; break;
+                case TrackId.NeonCity:
+                    groundColor = PrimitiveBuilder.Hex(0x0E1428);
+                    bedColor = PrimitiveBuilder.Hex(0x33427A);
+                    laneColor = PrimitiveBuilder.Hex(0x8FF6FF);
+                    edgeColor = PrimitiveBuilder.Hex(0xFF4FD8);
+                    curbColor = PrimitiveBuilder.Hex(0xE8F2FF);
+                    curbAltColor = PrimitiveBuilder.Hex(0xD81B7A); break;
+                case TrackId.Jungle:
+                    groundColor = PrimitiveBuilder.Hex(0x1B4426);
+                    bedColor = PrimitiveBuilder.Hex(0xC79E5F);
+                    laneColor = PrimitiveBuilder.Hex(0xFFF6D8);
+                    edgeColor = PrimitiveBuilder.Hex(0xC93A12);
+                    curbColor = PrimitiveBuilder.Hex(0xF2E8D8);
+                    curbAltColor = PrimitiveBuilder.Hex(0x14532D); break;
+                case TrackId.GoldenDesert:
+                    groundColor = PrimitiveBuilder.Hex(0xB97E33);
+                    bedColor = PrimitiveBuilder.Hex(0xF2D38A);
+                    laneColor = PrimitiveBuilder.Hex(0x7A3E0E);
+                    edgeColor = PrimitiveBuilder.Hex(0x0B6E7E);
+                    curbColor = PrimitiveBuilder.Hex(0xFFF3D6);
+                    curbAltColor = PrimitiveBuilder.Hex(0xB91C2E); break;
+                case TrackId.EnchantedForest:
+                    groundColor = PrimitiveBuilder.Hex(0x112E20);
+                    bedColor = PrimitiveBuilder.Hex(0x64845A);
+                    laneColor = PrimitiveBuilder.Hex(0xD8FFE8);
+                    edgeColor = PrimitiveBuilder.Hex(0xC39BFF);
+                    curbColor = PrimitiveBuilder.Hex(0xF1E9FF);
+                    curbAltColor = PrimitiveBuilder.Hex(0x1E3A2A); break;
+                case TrackId.TropicalIsland:
+                    groundColor = PrimitiveBuilder.Hex(0xBE9A52);
+                    bedColor = PrimitiveBuilder.Hex(0xF7E3AC);
+                    laneColor = PrimitiveBuilder.Hex(0x0B5E6E);
+                    edgeColor = PrimitiveBuilder.Hex(0xFF4A2E);
+                    curbColor = PrimitiveBuilder.Hex(0xFFF7E0);
+                    curbAltColor = PrimitiveBuilder.Hex(0x0B6E7E); break;
+                case TrackId.VolcanoKingdom:
+                    groundColor = PrimitiveBuilder.Hex(0x1E1418);
+                    bedColor = PrimitiveBuilder.Hex(0x75525C);
+                    laneColor = PrimitiveBuilder.Hex(0xFFD166);
+                    edgeColor = PrimitiveBuilder.Hex(0xFF5A2A);
+                    curbColor = PrimitiveBuilder.Hex(0xF2E8D8);
+                    curbAltColor = PrimitiveBuilder.Hex(0x8A1E0E); break;
+                case TrackId.FantasyMountains:
+                    groundColor = PrimitiveBuilder.Hex(0x42503C);
+                    bedColor = PrimitiveBuilder.Hex(0x8296AC);
+                    laneColor = PrimitiveBuilder.Hex(0xFFF3C4);
+                    edgeColor = PrimitiveBuilder.Hex(0xE85D04);
+                    curbColor = PrimitiveBuilder.Hex(0xF1F5F9);
+                    curbAltColor = PrimitiveBuilder.Hex(0x2E3E52); break;
+                case TrackId.Paris:
+                    groundColor = PrimitiveBuilder.Hex(0x453A34);
+                    bedColor = PrimitiveBuilder.Hex(0xAE9276);
+                    laneColor = PrimitiveBuilder.Hex(0xFFF0C4);
+                    edgeColor = PrimitiveBuilder.Hex(0xC62839);
+                    curbColor = PrimitiveBuilder.Hex(0xF5EEDD);
+                    curbAltColor = PrimitiveBuilder.Hex(0xA8323E); break;
+                case TrackId.NewYork:
+                    groundColor = PrimitiveBuilder.Hex(0x323B46);
+                    bedColor = PrimitiveBuilder.Hex(0x707C8E);
+                    laneColor = PrimitiveBuilder.Hex(0xFFFFFF);
+                    edgeColor = PrimitiveBuilder.Hex(0xFFC61A);
+                    curbColor = PrimitiveBuilder.Hex(0xFFC61A);
+                    curbAltColor = PrimitiveBuilder.Hex(0x1E293B); break;
+                default: // glace + village (texture glace, cf. plus bas)
+                    groundColor = def.GroundColor;
+                    bedColor = PrimitiveBuilder.Hex(0x8FC9F0);
+                    laneColor = village ? DesignSystem.PremiumGold
+                        : PrimitiveBuilder.Hex(0xBDEFFF);
+                    edgeColor = DesignSystem.CoralRed;
+                    curbColor = DesignSystem.SoftWhite;
+                    curbAltColor = PrimitiveBuilder.Hex(0xC93A47); break;
             }
-
             // Sol large + piste surélevée dont le dessus est exactement y = 0.
             // Glace : neige texturée (étincelles, ombres bleues) au sol et bas-côtés.
             // Reskin par zone (touches des 4 univers) : la piste 3 voies
@@ -215,7 +286,7 @@ namespace PereNoelDash
             // 3.1 : chaque circuit a une vraie matière de sol/piste
             // (herbe, sable, pierre mouillée...) au lieu d'un aplat
             // micro-grainé — c'est la plus grande surface de l'écran.
-            Material groundMat = !ice ? GroundSurface(track, def.GroundColor)
+            Material groundMat = !ice ? GroundSurface(track, groundColor)
                 : neonZone ? MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x141B33), 0.55f)
                 : jungleZone ? PrimitiveBuilder.MatHex(0x1E5B34)
                 : desertZone ? PrimitiveBuilder.MatHex(0xE3AC55)
@@ -223,7 +294,7 @@ namespace PereNoelDash
                 : SnowGroundMaterial(false);
             PrimitiveBuilder.Box(t, "Ground", new Vector3(0f, -0.37f, 0f),
                 new Vector3(34f, 0.50f, SegmentLength), groundMat, Vector3.zero, false);
-            Color apronColor = def.GroundColor * 0.94f;
+            Color apronColor = groundColor * 0.88f;
             apronColor.a = 1f;
             Material apronMat = !ice ? GroundSurface(track, apronColor)
                 : neonZone ? MaterialLibrary.GetSurface(PrimitiveBuilder.Hex(0x1E2748), 0.70f)
@@ -245,33 +316,49 @@ namespace PereNoelDash
                 : IceTrackMaterial(), Vector3.zero, false);
 
             // Lignes de séparation de voies + bordures lumineuses (lisibles, pas criardes).
-            Material laneLine = !ice ? MaterialLibrary.Get(def.LaneColor, 0.85f)
-                : village ? MaterialLibrary.Get(DesignSystem.PremiumGold, 0.65f)
+            Material laneLine = !ice ? MaterialLibrary.Get(laneColor, 1.15f)
+                : village ? MaterialLibrary.Get(DesignSystem.PremiumGold, 1.0f)
                 : neonZone ? MaterialLibrary.GetPulsing(DesignSystem.ElectricCyan, 0.1f, 1.5f, 2.6f, 0.30f)
-                : jungleZone ? MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFE9A8), 0.65f)
-                : desertZone ? MaterialLibrary.Get(PrimitiveBuilder.Hex(0x2E9E6B), 0.55f)
-                : MaterialLibrary.Get(PrimitiveBuilder.Hex(0x2E9BD8), 0.50f);
-            Material edgeLine = !ice ? MaterialLibrary.Get(def.AccentColor, 0.8f)
+                : jungleZone ? MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFE9A8), 0.9f)
+                : desertZone ? MaterialLibrary.Get(PrimitiveBuilder.Hex(0x14532D), 0.55f)
+                : MaterialLibrary.Get(PrimitiveBuilder.Hex(0xD6F4FF), 1.05f);
+            Material edgeLine = !ice ? MaterialLibrary.Get(edgeColor, 1.15f)
                 : neonZone ? MaterialLibrary.GetPulsing(PrimitiveBuilder.Hex(0xFF4FD8), 0.6f, 1.7f, 2.6f, 0.30f)
-                : jungleZone ? MaterialLibrary.Get(DesignSystem.PremiumGold, 0.85f)
-                : desertZone ? MaterialLibrary.Get(DesignSystem.CoralRed, 0.70f)
-                : MaterialLibrary.Get(def.AccentColor, 0.95f);
+                : jungleZone ? MaterialLibrary.Get(DesignSystem.PremiumGold, 1.0f)
+                : desertZone ? MaterialLibrary.Get(DesignSystem.CoralRed, 0.95f)
+                : MaterialLibrary.Get(DesignSystem.CoralRed, 1.25f);
+            // Caniveau sombre entre edge et bordure : détache la
+            // chaussée claire des bas-côtés sur tous les circuits.
+            Material gutter = MaterialLibrary.GetSurface(
+                Color.Lerp(groundColor, Color.black, 0.45f), 0.30f);
             for (int side = -1; side <= 1; side += 2)
             {
-                PrimitiveBuilder.Box(t, "LaneLine", new Vector3(side * 1.1f, 0.012f, 0f),
-                    new Vector3(0.17f, 0.032f, SegmentLength), laneLine, Vector3.zero, false);
-                PrimitiveBuilder.Box(t, "EdgeLine", new Vector3(side * 3.45f, 0.014f, 0f),
-                    new Vector3(0.20f, 0.036f, SegmentLength), edgeLine, Vector3.zero, false);
+                PrimitiveBuilder.Box(t, "LaneLine", new Vector3(side * 1.1f, 0.016f, 0f),
+                    new Vector3(0.27f, 0.040f, SegmentLength), laneLine, Vector3.zero, false);
+                PrimitiveBuilder.Box(t, "EdgeLine", new Vector3(side * 3.42f, 0.018f, 0f),
+                    new Vector3(0.34f, 0.044f, SegmentLength), edgeLine, Vector3.zero, false);
+                PrimitiveBuilder.Box(t, "Gutter", new Vector3(side * 3.68f, 0.010f, 0f),
+                    new Vector3(0.20f, 0.028f, SegmentLength), gutter, Vector3.zero, false);
             }
             if (!ice)
             {
                 // Tirets centraux par voie (sensation de vitesse) — sur glace ils
                 // sont incrustés dans la texture, aucun mesh supplémentaire.
-                Material dash = MaterialLibrary.Get(def.LaneColor, 0.55f);
+                Material dash = MaterialLibrary.Get(laneColor, 0.95f);
                 Material seam = MaterialLibrary.GetSurface(
                     Color.Lerp(bedColor, Color.black, 0.38f), 0.28f);
-                Material patch = MaterialLibrary.GetSurface(
-                    Color.Lerp(bedColor, Color.white, 0.10f), 0.62f);
+                // Teintes de voie alternées : chaque voie se lit comme
+                // un couloir (centre plus clair, côtés plus soutenus).
+                Material laneTintCenter = MaterialLibrary.GetSurface(
+                    Color.Lerp(bedColor, Color.white, 0.13f), 0.45f);
+                Material laneTintSide = MaterialLibrary.GetSurface(
+                    Color.Lerp(bedColor, Color.black, 0.10f), 0.45f);
+                for (int lane = -1; lane <= 1; lane++)
+                    PrimitiveBuilder.Box(t, "LaneTint",
+                        new Vector3(lane * LaneWidth, 0.004f, 0f),
+                        new Vector3(1.94f, 0.012f, SegmentLength),
+                        lane == 0 ? laneTintCenter : laneTintSide,
+                        Vector3.zero, false);
                 // Revêtement crédible : joints transversaux, plaques de
                 // matière légèrement surélevées et marquages épais.
                 for (int i = 0; i < 4; i++)
@@ -279,22 +366,20 @@ namespace PereNoelDash
                     float z = -7.5f + i * 5f;
                     PrimitiveBuilder.Box(t, "TrackSeam", new Vector3(0f, 0.008f, z + 2.5f),
                         new Vector3(7.55f, 0.018f, 0.10f), seam, Vector3.zero, false);
-                    SmallSphere(t, "TrackPatch",
-                        new Vector3((i % 3 - 1) * LaneWidth, 0.006f, z + 0.8f),
-                        new Vector3(1.55f, 0.025f, 2.35f), patch,
-                        new Vector3(0f, i * 17f, 0f), false);
+                    // (Plaques claires supprimées P1 : elles se
+                    // confondaient avec obstacles/collectibles.)
                 }
                 for (int lane = -1; lane <= 1; lane++)
                     for (int i = 0; i < 4; i++)
                         PrimitiveBuilder.RoundedBox(t, "Dash",
-                            new Vector3(lane * LaneWidth, 0.022f, -7.5f + i * 5f),
-                            new Vector3(0.22f, 0.045f, 1.22f), 0.018f, dash,
+                            new Vector3(lane * LaneWidth, 0.026f, -7.5f + i * 5f),
+                            new Vector3(0.32f, 0.052f, 1.50f), 0.018f, dash,
                             Vector3.zero, false);
                 // Bandes d'incrustation des bas-côtés + reflets de lumière
                 // teintés par circuit : le sol n'est plus un aplat terne.
                 bool vipTrack = track == TrackId.Paris || track == TrackId.NewYork;
                 Material inlay = MaterialLibrary.GetSurface(
-                    Color.Lerp(def.GroundColor, def.AccentColor, 0.30f), 0.55f);
+                    Color.Lerp(groundColor, edgeColor, 0.22f), 0.55f);
                 for (int side = -1; side <= 1 && !vipTrack; side += 2)
                 {
                     for (int i = 0; i < 2; i++)
@@ -307,15 +392,15 @@ namespace PereNoelDash
                         GameObject sheen = PrimitiveBuilder.Disc(t, "GroundSheen",
                             new Vector3(side * 5.6f, 0.016f, z + 2.6f), 1.65f, 0.012f,
                             MaterialLibrary.GetTransparent(new Color(
-                                def.AccentColor.r, def.AccentColor.g,
-                                def.AccentColor.b, 0.10f), 0.55f));
+                                edgeColor.r, edgeColor.g,
+                                edgeColor.b, 0.06f), 0.55f));
                         MeshRenderer sheenRenderer = sheen.GetComponent<MeshRenderer>();
                         if (sheenRenderer != null) sheenRenderer.sortingOrder = 1;
                     }
                 }
                 // Bordures volumétriques segmentées + accotement + réflecteurs,
                 // comme sur la glace : plus de long aplat latéral.
-                Material curbAccent = MaterialLibrary.Get(def.AccentColor, 0.72f);
+                Material curbAccent = MaterialLibrary.Get(curbAltColor, 0.55f);
                 for (int side = -1; side <= 1; side += 2)
                 {
                     PrimitiveBuilder.Box(t, "Shoulder",
@@ -326,14 +411,14 @@ namespace PereNoelDash
                     {
                         float z = -7.5f + i * 5f;
                         PrimitiveBuilder.RoundedBox(t, "CurbBlock",
-                            new Vector3(side * 3.95f, 0.11f, z),
-                            new Vector3(0.56f, 0.38f, 4.88f), 0.13f,
-                            i % 2 == 0 ? PrimitiveBuilder.Mat(curbColor) : curbAccent,
+                            new Vector3(side * 3.98f, 0.14f, z),
+                            new Vector3(0.60f, 0.48f, 4.88f), 0.13f,
+                            i % 2 == 0 ? MaterialLibrary.Get(curbColor, 0.35f) : curbAccent,
                             Vector3.zero, false);
                         SmallSphere(t, "CurbReflector",
-                            new Vector3(side * 3.95f, 0.36f, z),
-                            new Vector3(0.30f, 0.13f, 0.42f),
-                            MaterialLibrary.Get(DesignSystem.SoftWhite, 0.9f),
+                            new Vector3(side * 3.98f, 0.44f, z),
+                            new Vector3(0.36f, 0.16f, 0.52f),
+                            MaterialLibrary.Get(edgeColor, 1.5f),
                             Vector3.zero, false);
                     }
                 }
@@ -361,7 +446,7 @@ namespace PereNoelDash
             Material curbRed = neonZone ? MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFF4FD8), 0.9f)
                 : jungleZone ? PrimitiveBuilder.MatHex(0x2F9E44)
                 : desertZone ? MaterialLibrary.GetCandyStripe()
-                : PrimitiveBuilder.MatHex(0xC93A47);
+                : MaterialLibrary.Get(PrimitiveBuilder.Hex(0xD62839), 0.45f);
             Material driftSnow = neonZone ? PrimitiveBuilder.MatHex(0x1A2242)
                 : jungleZone ? PrimitiveBuilder.MatHex(0x256B36)
                 : desertZone ? PrimitiveBuilder.MatHex(0xF0BE68)
@@ -372,19 +457,21 @@ namespace PereNoelDash
                 for (int i = 0; i < 4; i++)
                 {
                     PrimitiveBuilder.RoundedBox(t, "CurbBlock",
-                        new Vector3(side * 3.95f, 0.10f, -7.5f + i * 5f),
-                        new Vector3(0.54f, 0.36f, 4.90f), 0.13f,
+                        new Vector3(side * 3.98f, 0.13f, -7.5f + i * 5f),
+                        new Vector3(0.58f, 0.46f, 4.90f), 0.13f,
                         i % 2 == 0 ? curbWhite : curbRed, Vector3.zero, false);
                 }
                 for (int i = 0; i < 2; i++)
                 {
                     // Congère longue aux extrémités rondes, ombre bleutée dessous.
                     PrimitiveBuilder.Sphere(t, "CurbDrift",
-                        new Vector3(side * 4.42f, 0.02f, -5f + i * 10f),
-                        new Vector3(0.95f, 0.42f, 9.4f), driftSnow, Vector3.zero, false);
+                        new Vector3(side * 4.50f, 0.02f, -5f + i * 10f),
+                        new Vector3(0.85f, 0.38f, 9.4f), driftSnow, Vector3.zero, false);
+                    // P1 : chapeau de neige réduit (il masquait
+                    // l'alternance rouge/blanc des bordures).
                     PrimitiveBuilder.Sphere(t, "CurbSnowCap",
-                        new Vector3(side * 3.95f, 0.30f, -5f + i * 10f),
-                        new Vector3(0.62f, 0.26f, 9.2f), curbWhite, Vector3.zero, false);
+                        new Vector3(side * 4.12f, 0.30f, -5f + i * 10f),
+                        new Vector3(0.34f, 0.14f, 9.2f), curbWhite, Vector3.zero, false);
                 }
                 for (int i = 0; i < 2; i++)
                 {
@@ -493,8 +580,12 @@ namespace PereNoelDash
                                   : new Vector2(0.47f, 0.50f);
             SetMap(mat, "_BaseMap", "_MainTex", SnowTexture(), scale);
             MaterialLibrary.ApplyDetail(mat, 5f, 0.42f);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
-            if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+            // P1 : neige teintée bleu-gris (pas tout blanc, la piste
+            // bleue et les bordures rouge/blanc ressortent).
+            Color snowTint = apron ? PrimitiveBuilder.Hex(0xC4D6EE)
+                                   : PrimitiveBuilder.Hex(0xD8E6F6);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", snowTint);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", snowTint);
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.52f);
             if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.52f);
@@ -536,8 +627,8 @@ namespace PereNoelDash
             const int size = 512;
             Color[] pixels = new Color[size * size];
             Color32[] gloss = new Color32[size * size];
-            Color polished = PrimitiveBuilder.Hex(0x2E74B8); // voie glissée, sombre
-            Color polishedCore = PrimitiveBuilder.Hex(0x1F5E9E);
+            Color polished = PrimitiveBuilder.Hex(0x3E8FD0); // voie glissée (P1 éclaircie)
+            Color polishedCore = PrimitiveBuilder.Hex(0x2A72B4);
             Color frost = PrimitiveBuilder.Hex(0xD8F0FE);    // givre entre voies
             Color snowEdge = PrimitiveBuilder.Hex(0xEFF7FF);
             Color dashGold = PrimitiveBuilder.Hex(0xFFE9A8);
@@ -596,10 +687,10 @@ namespace PereNoelDash
 
                     // Tiret doré incrusté au centre de chaque voie (1 par tuile).
                     float dv = Mathf.Abs(v - 0.5f);
-                    if (laneDist < 0.20f && dv < 0.13f)
+                    if (laneDist < 0.26f && dv < 0.15f)
                     {
-                        float dashA = (1f - Mathf.SmoothStep(0.11f, 0.15f, laneDist))
-                                    * (1f - Mathf.SmoothStep(0.085f, 0.115f, dv));
+                        float dashA = (1f - Mathf.SmoothStep(0.15f, 0.20f, laneDist))
+                                    * (1f - Mathf.SmoothStep(0.10f, 0.135f, dv));
                         c = Color.Lerp(c, dashGold, dashA * 0.92f);
                     }
 

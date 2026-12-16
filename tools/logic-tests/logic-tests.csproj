@@ -27,6 +27,9 @@
     <Compile Include="../../Assets/_Project/Scripts/Services/DeviceEntitlementKeyProvider.cs" />
     <Compile Include="EntitlementIntegrityTests.cs" />
     <Compile Include="SecurityGate501Tests.cs" />
+    <Compile Include="DevPurchaseTestTests.cs" />
+    <Compile Include="../../tools/validation/UnityUIStubs.cs" />
+    <Compile Include="HeroIconMappingTests.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Services/AuthService.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Admin/OwnerSecurity.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/TrackPlanner.cs" />

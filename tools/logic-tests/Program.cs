@@ -77,6 +77,8 @@ public static class Program
         VipHeroesTests.Run(Check);
         EntitlementIntegrityTests.Run(Check);
         SecurityGate501Tests.Run(Check);
+        DevPurchaseTestTests.Run(Check);
+        HeroIconMappingTests.Run(Check); // ajout P1 icônes agent 3/6
         Console.WriteLine("----------------------------------------");
         Console.WriteLine("RÉSULTAT : " + _passed + " OK, " + _failed + " échec(s).");
         return _failed == 0 ? 0 : 1;

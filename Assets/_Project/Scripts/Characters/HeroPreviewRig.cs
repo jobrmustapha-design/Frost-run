@@ -115,8 +115,12 @@ namespace PereNoelDash
         public void Show(CharacterId character, int skinIndex, string outfitId,
             IEnumerable<string> accessoryIds = null)
         {
+            // Nouveau héros = repartir de face ; même héros (essayage
+            // tenue/accessoire) = garder l'angle d'inspection courant.
+            bool newCharacter = _hero == null || ShownCharacter != character;
             ShownCharacter = character;
             ShownOutfitId = outfitId;
+            if (newCharacter) { _yaw = 180f; _pitch = 8f; }
             if (_hero != null) Destroy(_hero);
             _hero = HeroFactory.Create(character, skinIndex, outfitId, accessoryIds);
             _hero.transform.SetParent(_turntable, false);
@@ -126,7 +130,17 @@ namespace PereNoelDash
             Transform shadow = _hero.transform.Find("ContactShadow");
             if (shadow != null) shadow.gameObject.SetActive(false);
             HeroAnimator animator = _hero.GetComponent<HeroAnimator>();
-            if (animator != null) animator.PlayPresent();
+            if (animator != null)
+            {
+                // L'animateur a capturé _groundY=0 à la création, avant
+                // le parentage sur le stage à y=-300 : sans ceci, hauteur
+                // de saut/ombre/effets visaient un sol à 300 unités.
+                animator.SetGroundHeight(StageOrigin.y);
+                animator.PlayPresent();
+                // Poser la signature tenue avant cadrage/première image :
+                // pas de snap depuis la pose de repos, bounds réels.
+                for (int i = 0; i < 30; i++) animator.Simulate(1f / 60f);
+            }
 
             if (_pedestalRing != null)
                 _pedestalRing.sharedMaterial = MaterialLibrary.Get(
@@ -134,35 +148,53 @@ namespace PereNoelDash
             FrameFullBody();
         }
 
-        /// <summary>Cadrage corps entier : distance déduite des bounds
-        /// réels (chapeau, cape, ailes compris), marge de respiration.</summary>
+        /// <summary>Cadrage corps entier valable sur 360° : hauteur des
+        /// bounds réels + rayon horizontal maximal autour de l'axe du
+        /// turntable (chapeau, cape, ailes, queue, hotte compris).
+        /// Avant, la largeur était mesurée au yaw courant seulement :
+        /// de profil, la profondeur devenait largeur et les pièces
+        /// asymétriques (pompon Santa, queue Elaphe) sortaient du cadre
+        /// ou semblaient flotter hors axe pendant la rotation.</summary>
         public void FrameFullBody()
         {
             if (_hero == null) return;
-            Bounds bounds = new Bounds(new Vector3(0f, 0.9f, 0f),
-                new Vector3(0.8f, 1.8f, 0.8f));
+            float minY = 0f, maxY = 1.8f, maxRadius = 0.4f;
             bool first = true;
             foreach (MeshRenderer renderer in
                      _hero.GetComponentsInChildren<MeshRenderer>(true))
             {
                 if (!renderer.gameObject.activeInHierarchy) continue;
                 if (renderer.name == "ContactShadow") continue;
-                // Bounds monde -> repère stage (le turntable peut tourner).
                 Bounds world = renderer.bounds;
-                Bounds local = new Bounds(world.center - StageOrigin, world.size);
-                if (first) { bounds = local; first = false; }
-                else bounds.Encapsulate(local);
+                Vector3 center = world.center - StageOrigin;
+                Vector3 extents = world.extents;
+                if (first)
+                {
+                    minY = center.y - extents.y;
+                    maxY = center.y + extents.y;
+                    first = false;
+                }
+                else
+                {
+                    minY = Mathf.Min(minY, center.y - extents.y);
+                    maxY = Mathf.Max(maxY, center.y + extents.y);
+                }
+                // Coin horizontal le plus éloigné de l'axe de rotation.
+                float cornerX = Mathf.Abs(center.x) + extents.x;
+                float cornerZ = Mathf.Abs(center.z) + extents.z;
+                maxRadius = Mathf.Max(maxRadius,
+                    Mathf.Sqrt(cornerX * cornerX + cornerZ * cornerZ));
             }
             _center = new Vector3(0f,
-                Mathf.Clamp(bounds.center.y, 0.55f, 1.25f), 0f);
+                Mathf.Clamp((minY + maxY) * 0.5f, 0.55f, 1.25f), 0f);
             float fov = _camera != null ? _camera.fieldOfView : 32f;
             float aspect = _camera != null && _camera.aspect > 0.1f
                 ? _camera.aspect : 0.6f;
-            float heightNeeded = bounds.size.y + 0.22f; // piédestal + halo
-            float widthNeeded = (bounds.size.x + 0.25f) / aspect;
+            float heightNeeded = (maxY - minY) + 0.22f; // piédestal + halo
+            float widthNeeded = (maxRadius * 2f + 0.25f) / aspect;
             float needed = Mathf.Max(heightNeeded, widthNeeded);
             _fitDistance = needed / (2f * Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad))
-                * 1.16f;
+                * 1.10f;
             _distance = _fitDistance * _zoom;
         }
 
@@ -195,6 +227,7 @@ namespace PereNoelDash
             if (_builtInInput) PollInput();
             if (AutoRotate && Time.unscaledTime >= _resumeAutoAt)
                 _yaw += Time.unscaledDeltaTime * 24f;
+            _yaw = Mathf.Repeat(_yaw, 360f); // borne flottante, 360° propre
             _turntable.localRotation = Quaternion.Euler(0f, _yaw, 0f);
             if (_camera == null) return;
             Quaternion orbit = Quaternion.Euler(_pitch, 0f, 0f);

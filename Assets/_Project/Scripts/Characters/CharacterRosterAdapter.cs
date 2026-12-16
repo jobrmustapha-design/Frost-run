@@ -25,9 +25,13 @@ namespace PereNoelDash
         {
             get
             {
+                // P1 icônes : sans manager, ne pas affirmer "niko"
+                // (icône/nom du mauvais héros sur accueil/profil) ;
+                // chaîne vide -> UiIntegration retombe sur la sélection
+                // persistée PlayerPrefs.
                 return _characters != null
                     ? CharacterCatalog.IdString(_characters.SelectedCharacter)
-                    : "niko";
+                    : string.Empty;
             }
         }
 

@@ -366,6 +366,11 @@ namespace PereNoelDash
         public void Refresh(List<UiCharacterInfo> characters, int focusIndex, int starBalance)
         {
             if (characters == null || characters.Count == 0) return;
+            // P1 icônes : tenue/accessoires changés en boutique depuis
+            // le dernier affichage -> ré-écriture synchrone des
+            // portraits périmés avant de (re)construire les vignettes
+            // (le ticker provider couvre les autres écrans en 0,5 s).
+            HeroPortraitProvider.RefreshStalePortraits(7);
             _characters = characters;
             FocusIndex = Mathf.Clamp(focusIndex, 0, characters.Count - 1);
             UiCharacterInfo hero = characters[FocusIndex];
@@ -420,7 +425,8 @@ namespace PereNoelDash
                     RectTransform avatar = UiFactory.HeroPortrait(_fallbackAvatarHost, "FallbackAvatar", hero.Id,
                         hero.PrimaryColor, hero.SecondaryColor, hero.AccentColor,
                         0.5f, 0.5f, 0f, 0f, 500f,
-                        santaBeard: hero.Id == UiIntegration.SantaId);
+                        santaBeard: hero.Id == UiIntegration.SantaId,
+                        skinIndex: EquippedSkinFor(hero));
                     avatar.gameObject.AddComponent<UiFloaty>().Amplitude = 12f;
                 }
             }
@@ -445,6 +451,14 @@ namespace PereNoelDash
                     playBg.color = hero.IsOwned ? DesignSystem.CoralRed
                         : DesignSystem.WithAlpha(DesignSystem.MutedBlue, 0.94f);
             }
+        }
+
+        /// <summary>Skin équipé du héros de la vignette (source unique
+        /// provider, possession vérifiée ; 0 si id inconnu).</summary>
+        private static int EquippedSkinFor(UiCharacterInfo hero)
+        {
+            return hero != null
+                ? HeroPortraitProvider.EquippedSkinIndex(hero.Id) : 0;
         }
 
         private static void SetGauge(UiGauge gauge, float value01)
@@ -542,9 +556,13 @@ namespace PereNoelDash
                     focused ? DesignSystem.PremiumGold
                         : DesignSystem.WithAlpha(hero.PrimaryColor, 0.75f),
                     36, focused ? 7f : 4f);
+                // P1 icônes : skin ÉQUIPÉ du héros (avant : défaut 0,
+                // la vignette gardait la tenue classique après
+                // équipement d'un skin 1/2, contrairement au modèle 3D).
                 UiFactory.HeroPortrait(card, "ThumbAvatar", hero.Id,
                     hero.PrimaryColor, hero.SecondaryColor, hero.AccentColor,
-                    0.5f, 1f, 0f, -62f, portraitSize, santaBeard: hero.Id == UiIntegration.SantaId);
+                    0.5f, 1f, 0f, -62f, portraitSize, santaBeard: hero.Id == UiIntegration.SantaId,
+                    skinIndex: EquippedSkinFor(hero));
                 Text name = UiFactory.LabelAt(card, "ThumbName", hero.DisplayName, 38,
                     focused ? DesignSystem.SoftWhite : DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.8f),
                     0.5f, 0f, 0f, 48f, cardWidth - 8f, 44f);

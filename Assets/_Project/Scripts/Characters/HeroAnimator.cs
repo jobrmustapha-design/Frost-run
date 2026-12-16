@@ -74,7 +74,6 @@ namespace PereNoelDash
         private CharacterAnimProfile _profile;
         private bool _signature;          // pose signature en cours (victoire/présentation)
         private float _transientDuration; // durée des états temporaires (Land/Roll/Fear/Collect)
-        private float _presentAngle;      // rotation de présentation sélection (degrés)
 
         private Transform _hips, _head, _armL, _armR, _forearmL, _forearmR;
         private Transform _legL, _legR, _shinL, _shinR, _accessory;
@@ -333,9 +332,14 @@ namespace PereNoelDash
         public void PlayCaptured() { SetState(HeroAnimState.Captured); }
 
         /// <summary>
-        /// Présentation sélection : le modèle tourne lentement sur lui-même
-        /// (tour complet ~7 s) avec la pose signature du personnage.
-        /// PlayIdle() arrête et remet la rotation à zéro.
+        /// Présentation sélection : pose signature TENUE, pieds au sol,
+        /// respiration lente, accessoires quasi au repos. La rotation
+        /// 360° appartient au parent (UiDragRotate / HeroPreviewRig) :
+        /// l'animateur ne réécrit plus le yaw racine, sinon drag +
+        /// auto-rotation + oscillation ±28° se composaient et le héros
+        /// sautait/écrasait (pose Celebrate) pendant l'inspection —
+        /// barbe, chapeaux, sacs et queues semblaient se détacher.
+        /// PlayIdle() arrête la présentation.
         /// </summary>
         public void PlayPresent()
         {
@@ -447,13 +451,13 @@ namespace PereNoelDash
             HeroAnimState previous = State;
             State = state;
             _stateTime = 0f;
-            // La présentation fait tourner le modèle : toujours repartir de
-            // face et rendre la rotation neutre en sortant de l'état.
+            // Présentation : racine neutre (le parent porte le yaw 360°)
+            // et ressorts remis à zéro — aucun retard hérité de la course
+            // ne doit faire flotter barbe/chapeau/sac à l'ouverture.
             if (previous == HeroAnimState.Present || state == HeroAnimState.Present)
-            {
-                _presentAngle = 0f;
                 transform.localRotation = Quaternion.identity;
-            }
+            if (state == HeroAnimState.Present)
+                ResetFollowThrough();
             if (_stars != null)
                 _stars.gameObject.SetActive(state == HeroAnimState.Crash
                     || state == HeroAnimState.Captured);
@@ -507,7 +511,6 @@ namespace PereNoelDash
                     break;
                 case HeroAnimState.Celebrate:
                 case HeroAnimState.Victory:
-                case HeroAnimState.Present:
                     _celebrateFxTimer = 0.24f;
                     EmitSparkles(transform.TransformPoint(new Vector3(0f, 1.45f, 0f)), 16,
                         new Color(1.9f, 1.35f, 0.40f, 1f));
@@ -572,17 +575,9 @@ namespace PereNoelDash
                 if (State == HeroAnimState.FastRun) freq *= 1.28f;
                 _runPhase += dt * freq * Mathf.Max(SpeedFactor, 0.35f);
             }
-            if (State == HeroAnimState.Present)
-            {
-                // Oscillation douce de face (±28°) : en sélection, le
-                // visage reste toujours visible (un tour complet 52°/s +
-                // l'auto-rotation UI mettaient le héros de dos la plupart
-                // du temps, vérifié sur captures 1.2.0). Le glisser
-                // tactile reste libre de tourner le modèle.
-                _presentAngle = Mathf.Sin(_stateTime * 0.85f) * 24f
-                    + Mathf.Sin(_stateTime * 2.05f + 1.3f) * 4f;
-                transform.localRotation = Quaternion.Euler(0f, _presentAngle, 0f);
-            }
+            // Present : aucun yaw racine ici (voir PlayPresent). Le
+            // parent (sélection / HeroPreviewRig) est seul maître du
+            // 360°, drag et auto-rotation restent prévisibles.
 
             Pose pose = ComputePose();
             ApplyLean(ref pose, springDt);
@@ -623,10 +618,9 @@ namespace PereNoelDash
             {
                 float headLag = 0f;
                 if (State == HeroAnimState.Run || State == HeroAnimState.FastRun)
-                    headLag = Mathf.Sin(_runPhase * 2f - 0.8f) * 0.016f;
-                else if (State == HeroAnimState.Celebrate || State == HeroAnimState.Victory
-                    || State == HeroAnimState.Present)
-                    headLag = Mathf.Sin(_stateTime * 13f - 0.8f) * 0.012f;
+                    headLag = Mathf.Sin(_runPhase * 2f - 0.8f) * 0.008f;
+                else if (State == HeroAnimState.Celebrate || State == HeroAnimState.Victory)
+                    headLag = Mathf.Sin(_stateTime * 13f - 0.8f) * 0.005f;
                 Vector3 hp = _headBasePos;
                 hp.y += headLag;
                 _head.localPosition = Vector3.Lerp(_head.localPosition, hp, k);
@@ -636,30 +630,39 @@ namespace PereNoelDash
             // propre retard (écharpe souple, barbe lourde, bonnet vif, hotte massive).
             // Écharpe = grand débattement ; accessoire porté (jumelles,
             // casque, sacoche) = balancement atténué pour rester solidaire.
+            // Plafonds d'attachement par pièce : avant, tout ressort
+            // pouvait atteindre 70° (barbe mesurée ~34° en saut, chapeau
+            // ~24° en crash par simulation du ressort) — le haut de la
+            // barbe quittait les joues, le bord du chapeau le crâne, le
+            // sac ses bretelles statiques. Chaque plafond garde le
+            // follow-through visible sans ouvrir de jour à l'ancre.
+            // Écharpe/cheveux/queues gardent un plafond large : leurs
+            // racines sont désormais pivotées à l'ancre (HeroFactory),
+            // l'envol en course ne les détache plus.
             Vector3 accessoryTarget = _accessoryIsScarf ? pose.Accessory : pose.Accessory * 0.35f;
-            ApplySpring(_accessory, _accessoryBaseRot, ref _scarfSpring, accessoryTarget, 55f, 7.5f, springDt);
-            ApplySpring(_beard, _beardBaseRot, ref _beardSpring, pose.Beard, 70f, 8.5f, springDt);
-            ApplySpring(_hat, _hatBaseRot, ref _hatSpring, pose.Hat, 95f, 9f, springDt);
-            ApplySpring(_hotte, _hotteBaseRot, ref _hotteSpring, pose.Hotte, 42f, 7f, springDt);
-            ApplySpring(_hairTail, _hairBaseRot, ref _hairSpring, pose.HairTail, 48f, 6.8f, springDt);
-            ApplySpring(_backpack, _backpackBaseRot, ref _backpackSpring, pose.Backpack, 44f, 7.2f, springDt);
+            ApplySpring(_accessory, _accessoryBaseRot, ref _scarfSpring, accessoryTarget,
+                55f, 9f, springDt, _accessoryIsScarf ? 26f : 8f);
+            ApplySpring(_beard, _beardBaseRot, ref _beardSpring, pose.Beard, 70f, 11f, springDt, 11f);
+            ApplySpring(_hat, _hatBaseRot, ref _hatSpring, pose.Hat, 95f, 12f, springDt, 8f);
+            ApplySpring(_hotte, _hotteBaseRot, ref _hotteSpring, pose.Hotte, 42f, 8.5f, springDt, 8f);
+            ApplySpring(_hairTail, _hairBaseRot, ref _hairSpring, pose.HairTail, 48f, 8f, springDt, 28f);
+            ApplySpring(_backpack, _backpackBaseRot, ref _backpackSpring, pose.Backpack, 44f, 8.5f, springDt, 8f);
             // Queues d'écharpe : fouet en contre-phase de l'écharpe mère,
             // raideurs différentes (A souple, B plus vive) — jamais rigides.
             Vector3 tailTargetA = new Vector3(-_scarfSpring.Angle.x * 0.42f,
                 _scarfSpring.Angle.y * 0.5f, -_scarfSpring.Angle.z * 0.55f);
             Vector3 tailTargetB = new Vector3(-_scarfSpring.Angle.x * 0.34f,
                 -_scarfSpring.Angle.y * 0.45f, -_scarfSpring.Angle.z * 0.46f);
-            ApplySpring(_scarfTailA, _scarfTailABaseRot, ref _scarfTailASpring, tailTargetA, 38f, 5.6f, springDt);
-            ApplySpring(_scarfTailB, _scarfTailBBaseRot, ref _scarfTailBSpring, tailTargetB, 52f, 6.4f, springDt);
+            ApplySpring(_scarfTailA, _scarfTailABaseRot, ref _scarfTailASpring, tailTargetA, 38f, 7f, springDt, 24f);
+            ApplySpring(_scarfTailB, _scarfTailBBaseRot, ref _scarfTailBSpring, tailTargetB, 52f, 8f, springDt, 24f);
             if (_backpack != null)
             {
                 // Rebond vertical du sac, déphasé après les hanches/hotte.
                 float packBob = 0f;
                 if (State == HeroAnimState.Run || State == HeroAnimState.FastRun)
-                    packBob = Mathf.Sin(_runPhase * 2f - 1.15f) * 0.015f * SpeedFactor;
-                else if (State == HeroAnimState.Celebrate || State == HeroAnimState.Victory
-                    || State == HeroAnimState.Present)
-                    packBob = Mathf.Sin(_stateTime * 13f - 1.1f) * 0.012f;
+                    packBob = Mathf.Sin(_runPhase * 2f - 1.15f) * 0.006f * SpeedFactor;
+                else if (State == HeroAnimState.Celebrate || State == HeroAnimState.Victory)
+                    packBob = Mathf.Sin(_stateTime * 13f - 1.1f) * 0.005f;
                 Vector3 bp = _backpackBasePos;
                 bp.y += packBob;
                 _backpack.localPosition = Vector3.Lerp(_backpack.localPosition, bp, k);
@@ -673,8 +676,10 @@ namespace PereNoelDash
                     -Mathf.Abs(_hatSpring.Angle.x) * 0.0012f,
                     -_hatSpring.Angle.x * 0.0022f);
                 Vector3 accel = (target - _pomponOffset) * 120f - _pomponVelocity * 9f;
-                _pomponVelocity += accel * springDt;
-                _pomponOffset += _pomponVelocity * springDt;
+                _pomponVelocity = Vector3.ClampMagnitude(
+                    _pomponVelocity + accel * springDt, 0.55f);
+                _pomponOffset = Vector3.ClampMagnitude(
+                    _pomponOffset + _pomponVelocity * springDt, 0.035f);
                 _pompon.localPosition = _pomponBasePos + _pomponOffset;
                 float pomponSquash = 1f - Mathf.Clamp(_pomponVelocity.magnitude * 0.10f, 0f, 0.16f);
                 _pompon.localScale = new Vector3(
@@ -684,7 +689,7 @@ namespace PereNoelDash
             {
                 // Rebond vertical de la hotte, déphasé par rapport aux hanches.
                 float bob = State == HeroAnimState.Run || State == HeroAnimState.FastRun
-                    ? Mathf.Sin(_runPhase * 2f - 0.9f) * 0.018f * SpeedFactor : 0f;
+                    ? Mathf.Sin(_runPhase * 2f - 0.9f) * 0.007f * SpeedFactor : 0f;
                 Vector3 hp = _hotteBasePos;
                 hp.y += bob;
                 _hotte.localPosition = Vector3.Lerp(_hotte.localPosition, hp, k);
@@ -694,12 +699,17 @@ namespace PereNoelDash
             // volume conservé (XZ compense Y), tête en version atténuée.
             float squashAmount = _profile.SquashAmount > 0.1f ? _profile.SquashAmount : 1f;
             float squashTarget = 1f + (pose.Squash - 1f) * squashAmount - _landSquash * 0.16f;
-            float squashAccel = (squashTarget - _squash) * 150f - _squashVelocity * 11f;
+            // Amortissement relevé + bornes resserrées : à 11 le ressort
+            // (zeta ~0,45) dépassait la cible et le torse seul écrasait
+            // de ±20 % pendant que décorations/bretelles/bras (enfants
+            // Hips non écrasés) restaient fixes — jours aux épaules,
+            // ceinture/boucle et ourlets. Cartoon conservé, écart borné.
+            float squashAccel = (squashTarget - _squash) * 150f - _squashVelocity * 16f;
             _squashVelocity += squashAccel * springDt;
-            _squash = Mathf.Clamp(_squash + _squashVelocity * springDt, 0.72f, 1.30f);
+            _squash = Mathf.Clamp(_squash + _squashVelocity * springDt, 0.80f, 1.18f);
             float breathe = (State == HeroAnimState.Idle || State == HeroAnimState.Celebrate
-                || State == HeroAnimState.Victory || State == HeroAnimState.Present)
-                ? 1f + Mathf.Sin(_globalTime * 2.4f) * 0.025f : 1f;
+                || State == HeroAnimState.Victory)
+                ? 1f + Mathf.Sin(_globalTime * 2.4f) * 0.010f : 1f;
             for (int i = 0; i < _squashParts.Count; i++)
             {
                 if (_squashParts[i] == null) continue;
@@ -711,7 +721,7 @@ namespace PereNoelDash
             }
             if (_head != null)
             {
-                float headSquash = 1f + (_squash - 1f) * 0.55f;
+                float headSquash = 1f + (_squash - 1f) * 0.30f;
                 float headWiden = 1f / Mathf.Sqrt(headSquash);
                 _head.localScale = new Vector3(
                     _headBaseScale.x * headWiden,
@@ -726,8 +736,7 @@ namespace PereNoelDash
             UpdateRingAndFlash(dt);
 
             // Célébration : étincelles à chaque sommet de saut, neige à la retombée.
-            if (State == HeroAnimState.Celebrate || State == HeroAnimState.Victory
-                || State == HeroAnimState.Present)
+            if (State == HeroAnimState.Celebrate || State == HeroAnimState.Victory)
             {
                 _celebrateFxTimer -= dt;
                 if (_celebrateFxTimer <= 0f)
@@ -836,16 +845,41 @@ namespace PereNoelDash
             joint.localRotation = Quaternion.Slerp(joint.localRotation, Quaternion.Euler(euler), k);
         }
 
-        /// <summary>Ressort angulaire semi-implicite : retard + dépassement cartoon.</summary>
+        /// <summary>Ressort angulaire semi-implicite : retard + dépassement
+        /// cartoon, borné par maxAngle (plafond d'attachement de la pièce :
+        /// au-delà, son ancre quitterait le corps — voir Simulate).</summary>
         private static void ApplySpring(Transform joint, Quaternion baseRot, ref Spring spring,
-            Vector3 targetEuler, float stiffness, float damping, float dt)
+            Vector3 targetEuler, float stiffness, float damping, float dt, float maxAngle)
         {
             if (joint == null) return;
             float springDt = Mathf.Min(dt, 0.033f); // stabilité à bas FPS
             Vector3 accel = (targetEuler - spring.Angle) * stiffness - spring.Velocity * damping;
-            spring.Velocity = Vector3.ClampMagnitude(spring.Velocity + accel * springDt, 420f);
-            spring.Angle = Vector3.ClampMagnitude(spring.Angle + spring.Velocity * springDt, 70f);
+            spring.Velocity = Vector3.ClampMagnitude(
+                spring.Velocity + accel * springDt, maxAngle * 6f);
+            spring.Angle = Vector3.ClampMagnitude(
+                spring.Angle + spring.Velocity * springDt, maxAngle);
             joint.localRotation = baseRot * Quaternion.Euler(spring.Angle);
+        }
+
+        /// <summary>Remet follow-through, squash et lean au repos exact
+        /// (entrée en présentation : attachement de référence).</summary>
+        private void ResetFollowThrough()
+        {
+            _scarfSpring = new Spring();
+            _beardSpring = new Spring();
+            _hatSpring = new Spring();
+            _hotteSpring = new Spring();
+            _hairSpring = new Spring();
+            _backpackSpring = new Spring();
+            _scarfTailASpring = new Spring();
+            _scarfTailBSpring = new Spring();
+            _pomponOffset = Vector3.zero;
+            _pomponVelocity = Vector3.zero;
+            _squash = 1f;
+            _squashVelocity = 0f;
+            _lean = 0f;
+            _leanVelocity = 0f;
+            _landSquash = 0f;
         }
 
         /// <summary>Expression effective : forcée si demandée, sinon
@@ -1408,11 +1442,21 @@ namespace PereNoelDash
                     // joue SA figure : Niko saut de victoire, Zia danse
                     // acrobatique, Kai observation, Amira pose championne,
                     // Santa rire ventre tremblant.
+                    bool present = State == HeroAnimState.Present;
                     float hopScale = _profile.CelebrateHop > 0.1f ? _profile.CelebrateHop : 1f;
                     float cycle = t * 6.5f;
-                    float hop = Mathf.Abs(Mathf.Sin(cycle));
-                    float crouch = Mathf.Pow(Mathf.Max(0f, -Mathf.Cos(cycle)), 2f);
-                    float wave = Mathf.Sin(t * 13f);
+                    // Present (sélection/rotation 360°) : MÊME pose
+                    // signature que Celebrate/Victory mais TENUE — hop et
+                    // crouch figés à une valeur lisible, balancement lent
+                    // (2,3 rad/s au lieu de 13). Avant, Present partageait
+                    // le saut Celebrate : hanches +0,21, squash cible
+                    // 0,87..1,10, jambes repliées, secousse 2 Hz ; chaque
+                    // pièce (parents/ressorts/poids de squash différents)
+                    // bougeait différemment et semblait se détacher.
+                    float hop = present ? 0.35f : Mathf.Abs(Mathf.Sin(cycle));
+                    float crouch = present ? 0.12f
+                        : Mathf.Pow(Mathf.Max(0f, -Mathf.Cos(cycle)), 2f);
+                    float wave = present ? Mathf.Sin(t * 2.3f) : Mathf.Sin(t * 13f);
                     p.HipsY += hop * 0.21f * hopScale - crouch * 0.05f;
                     p.Squash = 1f + hop * 0.10f - crouch * 0.13f;
                     p.Hips = new Vector3(-4f + crouch * 9f, wave * 7f, wave * 4f);
@@ -1434,7 +1478,7 @@ namespace PereNoelDash
 
                     if (_signature || State != HeroAnimState.Celebrate)
                     {
-                        float dance = Mathf.Sin(t * 9.5f);
+                        float dance = present ? Mathf.Sin(t * 2.6f) * 0.45f : Mathf.Sin(t * 9.5f);
                         switch (Character)
                         {
                             case CharacterId.Zia:
@@ -1448,7 +1492,7 @@ namespace PereNoelDash
                                 p.LegL = new Vector3(-24f * hop - crouch * 18f, 0f, -12f);
                                 p.LegR = new Vector3(18f * hop - crouch * 18f, 0f, 12f);
                                 // Couettes projetées par le twist de danse.
-                                p.HairTail = new Vector3(-10f, dance * 22f, dance * 26f);
+                                p.HairTail = new Vector3(-10f, dance * 14f, dance * 16f);
                                 break;
                             case CharacterId.Kai:
                                 // Observation : main en visière, tête qui
@@ -1479,7 +1523,7 @@ namespace PereNoelDash
                             case CharacterId.Santa:
                                 // Rire « ho ho ho » : mains sur le ventre,
                                 // buste qui secoue, barbe qui tremble.
-                                float laugh = Mathf.Sin(t * 15f);
+                                float laugh = present ? Mathf.Sin(t * 3.2f) * 0.35f : Mathf.Sin(t * 15f);
                                 p.HipsY = _hipsBasePos.y + hop * 0.09f;
                                 p.Squash = 1f + laugh * 0.045f + hop * 0.05f;
                                 p.Hips = new Vector3(-7f + laugh * 4f, wave * 5f, wave * 3f);
@@ -1537,6 +1581,26 @@ namespace PereNoelDash
                                 }
                                 break;
                         }
+                    }
+                    if (present)
+                    {
+                        // Pieds plantés, squash de respiration seulement,
+                        // follow-through au quart : l'inspection 360°
+                        // montre l'attachement réel, identique en course.
+                        float breathe = Mathf.Sin(t * 2.1f);
+                        p.HipsY = _hipsBasePos.y + breathe * 0.008f;
+                        p.HipsX = Mathf.Sin(t * 1.4f) * 0.008f;
+                        p.Squash = 1f + breathe * 0.012f;
+                        p.LegL = new Vector3(-2f, 0f, -5f);
+                        p.LegR = new Vector3(2f, 0f, 5f);
+                        p.ShinL = new Vector3(3f, 0f, 0f);
+                        p.ShinR = new Vector3(3f, 0f, 0f);
+                        p.Accessory *= 0.30f;
+                        p.Beard *= 0.30f;
+                        p.Hat *= 0.30f;
+                        p.Hotte *= 0.30f;
+                        p.HairTail *= 0.35f;
+                        p.Backpack *= 0.30f;
                     }
                     break;
                 }
@@ -1786,17 +1850,22 @@ namespace PereNoelDash
             _legR = FindDeep(transform, "LegR");
             _shinL = FindDeep(transform, "ShinL");
             _shinR = FindDeep(transform, "ShinR");
-            _accessory = FindDeep(transform, "Scarf");
+            // Nœuds follow-through : préférer le nœud ACTIF. Le vestiaire
+            // masque la pièce de base puis pose un remplacement de même
+            // nom (Hat/Scarf/Hotte...) plus loin dans la hiérarchie ;
+            // FindDeep animait la pièce masquée et la pièce visible
+            // restait rigide/désynchronisée de ses voisines.
+            _accessory = FindDeepActive(transform, "Scarf");
             _accessoryIsScarf = _accessory != null;
-            if (_accessory == null) _accessory = FindDeep(transform, "Accessory");
-            _beard = FindDeep(transform, "Beard");
-            _hat = FindDeep(transform, "Hat");
-            _pompon = FindDeep(transform, "Pompon");
-            _hotte = FindDeep(transform, "Hotte");
-            _hairTail = FindDeep(transform, "HairTail");
-            _backpack = FindDeep(transform, "Backpack");
-            _scarfTailA = FindDeep(transform, "ScarfTailA");
-            _scarfTailB = FindDeep(transform, "ScarfTailB");
+            if (_accessory == null) _accessory = FindDeepActive(transform, "Accessory");
+            _beard = FindDeepActive(transform, "Beard");
+            _hat = FindDeepActive(transform, "Hat");
+            _pompon = FindDeepActive(transform, "Pompon");
+            _hotte = FindDeepActive(transform, "Hotte");
+            _hairTail = FindDeepActive(transform, "HairTail");
+            _backpack = FindDeepActive(transform, "Backpack");
+            _scarfTailA = FindDeepActive(transform, "ScarfTailA");
+            _scarfTailB = FindDeepActive(transform, "ScarfTailB");
             _browL = FindDeep(transform, "BrowL");
             _browR = FindDeep(transform, "BrowR");
             _mouth = FindDeep(transform, "Mouth");
@@ -1845,10 +1914,21 @@ namespace PereNoelDash
             _prevRootPos = transform.position;
             _hasPrevRootPos = true;
 
-            AddSquashPart(FindDeep(transform, "Torso"), 1f);
-            AddSquashPart(FindDeep(transform, "CoatSkirt"), 0.65f);
-            AddSquashPart(FindDeep(transform, "Belt"), 0.8f);
-            AddSquashPart(FindDeep(transform, "Pelvis"), 0.5f);
+            // Poids réduits et volumes du torse inclus : écraser le seul
+            // lathe Torso à poids 1 pendant que Belly/Chest/Trapezius,
+            // décorations, boucle et ourlet restaient fixes ouvrait des
+            // jours visibles en rotation. Même famille = même poids.
+            AddSquashPart(FindDeep(transform, "Torso"), 0.55f);
+            AddSquashPart(FindDeep(transform, "Belly"), 0.55f);
+            AddSquashPart(FindDeep(transform, "Chest"), 0.55f);
+            AddSquashPart(FindDeep(transform, "Trapezius"), 0.55f);
+            AddSquashPart(FindDeep(transform, "CoatSkirt"), 0.40f);
+            AddSquashPart(FindDeep(transform, "CoatHem"), 0.40f);
+            AddSquashPart(FindDeep(transform, "Belt"), 0.45f);
+            AddSquashPart(FindDeep(transform, "Buckle"), 0.45f);
+            AddSquashPart(FindDeep(transform, "BuckleInner"), 0.45f);
+            AddSquashPart(FindDeep(transform, "HoodieHem"), 0.45f);
+            AddSquashPart(FindDeep(transform, "Pelvis"), 0.30f);
 
             CollectEyes(transform);
             BuildStars();
@@ -2039,6 +2119,26 @@ namespace PereNoelDash
             for (int i = 0; i < root.childCount; i++)
             {
                 Transform found = FindDeep(root.GetChild(i), name);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        /// <summary>Premier nœud ACTIF de ce nom (remplacements vestiaire),
+        /// repli sur le premier nœud tout court s'il n'y en a aucun actif.</summary>
+        private static Transform FindDeepActive(Transform root, string name)
+        {
+            Transform active = FindDeepActiveOnly(root, name);
+            return active != null ? active : FindDeep(root, name);
+        }
+
+        private static Transform FindDeepActiveOnly(Transform root, string name)
+        {
+            if (root == null) return null;
+            if (root.name == name && root.gameObject.activeInHierarchy) return root;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                Transform found = FindDeepActiveOnly(root.GetChild(i), name);
                 if (found != null) return found;
             }
             return null;

@@ -36,6 +36,9 @@ public static class EntitlementIntegrityTests
             IntegrityVersion = s.IntegrityVersion,
             IntegrityTag = s.IntegrityTag,
             LastSeenUtcTicks = s.LastSeenUtcTicks,
+            LedgerPlanId = s.LedgerPlanId,
+            LedgerPeriodEndUtcTicks = s.LedgerPeriodEndUtcTicks,
+            LedgerAutoRenew = s.LedgerAutoRenew,
             History = new List<SubscriptionEvent>(s.History)
         };
     }

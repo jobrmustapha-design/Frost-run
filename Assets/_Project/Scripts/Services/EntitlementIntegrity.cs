@@ -32,7 +32,8 @@ namespace PereNoelDash
     // =====================================================================
 
     /// <summary>Environnement d'exécution pour la facturation.
-    /// La simulation TEST n'existe qu'en Dev/Staging, jamais Production.</summary>
+    /// La simulation TEST n'existe qu'en Dev ; Staging utilise la
+    /// sandbox du store, Production le billing réel.</summary>
     public enum BillingEnvironment { Dev = 0, Staging = 1, Production = 2 }
 
     /// <summary>
@@ -161,6 +162,16 @@ namespace PereNoelDash
                 s.AutoRenew ? "1" : "0", s.IsTest ? "1" : "0",
                 s.Source ?? "", s.TransactionId ?? "",
                 s.RenewalCount.ToString(), s.LastSeenUtcTicks.ToString(),
+                // Registre store simulé (restauration TEST) : scellé
+                // aussi, sinon on forgerait un achat restaurable.
+                // NOTE : l'ajout de ces champs invalide les tags des
+                // états scellés avant cette version -> révocation au
+                // premier chargement, droits TEST à réactiver en DEV
+                // (aucun droit PRODUCTION n'est concerné : la PROD ne
+                // scelle aucun droit simulé).
+                s.LedgerPlanId.ToString(),
+                s.LedgerPeriodEndUtcTicks.ToString(),
+                s.LedgerAutoRenew ? "1" : "0",
                 bindingHash ?? "", HashHex(history.ToString())
             });
         }
@@ -205,7 +216,25 @@ namespace PereNoelDash
             if (!Enum.IsDefined(typeof(SubscriptionStatus), s.Status)) return "statut_inconnu";
             if (s.History != null && s.History.Count > 200) return "historique_abusif";
             if (s.RenewalCount < 0 || s.RenewalCount > 1200) return "renouvellements_abusifs";
-            if (!RequiresSeal(s.StatusEnum)) return null; // aucun droit : rien à protéger
+            // Registre store simulé : cohérence vérifiée même sans droit
+            // local actif (il deviendrait des droits via Restore, DEV).
+            if (!Enum.IsDefined(typeof(SubscriptionPlanId), s.LedgerPlanId))
+                return "registre_plan_inconnu";
+            if (s.LedgerPlanId != (int)SubscriptionPlanId.None)
+            {
+                SubscriptionPlan ledgerPlan =
+                    SubscriptionCatalog.Get((SubscriptionPlanId)s.LedgerPlanId);
+                if (ledgerPlan == null) return "registre_plan_inconnu";
+                bool ledgerLifetime =
+                    SubscriptionCatalog.IsLifetimePlan(ledgerPlan.Id);
+                if (ledgerLifetime && s.LedgerPeriodEndUtcTicks != 0)
+                    return "registre_lifetime_avec_expiration";
+                if (!ledgerLifetime && s.LedgerPeriodEndUtcTicks <= 0)
+                    return "registre_fin_absente";
+                if (!ledgerPlan.Recurring && s.LedgerAutoRenew)
+                    return "registre_auto_renouvellement_interdit";
+            }
+            if (!RequiresSeal(s.StatusEnum)) return null; // aucun droit actif : rien d'autre à protéger
             if (!simulationAllowed) return "simulation_interdite_production";
             if (s.Plan == SubscriptionPlanId.None) return "plan_absent";
             // Le service de simulation n'accepte QUE des droits TEST

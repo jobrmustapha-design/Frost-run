@@ -124,11 +124,11 @@ namespace PereNoelDash
         private static void ParisSidewalks(Transform t)
         {
             Material slab = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0xC7A982), 0.46f, 0f, 0.30f);
+                PrimitiveBuilder.Hex(0x8A7358), 0.46f, 0f, 0.30f);
             Material slabAlt = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0xB99B7A), 0.42f, 0f, 0.30f);
+                PrimitiveBuilder.Hex(0x77624C), 0.42f, 0f, 0.30f);
             Material joint = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0x7A6752), 0.35f, 0f, 0.30f);
+                PrimitiveBuilder.Hex(0x453729), 0.35f, 0f, 0.30f);
             Material reflection = MaterialLibrary.GetTransparent(
                 new Color(1f, 0.70f, 0.38f, 0.30f), 0.85f);
             for (int side = -1; side <= 1; side += 2)
@@ -148,7 +148,7 @@ namespace PereNoelDash
                 PrimitiveBuilder.Box(t, "ParisCurbGlow",
                     new Vector3(side * 4.02f, 0.06f, 0f),
                     new Vector3(0.14f, 0.05f, SegmentLength),
-                    MaterialLibrary.Get(DesignSystem.Hex(0xFFE0A8), 0.55f),
+                    MaterialLibrary.Get(DesignSystem.Hex(0xFFE0A8), 1.0f),
                     Vector3.zero, false);
                 for (int i = 0; i < 4; i++)
                 {
@@ -1155,13 +1155,13 @@ namespace PereNoelDash
         private static void NySidewalks(Transform t)
         {
             Material slab = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0xB9C2CC), 0.44f);
+                PrimitiveBuilder.Hex(0x9AA6B4), 0.44f);
             Material slabAlt = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0xA9B4C0), 0.42f);
+                PrimitiveBuilder.Hex(0x8794A4), 0.42f);
             Material asphalt = MaterialLibrary.GetSurface(
                 PrimitiveBuilder.Hex(0x556270), 0.72f, 0.05f, 0.30f);
             Material joint = MaterialLibrary.GetSurface(
-                PrimitiveBuilder.Hex(0x7E8A96), 0.4f);
+                PrimitiveBuilder.Hex(0x4A5564), 0.4f);
             for (int side = -1; side <= 1; side += 2)
             {
                 for (int i = 0; i < 8; i++)

@@ -400,6 +400,17 @@ namespace PereNoelDash
         // Dernière horloge UTC vue lors d'une écriture scellée : détecte
         // le recul d'horloge destiné à prolonger Club/Pass.
         public long LastSeenUtcTicks;
+        // Registre « compte store » SIMULÉ (DEV uniquement) : dernier
+        // achat TEST connu du faux store, pour tester la restauration
+        // après un reset local des droits (comme un vrai store qui
+        // retient l'achat hors de l'app). Ne donne AUCUN droit par
+        // lui-même : seul Restore(), gaté DEV, le réapplique. Scellé
+        // HMAC comme le reste (EntitlementIntegrity.Canonical).
+        // Expiration forcée / remboursement / révocation l'effacent :
+        // restaurer après ne ressuscite rien, comme sur un vrai store.
+        public int LedgerPlanId;           // (int)SubscriptionPlanId, 0 = aucun achat TEST
+        public long LedgerPeriodEndUtcTicks; // 0 = sans fin (Lifetime)
+        public bool LedgerAutoRenew;
         public List<SubscriptionEvent> History = new List<SubscriptionEvent>();
 
         public SubscriptionPlanId Plan { get { return (SubscriptionPlanId)PlanId; } }
@@ -426,6 +437,12 @@ namespace PereNoelDash
         /// l'octroi OWNER TEST. Lu en direct à chaque sélection/course,
         /// jamais persisté : expiration = reverrouillage immédiat.</summary>
         public bool MythicHeroesUnlocked;
+        /// <summary>Circuits VIP Paris (Elaphe) + New York (Arsalan)
+        /// ouverts : même règle que les mythiques — Club mensuel ou
+        /// Lifetime actif, JAMAIS le Season Pass seul. Explicite pour
+        /// que l'UI test DEV et les contrôles n'aient pas à redériver
+        /// la règle depuis IsClub.</summary>
+        public bool VipTracksUnlocked;
         public bool AllSkinsUnlocked;
         public bool AllTracksUnlocked;
         public float RewardMultiplier; // 2 en Premium, 1 sinon
@@ -530,25 +547,37 @@ namespace PereNoelDash
         public string LastRejectionReason { get; private set; }
 
         /// <summary>Simulation autorisée dans cet environnement ?
-        /// DEV/STAGING uniquement, jamais PRODUCTION.</summary>
+        /// DEV uniquement (FROST_DEV / éditeur / development build).
+        /// STAGING passe par la sandbox du store et ne simule JAMAIS
+        /// localement ; PRODUCTION ne simule rien.</summary>
         public bool SimulationAllowed { get { return _simulationAllowed; } }
 
-        // Environnement par défaut, fail-closed : un build release sans
-        // symbole explicite refuse la simulation même si un appelant
-        // oublie le gate. AdminStore passe explicitement l'environnement
-        // réel (EnvironmentConfig) + le provider lié à l'appareil.
-        private static bool DefaultSimulationAllowed
+        // Gate COMPILÉ, fail-closed et non contournable par l'appelant :
+        // un build FROST_STAGING ou FROST_PRODUCTION refuse la
+        // simulation même si un appelant passe simulationAllowed: true
+        // (c'était le cas via AdminStore/OwnerToolsAllowed, qui couvre
+        // DEV+STAGING pour le dashboard OWNER — le dashboard STAGING
+        // reste ouvert, mais ses actions d'abonnement simulées
+        // refusent proprement, la sandbox store étant la voie STAGING).
+        // Sans symbole explicite, seul l'éditeur ou un development
+        // build simule ; un build release nu refuse.
+        private static bool CompiledSimulationAllowed
         {
             get
             {
-#if FROST_PRODUCTION
+#if FROST_PRODUCTION || FROST_STAGING
                 return false;
-#elif FROST_DEV || FROST_STAGING || UNITY_EDITOR
+#elif FROST_DEV || UNITY_EDITOR || DEVELOPMENT_BUILD
                 return true;
 #else
                 return false;
 #endif
             }
+        }
+
+        private static bool DefaultSimulationAllowed
+        {
+            get { return CompiledSimulationAllowed; }
         }
 
         public LocalSimulatedSubscriptionService(SubscriptionState restored,
@@ -568,7 +597,8 @@ namespace PereNoelDash
                 _state.History.RemoveRange(0, _state.History.Count - 200);
             _clockUtc = clockUtc ?? (() => DateTime.UtcNow);
             _onPersist = onPersist;
-            _simulationAllowed = simulationAllowed;
+            // Le gate compilé prime sur l'appelant (voir ci-dessus).
+            _simulationAllowed = simulationAllowed && CompiledSimulationAllowed;
             _keyProvider = keyProvider ?? EntitlementIntegrity.DefaultProvider;
             // Anti-forge dès la restauration : un état donnant des droits
             // sans tag HMAC valide (édition JSON, copie d'un autre
@@ -586,7 +616,11 @@ namespace PereNoelDash
             string structural = EntitlementIntegrity.ValidateSimulationState(
                 _state, Now, _simulationAllowed);
             if (structural != null) return structural;
-            if (EntitlementIntegrity.RequiresSeal(_state.StatusEnum)
+            // Le registre store TEST est aussi scellé : un ledger forgé
+            // (état local reset, achat inventé) ne doit pas pouvoir être
+            // « restauré » en droits, même en DEV.
+            if ((EntitlementIntegrity.RequiresSeal(_state.StatusEnum)
+                    || _state.LedgerPlanId != (int)SubscriptionPlanId.None)
                 && !EntitlementIntegrity.Verify(_state, _keyProvider))
                 return "tag_hmac_invalide";
             return null;
@@ -605,7 +639,7 @@ namespace PereNoelDash
         private BillingResult SimulationRefused()
         {
             return BillingResult.Of(BillingResultCode.StoreUnavailable,
-                "Simulation TEST interdite en PRODUCTION : billing store réel requis.");
+                "Simulation TEST interdite hors DEV (STAGING = sandbox store, PRODUCTION = billing réel).");
         }
 
         public string SourceName { get { return "local-simulation"; } }
@@ -636,6 +670,7 @@ namespace PereNoelDash
                     IsTest = _state.IsTest,
                     AllCharactersUnlocked = true,
                     MythicHeroesUnlocked = !isPass, // Club/Lifetime uniquement : le Season Pass (achat 30 j, pas un abonnement) n'ouvre ni mythiques ni VIP
+                    VipTracksUnlocked = !isPass,    // Paris + New York VIP : même règle, Pass exclu
                     // Pass : tenues et sans-pub réservés au Club/Lifetime.
                     AllSkinsUnlocked = !isPass,
                     AllTracksUnlocked = true,
@@ -703,6 +738,7 @@ namespace PereNoelDash
 
         public BillingResult Cancel()
         {
+            if (!_simulationAllowed) return SimulationRefused();
             Refresh();
             if (!Entitlements.IsPremium)
                 return BillingResult.Of(BillingResultCode.NotOwned, "Aucun abonnement actif à annuler.");
@@ -723,18 +759,92 @@ namespace PereNoelDash
                 "Annulation TEST enregistrée ; Premium actif jusqu'à la fin de période.");
         }
 
+        /// <summary>Restauration TEST (DEV) : réapplique le dernier
+        /// achat du registre « compte store » simulé, comme un vrai
+        /// store après réinstallation / reset local. Un achat expiré,
+        /// remboursé ou révoqué a été effacé du registre et ne revient
+        /// pas. En production : interroger le store puis vérifier les
+        /// reçus côté serveur, jamais ce registre local.</summary>
         public BillingResult Restore()
         {
             if (!_simulationAllowed) return SimulationRefused();
-            // En production : interroger le store puis vérifier les reçus
-            // côté serveur. Ici : on relit simplement l'état local simulé.
             Refresh();
-            Log("restored", Entitlements.IsPremium
-                ? "Restauration TEST : abonnement local retrouvé."
-                : "Restauration TEST : aucun abonnement local.");
+            if (Entitlements.IsPremium)
+            {
+                Log("restored", "Restauration TEST : droits déjà actifs localement.");
+                Commit();
+                return BillingResult.Of(BillingResultCode.SimulatedSuccess,
+                    "Abonnement TEST déjà actif (restauration sans changement).");
+            }
+            SubscriptionPlanId ledgerPlan = (SubscriptionPlanId)_state.LedgerPlanId;
+            SubscriptionPlan plan = SubscriptionCatalog.Get(ledgerPlan);
+            bool ledgerLive = plan != null
+                && (SubscriptionCatalog.IsLifetimePlan(ledgerPlan)
+                    || _state.LedgerPeriodEndUtcTicks > Now.Ticks);
+            if (!ledgerLive)
+            {
+                Log("restored", "Restauration TEST : aucun achat TEST restaurable.");
+                Commit();
+                return BillingResult.Of(BillingResultCode.SimulatedSuccess,
+                    "Aucun achat TEST à restaurer (registre store simulé vide ou expiré).");
+            }
+            DateTime now = Now;
+            _state.PlanId = (int)ledgerPlan;
+            _state.Status = (int)(_state.LedgerAutoRenew
+                ? SubscriptionStatus.Active : SubscriptionStatus.Cancelled);
+            // Lifetime restauré : définitif, jamais « annulé ».
+            if (SubscriptionCatalog.IsLifetimePlan(ledgerPlan)
+                || ledgerPlan == SubscriptionPlanId.SeasonPass)
+                _state.Status = (int)SubscriptionStatus.Active;
+            _state.StartedUtcTicks = now.Ticks;
+            _state.LastSeenUtcTicks = now.Ticks;
+            _state.CurrentPeriodEndUtcTicks = _state.LedgerPeriodEndUtcTicks;
+            _state.GraceEndUtcTicks = 0;
+            _state.AutoRenew = _state.LedgerAutoRenew;
+            _state.IsTest = true;
+            _state.Source = SourceName;
+            _state.TransactionId = "TEST-RESTORE-" + now.Ticks.ToString("X");
+            // Un achat renouvelé plusieurs fois peut finir loin dans le
+            // futur : le compteur doit couvrir la durée restaurée,
+            // sinon la validation structurelle la rejette (durée forgée).
+            _state.RenewalCount = plan.PeriodDays > 0
+                && _state.CurrentPeriodEndUtcTicks > now.Ticks
+                ? (int)((_state.CurrentPeriodEndUtcTicks - now.Ticks)
+                    / (TimeSpan.TicksPerDay * plan.PeriodDays)) + 1
+                : 0;
+            Log("restored", plan.DisplayNameFr
+                + " restauré depuis le registre store simulé (TEST, aucun paiement).");
             Commit();
             return BillingResult.Of(BillingResultCode.SimulatedSuccess,
-                Entitlements.IsPremium ? "Abonnement TEST restauré." : "Aucun abonnement TEST à restaurer.");
+                "Achat TEST restauré : " + plan.DisplayNameFr + " (simulation, aucun paiement réel).");
+        }
+
+        /// <summary>Reset des droits TEST locaux (DEV) : retour joueur
+        /// gratuit immédiat, mythiques/VIP reverrouillés. Par défaut le
+        /// registre store simulé est conservé, donc Restore() peut
+        /// réappliquer l'achat (scénario réinstallation) ;
+        /// clearStoreLedger: true oublie aussi l'achat TEST.</summary>
+        public BillingResult ResetTestEntitlements(bool clearStoreLedger = false)
+        {
+            if (!_simulationAllowed) return SimulationRefused();
+            _pendingPurchase = null;
+            Log("test_reset", clearStoreLedger
+                ? "Droits TEST réinitialisés et registre store simulé effacé."
+                : "Droits TEST réinitialisés (registre store simulé conservé pour restauration).");
+            SubscriptionState fresh = new SubscriptionState
+            {
+                History = _state.History,
+                LedgerPlanId = clearStoreLedger ? 0 : _state.LedgerPlanId,
+                LedgerPeriodEndUtcTicks = clearStoreLedger
+                    ? 0 : _state.LedgerPeriodEndUtcTicks,
+                LedgerAutoRenew = !clearStoreLedger && _state.LedgerAutoRenew,
+            };
+            _state = fresh;
+            Commit();
+            return BillingResult.Of(BillingResultCode.SimulatedSuccess,
+                clearStoreLedger
+                    ? "Droits TEST réinitialisés, achat TEST oublié."
+                    : "Droits TEST réinitialisés (restauration TEST possible).");
         }
 
         public BillingResult Purchase(SubscriptionPlanId plan) { return Subscribe(plan, withTrial: true); }
@@ -929,7 +1039,10 @@ namespace PereNoelDash
                 "Abonnement TEST migré depuis l'ancien système.");
         }
 
-        /// <summary>Retire tout abonnement simulé (retour à l'état joueur gratuit).</summary>
+        /// <summary>Retire tout abonnement simulé, registre store
+        /// inclus (retour joueur gratuit, rien à restaurer). Volontairement
+        /// non gaté : ne fait que RETIRER des droits, donc aussi
+        /// utilisable en STAGING/PRODUCTION pour purger un état TEST.</summary>
         public void ClearSimulation()
         {
             Log("simulation_cleared", "Simulation d'abonnement effacée par le OWNER.");
@@ -1024,8 +1137,37 @@ namespace PereNoelDash
                 _state.History.RemoveRange(0, _state.History.Count - 200);
         }
 
+        /// <summary>Aligne le registre store simulé sur l'état courant
+        /// avant scellement : droit vivant (essai/actif/annulé/grâce/
+        /// attente) = achat restaurable ; expiré/remboursé/révoqué =
+        /// achat effacé du registre ; aucun droit local (None, ex.
+        /// reset) = registre inchangé, la restauration reste possible.</summary>
+        private void SyncLedger()
+        {
+            switch (_state.StatusEnum)
+            {
+                case SubscriptionStatus.Trial:
+                case SubscriptionStatus.Active:
+                case SubscriptionStatus.Cancelled:
+                case SubscriptionStatus.GracePeriod:
+                case SubscriptionStatus.OnHold:
+                    _state.LedgerPlanId = _state.PlanId;
+                    _state.LedgerPeriodEndUtcTicks = _state.CurrentPeriodEndUtcTicks;
+                    _state.LedgerAutoRenew = _state.AutoRenew;
+                    break;
+                case SubscriptionStatus.Expired:
+                case SubscriptionStatus.Refunded:
+                case SubscriptionStatus.Revoked:
+                    _state.LedgerPlanId = (int)SubscriptionPlanId.None;
+                    _state.LedgerPeriodEndUtcTicks = 0;
+                    _state.LedgerAutoRenew = false;
+                    break;
+            }
+        }
+
         private void Commit()
         {
+            SyncLedger();
             // Toute écriture est scellée AVANT persistance : aucun état
             // donnant des droits ne touche le disque sans tag HMAC.
             if (Now.Ticks > _state.LastSeenUtcTicks)
@@ -1161,6 +1303,12 @@ namespace PereNoelDash
         public static bool HasMythicHeroes
         {
             get { return Entitlements.MythicHeroesUnlocked; }
+        }
+        /// <summary>Paris + New York VIP ouverts maintenant (Club ou
+        /// Lifetime actif, jamais le Season Pass seul).</summary>
+        public static bool HasVipTracks
+        {
+            get { return Entitlements.VipTracksUnlocked; }
         }
         /// <summary>Piste premium de progression saisonnière (3 offres).</summary>
         public static bool HasSeasonPremiumTrack

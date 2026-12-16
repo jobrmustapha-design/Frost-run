@@ -730,10 +730,26 @@ namespace PereNoelDash
         }
 
         /// <summary>Id texte stable pour UI/sauvegarde : "elaphe",
-        /// "arsalan", "niko", "santa", "zia", "kai", "amira".</summary>
+        /// "arsalan", "niko", "santa", "zia", "kai", "amira".
+        /// Mapping EXPLICITE (P1 icônes) : avant, dérivé du DisplayName
+        /// (un renommage/ accent cassait portrait + clés sauvegarde) et
+        /// un id invalide retombait sur "niko" via Get() — l'icône d'un
+        /// autre héros. Id invalide -> chaîne vide, que la résolution
+        /// portrait refuse au lieu d'illustrer Niko. Les 7 chaînes sont
+        /// inchangées (clés vestiaire/sauvegarde compatibles).</summary>
         public static string IdString(CharacterId id)
         {
-            return Get(id).DisplayName.ToLowerInvariant();
+            switch (id)
+            {
+                case CharacterId.Niko: return "niko";
+                case CharacterId.Zia: return "zia";
+                case CharacterId.Kai: return "kai";
+                case CharacterId.Amira: return "amira";
+                case CharacterId.Santa: return "santa";
+                case CharacterId.Elaphe: return "elaphe";
+                case CharacterId.Arsalan: return "arsalan";
+                default: return string.Empty;
+            }
         }
 
         /// <summary>Parse un id texte (insensible à la casse). False si inconnu.</summary>

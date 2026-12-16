@@ -31,13 +31,17 @@ namespace PereNoelDash
             {
                 case CollectibleType.Star:
                     BuildStarCoin(visual);
+                    // P1 : halo doré aussi sur l'étoile (lecture tôt,
+                    // y compris sur chaussées claires désert/île/Paris).
+                    halo = BuildHalo(root.transform, DesignSystem.PremiumGold, 0.46f);
                     break;
                 case CollectibleType.GoldenGift:
-                    BuildGift(visual, DesignSystem.PremiumGold, DesignSystem.CoralRed, 0.46f, true);
-                    halo = BuildHalo(root.transform, DesignSystem.PremiumGold, 0.36f);
+                    BuildGift(visual, DesignSystem.PremiumGold, DesignSystem.CoralRed, 0.52f, true);
+                    halo = BuildHalo(root.transform, DesignSystem.PremiumGold, 0.44f);
                     break;
                 default: // Gift
-                    BuildGift(visual, PrimitiveBuilder.Hex(0xD62839), DesignSystem.PremiumGold, 0.38f, false);
+                    BuildGift(visual, PrimitiveBuilder.Hex(0xD62839), DesignSystem.PremiumGold, 0.44f, false);
+                    halo = BuildHalo(root.transform, DesignSystem.CoralRed, 0.40f);
                     break;
             }
 
@@ -222,10 +226,10 @@ namespace PereNoelDash
         private static Transform BuildHalo(Transform parent, Color color, float radius)
         {
             Transform halo = PrimitiveBuilder.Group(parent, "Halo", Vector3.zero);
-            PrimitiveBuilder.Torus(halo, "HaloRing", Vector3.zero, radius, 0.022f,
-                MaterialLibrary.GetTransparent(new Color(color.r, color.g, color.b, 0.75f), 1.1f));
+            PrimitiveBuilder.Torus(halo, "HaloRing", Vector3.zero, radius, 0.034f,
+                MaterialLibrary.GetTransparent(new Color(color.r, color.g, color.b, 0.90f), 1.6f));
             PrimitiveBuilder.Disc(halo, "HaloVeil", new Vector3(0f, 0f, 0.04f), radius * 0.92f, 0.012f,
-                MaterialLibrary.GetTransparent(new Color(color.r, color.g, color.b, 0.10f), 0.7f),
+                MaterialLibrary.GetTransparent(new Color(color.r, color.g, color.b, 0.16f), 0.9f),
                 new Vector3(90f, 0f, 0f));
             return halo;
         }
@@ -235,19 +239,24 @@ namespace PereNoelDash
         {
             // Or V3 : jaune-or saturé, métal poli, émission subtile —
             // reflets francs en rotation, jamais orange terne.
-            PrimitiveBuilder.Disc(visual, "CoinBack", new Vector3(0f, 0f, 0.03f), 0.31f, 0.06f,
-                MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFB92E), 0.30f),
+            // P1 : fond bleu nuit derrière la pièce (contour sombre
+            // sur neige/sable clair), pièce agrandie, émission relevée.
+            PrimitiveBuilder.Disc(visual, "CoinOutline", new Vector3(0f, 0f, 0.055f), 0.385f, 0.04f,
+                PrimitiveBuilder.MatHex(0x101A38),
                 new Vector3(90f, 0f, 0f));
-            PrimitiveBuilder.Torus(visual, "CoinRim", new Vector3(0f, 0f, 0.01f), 0.31f, 0.035f,
-                MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFD95E), 0.38f));
-            PrimitiveBuilder.Star(visual, "StarMain", new Vector3(0f, 0f, -0.03f), 0.50f,
-                MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFC93C), 0.42f));
-            PrimitiveBuilder.Star(visual, "StarInner", new Vector3(0f, 0f, -0.065f), 0.32f,
-                MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFE98A), 0.55f));
-            PrimitiveBuilder.Sphere(visual, "StarCore", new Vector3(0f, 0f, -0.08f), 0.10f,
-                MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFF7D6), 1.1f), Vector3.zero, false);
+            PrimitiveBuilder.Disc(visual, "CoinBack", new Vector3(0f, 0f, 0.03f), 0.345f, 0.06f,
+                MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFB92E), 0.65f),
+                new Vector3(90f, 0f, 0f));
+            PrimitiveBuilder.Torus(visual, "CoinRim", new Vector3(0f, 0f, 0.01f), 0.345f, 0.042f,
+                MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFD95E), 0.80f));
+            PrimitiveBuilder.Star(visual, "StarMain", new Vector3(0f, 0f, -0.03f), 0.56f,
+                MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFC93C), 0.90f));
+            PrimitiveBuilder.Star(visual, "StarInner", new Vector3(0f, 0f, -0.065f), 0.36f,
+                MaterialLibrary.GetGold(PrimitiveBuilder.Hex(0xFFE98A), 1.05f));
+            PrimitiveBuilder.Sphere(visual, "StarCore", new Vector3(0f, 0f, -0.08f), 0.11f,
+                MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFF7D6), 1.9f), Vector3.zero, false);
             // Éclats d'étoile aux coins : l'œil accroche la pièce de loin.
-            Material glint = MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFF3B0), 1.6f);
+            Material glint = MaterialLibrary.Get(PrimitiveBuilder.Hex(0xFFF3B0), 2.2f);
             PrimitiveBuilder.Star(visual, "CoinGlintA", new Vector3(0.30f, 0.26f, -0.04f), 0.13f, glint);
             PrimitiveBuilder.Star(visual, "CoinGlintB", new Vector3(-0.31f, -0.22f, -0.04f), 0.10f, glint);
         }
@@ -257,11 +266,11 @@ namespace PereNoelDash
             float size, bool golden)
         {
             Material box = golden
-                ? MaterialLibrary.GetMetallic(boxColor, 0.55f)
-                : PrimitiveBuilder.Mat(boxColor);
+                ? MaterialLibrary.GetMetallic(boxColor, 0.85f)
+                : MaterialLibrary.Get(boxColor, 0.38f);
             Material ribbon = golden
-                ? PrimitiveBuilder.Mat(ribbonColor)
-                : MaterialLibrary.GetMetallic(ribbonColor, 0.35f);
+                ? MaterialLibrary.Get(ribbonColor, 0.45f)
+                : MaterialLibrary.GetMetallic(ribbonColor, 0.75f);
 
             PrimitiveBuilder.RoundedBox(visual, "GiftBox", new Vector3(0f, -0.03f, 0f),
                 new Vector3(size, size * 0.90f, size), size * 0.16f, box);

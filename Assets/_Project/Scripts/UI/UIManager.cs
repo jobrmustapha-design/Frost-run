@@ -426,6 +426,13 @@ namespace PereNoelDash
             new HashSet<string>();
         private RectTransform _homeBestPill, _homeHeroChip, _homeMissionsCard;
         private RectTransform _homePlayGlow, _homePlayButton, _homeClubPill;
+        // Accueil : flèches gauche/droite autour du héros 3D (changement
+        // direct parmi les héros jouables), zone tactile du personnage
+        // (clic -> page Héros existante) et compteur position/total dans
+        // la fiche héros. Repositionnés par ApplyResponsiveLayouts.
+        private Button _homeHeroPrevButton, _homeHeroNextButton;
+        private RectTransform _homeHeroTap;
+        private Text _homeHeroCounter;
         private float _lastLayoutHeight = -1f;
         private readonly List<UiGauge> _homeMissionGauges = new List<UiGauge>();
         private readonly List<Text> _homeMissionLabels = new List<Text>();
@@ -562,14 +569,21 @@ namespace PereNoelDash
             _game = game;
             LoadLanguagePreference();
             EnsureBuilt();
-            // Héros sélectionné (7 personnages) : modèle de présentation aligné.
+            // Héros sélectionné (7 personnages) : focus + proxy alignés.
+            // Pas de re-sélection forcée ici : le provider personnages
+            // n'est branché qu'après Initialize (GameBootstrap), la
+            // source de vérité à cet instant est CharacterManager ;
+            // la resynchronisation modèle complète a lieu à l'arrivée
+            // sur l'accueil (ShowScreen Home -> RestoreSelectedModel),
+            // y compris Santa/Elaphe/Arsalan.
             _characters = UiIntegration.GetCharacters();
             UiCharacterInfo selected = SelectedCharacter();
             _characterFocus = Mathf.Max(0, _characters.IndexOf(selected));
-            if (selected != null && selected.HasHeroId)
+            if (selected != null)
             {
                 _lastGameplayHero = selected.Hero;
-                PreviewHeroModel(selected.Hero);
+                if (selected.HasHeroId)
+                    PreviewHeroModel(selected.Hero);
             }
             RefreshAll();
         }
@@ -862,7 +876,14 @@ namespace PereNoelDash
 
             switch (state)
             {
-                case GameState.Home: RefreshHome(); break;
+                case GameState.Home:
+                    // Arrivée accueil : le modèle 3D redevient le héros
+                    // sélectionné (un aperçu de la page Héros/boutique,
+                    // p. ex. Zia verrouillée, ne fuit jamais sur
+                    // l'accueil) avant de rafraîchir nom/portrait/fiche.
+                    RestoreSelectedModel();
+                    RefreshHome();
+                    break;
                 case GameState.CharacterSelect:
                     _characters = UiIntegration.GetCharacters();
                     _characterFocus = Mathf.Max(0, _characters.IndexOf(SelectedCharacter()));
@@ -1620,20 +1641,29 @@ namespace PereNoelDash
             _homeHeroChip = chip;
             UiFactory.OutlinePanel(chip, "ChipBg", DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.88f), DesignSystem.WithAlpha(DesignSystem.ElectricCyan, 0.55f), 64, 4f);
             _homeHeroAvatarHost = UiFactory.Rect(chip, "AvatarHost", 0f, 0.5f, 78f, 0f, 118f, 118f);
+            // Textes bornés x 165..725 : jamais sous le chevron/compteur
+            // (boîtes x 738..808), auto-fit avec plancher lisible.
             _homeHeroName = UiFactory.LabelAt(chip, "HeroName", string.Empty, 56, DesignSystem.SoftWhite,
-                0f, 0.5f, 165f, 30f, 555f, 64f, TextAnchor.MiddleLeft);
+                0f, 0.5f, 165f, 30f, 560f, 64f, TextAnchor.MiddleLeft);
             UiFactory.ApplyButtonFont(_homeHeroName);
             UiFactory.FitText(_homeHeroName, 32);
             UiFactory.AddShadow(_homeHeroName, 0f, -3f, 0.45f);
             _homeTrackName = UiFactory.LabelAt(chip, "TrackName", string.Empty, 36, DesignSystem.ElectricCyan,
-                0f, 0.5f, 165f, -34f, 555f, 54f, TextAnchor.MiddleLeft);
+                0f, 0.5f, 165f, -34f, 560f, 54f, TextAnchor.MiddleLeft);
             UiFactory.FitText(_homeTrackName, 26);
             UiFactory.LabelAt(chip, "Chevron", "›", 72, DesignSystem.PremiumGold,
-                1f, 0.5f, -52f, 4f, 70f, 90f);
-            RectTransform heroTap = UiFactory.Rect(chip, "HeroTap", 0f, 0.5f, 215f, 0f, 430f, 140f);
-            UiFactory.TapArea(heroTap, () => { PlaySfx("ui_click"); ShowScreen(GameState.CharacterSelect); });
-            RectTransform circuitTap = UiFactory.Rect(chip, "CircuitTap", 1f, 0.5f, -215f, 0f, 430f, 140f);
-            UiFactory.TapArea(circuitTap, () => { PlaySfx("ui_click"); ShowScreen(GameState.CircuitSelect); });
+                1f, 0.5f, -52f, 22f, 70f, 80f);
+            // Position du héros affiché parmi les héros jouables
+            // (flèches accueil) : sous le chevron, sans recouvrement.
+            _homeHeroCounter = UiFactory.LabelAt(chip, "HeroCounter", string.Empty, 30,
+                DesignSystem.MutedBlue, 1f, 0.5f, -52f, -44f, 70f, 40f);
+            UiFactory.ApplyButtonFont(_homeHeroCounter);
+            UiFactory.FitText(_homeHeroCounter, 24);
+            // Fiche entière cliquable -> page Héros existante (avant :
+            // moitié droite = circuits, un tap au centre de la fiche
+            // ouvrait les circuits au lieu des héros ; les circuits
+            // restent accessibles par la navigation ⚑).
+            UiFactory.TapArea(chip, () => { PlaySfx("ui_click"); ShowScreen(GameState.CharacterSelect); });
 
             // Missions du jour (carte compacte)
             RectTransform missionsCard = UiFactory.Rect(screen, "DailyMissions", 0.5f, 0f, 0f, 558f, 940f, 300f);
@@ -1700,6 +1730,32 @@ namespace PereNoelDash
             UiFactory.FitText(_homeBestScore, 28);
             UiFactory.AddShadow(_homeBestScore, 0f, -3f, 0.45f);
 
+            // Personnage cliquable + flèches de changement direct.
+            // Fenêtre héros libre entre record (bas à 1606 en long,
+            // 1212 en court, depuis le bas) et fiche héros (haut à
+            // ~834 en long, ~684 en court) : zone tactile centrale
+            // 640 de large (x 220..860), flèches Ø144 aux bords
+            // (x 20..164 et 916..1060) — aucun recouvrement entre
+            // zone, flèches, record et fiche, aux deux formats
+            // (positions/hauteur ajustées par ApplyResponsiveLayouts).
+            // Clic personnage -> page Héros existante réutilisée,
+            // aucune deuxième interface de sélection.
+            _homeHeroTap = UiFactory.Rect(screen, "HomeHeroTap",
+                0.5f, 0f, 0f, 1220f, 640f, 700f);
+            UiFactory.TapArea(_homeHeroTap, () =>
+            {
+                PlaySfx("ui_click");
+                ShowScreen(GameState.CharacterSelect);
+            });
+            _homeHeroPrevButton = UiFactory.IconButtonAt(screen, "HomeHeroPrev", "‹",
+                DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.92f),
+                DesignSystem.PremiumGold, 0.5f, 0f, -448f, 1220f, 144f, 84,
+                () => CycleHomeHero(-1));
+            _homeHeroNextButton = UiFactory.IconButtonAt(screen, "HomeHeroNext", "›",
+                DesignSystem.WithAlpha(DesignSystem.DeepBlue, 0.92f),
+                DesignSystem.PremiumGold, 0.5f, 0f, 448f, 1220f, 144f, 84,
+                () => CycleHomeHero(1));
+
             AddBottomNav(screen, "home");
             // Pas de vignette plein écran : elle assombrissait le héros.
             ApplyResponsiveLayouts();
@@ -1707,16 +1763,49 @@ namespace PereNoelDash
 
         private void RefreshHome()
         {
+            // Roster frais à chaque affichage : possession/abonnement
+            // (MYTHIQUES), nom, portrait, compteur et flèches décrivent
+            // toujours le même héros, jamais un état périmé.
+            _characters = UiIntegration.GetCharacters();
             UiCharacterInfo hero = SelectedCharacter();
             if (hero == null) return;
 
             if (_homeHeroName != null) _homeHeroName.text = hero.DisplayName + " · " + hero.Archetype;
             if (_homeTrackName != null)
             {
+                // Circuit de la prochaine course (sélection circuits,
+                // relu à chaque rafraîchissement : jamais périmé après
+                // un changement de héros ou de circuit) + pouvoir du
+                // héros affiché : les deux infos changent ensemble,
+                // immédiatement, avec le personnage.
                 CircuitDefinition circuit = CircuitCatalog.Get(CircuitCatalog.SelectedTrack);
                 _homeTrackName.text = circuit.Glyph + " "
                     + (Localization.IsFrench ? circuit.NameFr : circuit.NameEn)
-                    + "  —  " + Localization.T("nav_circuits") + " ›";
+                    + "  ·  " + hero.PowerGlyph + " " + hero.PowerName;
+            }
+            // Compteur + état des flèches : position parmi les héros
+            // jouables (possédés ; MYTHIQUES seulement si abonnement
+            // actif). Un seul héros jouable = flèches désactivées
+            // (rien à changer ; déblocage via la page Héros).
+            {
+                int ownedCount = 0;
+                int ownedIndex = -1;
+                for (int i = 0; i < _characters.Count; i++)
+                {
+                    if (_characters[i] == null || !_characters[i].IsOwned) continue;
+                    if (_characters[i].Id == hero.Id) ownedIndex = ownedCount;
+                    ownedCount++;
+                }
+                if (_homeHeroCounter != null)
+                    _homeHeroCounter.text = ownedCount > 0
+                        ? (ownedIndex >= 0 ? (ownedIndex + 1).ToString() : "—")
+                            + "/" + ownedCount
+                        : string.Empty;
+                bool canCycle = ownedCount > 1;
+                if (_homeHeroPrevButton != null)
+                    _homeHeroPrevButton.interactable = canCycle;
+                if (_homeHeroNextButton != null)
+                    _homeHeroNextButton.interactable = canCycle;
             }
             if (_homeHeroAvatarHost != null)
             {
@@ -1747,7 +1836,8 @@ namespace PereNoelDash
                     UiFactory.HeroPortrait(_homeProfileAvatarHost, "Avatar",
                         avatar.Id, avatar.PrimaryColor, avatar.SecondaryColor,
                         avatar.AccentColor, 0.5f, 0.5f, 0f, 0f, 68f,
-                        santaBeard: avatar.Id == UiIntegration.SantaId);
+                        santaBeard: avatar.Id == UiIntegration.SantaId,
+                        skinIndex: HeroPortraitProvider.EquippedSkinIndex(avatar.Id));
             }
 
             List<MissionView> daily = MissionViews(daily: true, max: 3);
@@ -1770,6 +1860,58 @@ namespace PereNoelDash
                     _homeMissionGauges[i].Set01(mission.Target > 0 ? progress / (float)mission.Target : 1f);
                 }
             }
+        }
+
+        /// <summary>
+        /// Flèches accueil : changement direct du héros, en boucle,
+        /// parmi les héros JOUABLES uniquement (possédés ; Elaphe/
+        /// Arsalan MYTHIQUES seulement avec abonnement actif, relu à
+        /// l'instant du tap). Le héros affiché est donc toujours le
+        /// héros sélectionné que JOUER lance ; les héros verrouillés
+        /// se débloquent sur la page Héros existante (clic personnage
+        /// ou fiche), pas dans une deuxième interface d'accueil.
+        /// SelectCharacter persiste + aligne le modèle 3D, RefreshHome
+        /// aligne nom/portrait/circuit/pouvoir/compteur : tout change
+        /// dans le même tap, sans écran intermédiaire.
+        /// </summary>
+        private void CycleHomeHero(int direction)
+        {
+            _characters = UiIntegration.GetCharacters();
+            var owned = new List<UiCharacterInfo>();
+            foreach (UiCharacterInfo info in _characters)
+                if (info != null && info.IsOwned) owned.Add(info);
+            if (owned.Count == 0) return;
+
+            UiCharacterInfo current = SelectedCharacter();
+            int index = owned.FindIndex(
+                info => current != null && info.Id == current.Id);
+            // Sélection actuelle non jouable (abonnement MYTHIQUE
+            // expiré) : la flèche ramène au premier/dernier jouable.
+            int nextIndex = index < 0
+                ? (direction > 0 ? 0 : owned.Count - 1)
+                : (index + direction + owned.Count) % owned.Count;
+            UiCharacterInfo next = owned[nextIndex];
+            if (current != null && next.Id == current.Id)
+            {
+                RefreshHome();
+                return;
+            }
+            // SelectCharacter relit le droit (FreshHero) : un MYTHIQUE
+            // reverrouillé entre l'affichage et le tap n'est jamais
+            // sélectionné, l'écran abonnement existant s'ouvre.
+            if (!SelectCharacter(next, celebrate: false))
+            {
+                RefreshHome();
+                return;
+            }
+            PlaySfx("ui_click");
+            Haptics.Vibrate();
+            // Focus page Héros aligné : un clic personnage/fiche juste
+            // après ouvre la sélection sur le héros affiché.
+            _characters = UiIntegration.GetCharacters();
+            _characterFocus = Mathf.Max(0, _characters.FindIndex(
+                info => info != null && info.Id == next.Id));
+            RefreshHome();
         }
 
         // ==================================================================
@@ -1853,6 +1995,28 @@ namespace PereNoelDash
             SetResponsiveScale(_homePlayGlow, Mathf.Lerp(0.96f, 0.88f, t));
             SetRectY(_homePlayButton, Mathf.Lerp(322f, 230f, t));
             SetResponsiveScale(_homePlayButton, Mathf.Lerp(0.96f, 0.88f, t));
+            // Flèches + zone personnage : centrées dans la fenêtre
+            // héros libre (record -> fiche), jamais sur le record, la
+            // fiche, les missions ou JOUER. Long : centre 1220,
+            // zone 870..1570 (fiche haut ~834, record bas 1606).
+            // Court : centre 948, zone 728..1168 (fiche haut ~684,
+            // record bas 1212). Flèches Ø144 : 1148..1292 en long,
+            // 876..1020 en court, x 20..164 / 916..1060.
+            float heroWindowY = Mathf.Lerp(1220f, 948f, t);
+            if (_homeHeroTap != null)
+            {
+                SetRectY(_homeHeroTap, heroWindowY);
+                _homeHeroTap.sizeDelta = new Vector2(
+                    640f, Mathf.Lerp(700f, 440f, t));
+            }
+            // Flèches décalées de 90 sous le centre héros : la flèche
+            // droite passait sous le bouton JOUR (capture QA 720x1280).
+            if (_homeHeroPrevButton != null)
+                SetRectY(_homeHeroPrevButton.GetComponent<RectTransform>(),
+                    heroWindowY - 90f);
+            if (_homeHeroNextButton != null)
+                SetRectY(_homeHeroNextButton.GetComponent<RectTransform>(),
+                    heroWindowY - 90f);
 
             // --- Sélections héros / circuits : piles resserrées en
             // écran court (fenêtre héros et badge MODE TEST libérés).
@@ -2328,15 +2492,44 @@ namespace PereNoelDash
                 model.gameObject.SetActive(visible);
         }
 
-        /// <summary>Le modèle redevient le héros sélectionné (sortie aperçu).</summary>
+        /// <summary>
+        /// Le modèle 3D redevient le héros sélectionné (sortie aperçu,
+        /// arrivée accueil, départ de course). Avant : un héros
+        /// non-legacy (Santa/Elaphe/Arsalan) réaffichait le dernier
+        /// héros legacy connu — modèle d'un autre personnage (p. ex.
+        /// Zia) sous le nom/portrait du héros sélectionné, et
+        /// SelectHero pouvait même écraser la sélection MYTHIQUE.
+        /// Maintenant : re-sélection sans célébration du héros exact
+        /// (efface tout aperçu verrouillé, modèle + sélection +
+        /// sauvegarde alignés) ; héros sélectionné non jouable
+        /// (abonnement expiré) : simple fin d'aperçu, aucun
+        /// déblocage forcé, JOUER reste bloqué par StartRun.
+        /// </summary>
         private void RestoreSelectedModel()
         {
             SetPreviewModelVisible(true);
-            UiCharacterInfo selected = SelectedCharacter();
-            if (selected != null && selected.HasHeroId)
+            UiCharacterInfo selected = FreshHero(SelectedCharacter());
+            if (selected == null) return;
+            _lastGameplayHero = selected.Hero;
+            _characterFocus = Mathf.Max(0, _characters.FindIndex(
+                info => info != null && info.Id == selected.Id));
+            if (_game != null && _game.Characters != null)
+            {
+                CharacterId id;
+                if (selected.IsOwned
+                    && CharacterCatalog.TryParseId(selected.Id, out id))
+                    _game.Characters.TrySelectCharacter(
+                        id, -1, celebrate: false);
+                else
+                    _game.Characters.EndPreview();
+                return;
+            }
+            // Sans CharacterManager (repli) : modèle legacy exact, ou
+            // aucun modèle plutôt qu'un proxy trompeur.
+            if (selected.HasHeroId)
                 PreviewHeroModel(selected.Hero);
             else
-                PreviewHeroModel(_lastGameplayHero);
+                SetPreviewModelVisible(false);
         }
 
         // ==================================================================
@@ -2469,7 +2662,8 @@ namespace PereNoelDash
                         : DesignSystem.WithAlpha(hero.PrimaryColor, 0.8f));
                 UiFactory.HeroPortrait(card, "Avatar", hero.Id, hero.PrimaryColor, hero.SecondaryColor,
                     hero.AccentColor, 0f, 0.5f, 118f, 0f, 168f,
-                    santaBeard: hero.Id == UiIntegration.SantaId);
+                    santaBeard: hero.Id == UiIntegration.SantaId,
+                    skinIndex: HeroPortraitProvider.EquippedSkinIndex(hero.Id));
                 // Nom et archétype sur DEUX lignes réservées (avant :
                 // « Santa · Le livreur de cadeaux » replié sur le pouvoir).
                 // Colonne texte 228..588, bouton à partir de 604.
@@ -2630,7 +2824,8 @@ namespace PereNoelDash
                 UiFactory.HeroPortrait(chip, "ChipAvatar", hero.Id, hero.PrimaryColor, hero.SecondaryColor,
                     hero.AccentColor, 0.5f, 1f, 0f, -54f,
                     Mathf.Min(96f, chipWidth - 28f),
-                    santaBeard: hero.Id == UiIntegration.SantaId);
+                    santaBeard: hero.Id == UiIntegration.SantaId,
+                    skinIndex: HeroPortraitProvider.EquippedSkinIndex(hero.Id));
                 Text chipName = UiFactory.LabelAt(chip, "ChipName", hero.DisplayName, 36,
                     active ? DesignSystem.SoftWhite : DesignSystem.WithAlpha(DesignSystem.SoftWhite, 0.8f),
                     0.5f, 0f, 0f, 30f, chipWidth - 8f, 40f);
@@ -4180,7 +4375,8 @@ namespace PereNoelDash
                 float px = mythic.Id == UiIntegration.ElapheId ? 84f : 172f;
                 UiFactory.HeroPortrait(card, "Mythic_" + mythic.Id, mythic.Id,
                     mythic.PrimaryColor, mythic.SecondaryColor,
-                    mythic.AccentColor, 0f, 1f, px, -368f, 72f);
+                    mythic.AccentColor, 0f, 1f, px, -368f, 72f,
+                    skinIndex: HeroPortraitProvider.EquippedSkinIndex(mythic.Id));
             }
             // Le Pass de saison n'inclut PAS Elaphe/Arsalan (conditions
             // affichées ailleurs) : badge/portraits réservés Club/À vie,
@@ -4855,7 +5051,8 @@ namespace PereNoelDash
                 UiFactory.HeroPortrait(chip, "ChipAvatar", hero.Id,
                     hero.PrimaryColor, hero.SecondaryColor, hero.AccentColor,
                     0.5f, 1f, 0f, -62f, Mathf.Min(104f, avatarWidth - 24f),
-                    santaBeard: hero.Id == UiIntegration.SantaId);
+                    santaBeard: hero.Id == UiIntegration.SantaId,
+                    skinIndex: HeroPortraitProvider.EquippedSkinIndex(hero.Id));
                 Text chipName = UiFactory.LabelAt(chip, "ChipName",
                     hero.IsOwned ? hero.DisplayName : "🔒 " + hero.DisplayName,
                     34, DesignSystem.SoftWhite, 0.5f, 0f, 0f, 34f,
@@ -5841,7 +6038,8 @@ namespace PereNoelDash
             {
                 UiFactory.HeroPortrait(card, "HelpAvatar_" + hero.Id, hero.Id,
                     hero.PrimaryColor, hero.SecondaryColor, hero.AccentColor,
-                    0f, 0.5f, 96f, y, 104f, santaBeard: hero.Id == UiIntegration.SantaId);
+                    0f, 0.5f, 96f, y, 104f, santaBeard: hero.Id == UiIntegration.SantaId,
+                    skinIndex: HeroPortraitProvider.EquippedSkinIndex(hero.Id));
                 Text powerLine = UiFactory.LabelAt(card, "HelpPower_" + hero.Id,
                     hero.DisplayName + " — " + hero.PowerName,
                     40, DesignSystem.SoftWhite, 0f, 0.5f, 176f, y + 24f, 740f, 52f, TextAnchor.MiddleLeft);
@@ -7032,6 +7230,14 @@ namespace PereNoelDash
                 ShowSubscriptionRequired(selected);
                 return;
             }
+            // JOUER lance le héros affiché/sélectionné, pour les 7
+            // héros : resynchronisation exacte avant départ (efface
+            // tout aperçu d'un autre héros, p. ex. Zia focalisée sur
+            // la page Héros, et aligne CharacterManager sur la
+            // sélection UI — indispensable en non-legacy où
+            // GameManager.StartRun() lit Characters.SelectedHero).
+            if (selected != null && selected.IsOwned)
+                RestoreSelectedModel();
             if (selected != null && selected.HasHeroId)
             {
                 _lastGameplayHero = selected.Hero;

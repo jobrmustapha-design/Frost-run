@@ -12,6 +12,11 @@ Usage (intégrateur, après packaging, AVANT toute livraison) :
     python3 tools/validation/check_apk_packaging.py build/Android/FrostRun.apk
     python3 tools/validation/check_apk_packaging.py frost-run.apk \
         --expect-package com.aimadepractical.perenoeldash
+    # Variante DEV séparée (docs/BUILD_DEV_TEST.md) :
+    python3 tools/validation/check_apk_packaging.py \
+        ~/workspace/your_files/elarush-5.0.2-test-dev.apk \
+        --expect-package com.aimadepractical.perenoeldash.dev \
+        --expect-label "ELARUSH TEST"
 
 Contrôles (échec = code de sortie 1, livraison interdite) :
   1. extension .apk obligatoire (un APK renommé casse l'installation) ;
@@ -19,8 +24,13 @@ Contrôles (échec = code de sortie 1, livraison interdite) :
   3. `resources.arsc` présent ET stocké sans compression
      (compress_type == 0 / ZIP_STORED) — LE contrôle anti-régression ;
   4. `AndroidManifest.xml` présent ;
-  5. si --expect-package : le package est retrouvé dans le manifeste
-     binaire (chaînes UTF-8 ou UTF-16LE du string pool AXML).
+  5. si --expect-package : le package EXACT est retrouvé dans le
+     manifeste binaire (chaînes UTF-8 ou UTF-16LE du string pool AXML ;
+     correspondance bornée : le package PROD, préfixe du package .dev,
+     ne valide pas un APK DEV et inversement) ;
+  5bis. si --expect-label : le label exact est retrouvé dans
+     resources.arsc (même bornage : « ELARUSH » ne valide pas
+     « ELARUSH TEST »).
 Affiche aussi taille + SHA-256 pour le rapport de livraison.
 
 Limites honnêtes : ne remplace ni `apksigner verify` (signature /
@@ -45,6 +55,34 @@ def ok(message: str) -> None:
     print(f"[APK-GATE] OK : {message}")
 
 
+def contains_exact(raw: bytes, text: str) -> bool:
+    """Vrai si `text` apparaît comme chaîne bornée (UTF-8 ou UTF-16LE).
+
+    Une simple recherche de sous-chaîne validerait à tort le package
+    PROD dans un APK DEV (com...perenoeldash est un préfixe de
+    com...perenoeldash.dev) et le label ELARUSH dans ELARUSH TEST.
+    On exige donc que le caractère suivant l'occurrence ne prolonge
+    pas l'identifiant (lettre/chiffre/._/espace)."""
+    suffix_forbidden = set(
+        b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._ ")
+    for encoding, unit in (("utf-8", 1), ("utf-16-le", 2)):
+        needle = text.encode(encoding)
+        start = 0
+        while True:
+            idx = raw.find(needle, start)
+            if idx < 0:
+                break
+            after = idx + len(needle)
+            if after >= len(raw):
+                return True
+            nxt = raw[after] if unit == 1 else (
+                raw[after] if raw[after + 1:after + 2] == b"\x00" else 0)
+            if nxt not in suffix_forbidden:
+                return True
+            start = idx + 1
+    return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("apk", help="Chemin du fichier .apk à vérifier")
@@ -53,6 +91,12 @@ def main() -> int:
         default="com.aimadepractical.perenoeldash",
         help="Package Android attendu (défaut : celui de FROST RUN ; "
         "passer une chaîne vide pour désactiver ce contrôle)",
+    )
+    parser.add_argument(
+        "--expect-label",
+        default="",
+        help="Label exact attendu dans resources.arsc "
+        "(ex. 'ELARUSH TEST' pour la variante DEV ; vide = pas de contrôle)",
     )
     args = parser.parse_args()
 
@@ -117,18 +161,32 @@ def main() -> int:
         return 1
     ok("AndroidManifest.xml présent")
 
-    # 5. Package attendu retrouvé dans le manifeste binaire.
+    # 5. Package EXACT retrouvé dans le manifeste binaire (borné :
+    #    le préfixe PROD ne doit pas valider un APK .dev).
     if args.expect_package:
         raw = archive.read("AndroidManifest.xml")
-        needle_utf8 = args.expect_package.encode("utf-8")
-        needle_utf16 = args.expect_package.encode("utf-16-le")
-        if needle_utf8 in raw or needle_utf16 in raw:
-            ok(f"package {args.expect_package} présent dans le manifeste")
+        if contains_exact(raw, args.expect_package):
+            ok(f"package exact {args.expect_package} présent dans le manifeste")
         else:
             fail(
-                f"package {args.expect_package} introuvable dans le "
+                f"package exact {args.expect_package} introuvable dans le "
                 "manifeste (mauvais package = pas de mise à jour, "
-                "signature incompatible avec l'app installée)"
+                "signature incompatible avec l'app installée ; "
+                "variante PROD/DEV confondue ?)"
+            )
+            failures += 1
+
+    # 5bis. Label exact dans resources.arsc (ELARUSH vs ELARUSH TEST).
+    if args.expect_label:
+        if arsc is None:
+            fail("label invérifiable : resources.arsc absent")
+            failures += 1
+        elif contains_exact(archive.read("resources.arsc"), args.expect_label):
+            ok(f"label exact {args.expect_label!r} présent dans resources.arsc")
+        else:
+            fail(
+                f"label exact {args.expect_label!r} introuvable dans "
+                "resources.arsc (variante PROD/DEV confondue ?)"
             )
             failures += 1
 

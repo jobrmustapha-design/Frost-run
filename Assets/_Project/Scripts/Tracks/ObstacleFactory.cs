@@ -43,10 +43,10 @@ namespace PereNoelDash
             Transform t = root.transform;
 
             // Ombre au sol douce, proportionnée à l'emprise.
-            float shadowRadius = kind == ObstacleKind.TrainRamp ? 1.0f : 1.05f;
+            float shadowRadius = kind == ObstacleKind.TrainRamp ? 1.0f : 1.20f;
             GameObject shadow = PrimitiveBuilder.Disc(t, "GroundShadow", new Vector3(0f, 0.02f, 0f),
                 shadowRadius, 0.02f,
-                MaterialLibrary.GetTransparent(new Color(0.02f, 0.04f, 0.10f, 0.30f)));
+                MaterialLibrary.GetTransparent(new Color(0.02f, 0.04f, 0.10f, 0.44f)));
             float shadowZ = kind == ObstacleKind.TrainRamp ? 1.7f
                 : (kind == ObstacleKind.Wagon || kind == ObstacleKind.ChristmasTrain)
                     ? length * 0.48f : 0.62f;
@@ -74,6 +74,12 @@ namespace PereNoelDash
                 case ObstacleKind.Snowman: BuildDodge(t, track); break;
                 default: BuildTrainRamp(t); break;
             }
+
+            // P1 LISIBILITÉ : empreinte danger au sol (bandeau
+            // rouge/blanc face joueur + cadre sombre) sur tout
+            // obstacle, quel que soit le reskin du circuit : la voie
+            // bloquée se lit dès l'entrée dans le brouillard.
+            BuildDangerFootprint(t, kind, action, length);
 
             // Kits premium (inactifs par défaut, activés par ObstacleView
             // quand le planificateur assigne le mouvement correspondant).
@@ -124,6 +130,60 @@ namespace PereNoelDash
         }
 
         public const float WagonRoofY = 2.35f;
+
+        // ---------- Empreinte danger P1 (lisibilité précoce) ----------
+        // Bandeau rayé rouge/blanc (identité Noël ELARUSH) posé au sol
+        // devant l'obstacle, pleine largeur de voie, + liserés sombres
+        // latéraux. Rampe = opportunité : bandeau doré/vert.
+        private static void BuildDangerFootprint(Transform t, ObstacleKind kind,
+            ObstacleAction action, float length)
+        {
+            bool longBlock = kind == ObstacleKind.Wagon
+                || kind == ObstacleKind.ChristmasTrain;
+            float frontZ = longBlock ? -length * 0.5f - 0.28f
+                : kind == ObstacleKind.TrainRamp ? -1.78f : -0.72f;
+            bool ramp = kind == ObstacleKind.TrainRamp;
+            Material stripeA = MaterialLibrary.Get(
+                ramp ? DesignSystem.SuccessGreen : DesignSystem.CoralRed, 1.35f);
+            Material stripeB = MaterialLibrary.Get(
+                ramp ? DesignSystem.PremiumGold : DesignSystem.SoftWhite, 0.85f);
+            Material outline = PrimitiveBuilder.MatHex(0x101A38);
+            // Cadre sombre sous le bandeau (contour sur chaussée claire).
+            PrimitiveBuilder.Box(t, "DangerOutline",
+                new Vector3(0f, 0.018f, frontZ),
+                new Vector3(2.10f, 0.036f, 0.40f), outline,
+                Vector3.zero, false);
+            for (int i = 0; i < 5; i++)
+                PrimitiveBuilder.Box(t, "DangerStripe",
+                    new Vector3(-0.80f + i * 0.40f, 0.042f, frontZ),
+                    new Vector3(0.40f, 0.05f, 0.30f),
+                    i % 2 == 0 ? stripeA : stripeB,
+                    new Vector3(0f, 24f, 0f), false);
+            if (!longBlock && !ramp)
+            {
+                // Liserés latéraux sombres : emprise de la voie bloquée.
+                for (int side = -1; side <= 1; side += 2)
+                    PrimitiveBuilder.Box(t, "DangerSide",
+                        new Vector3(side * 1.02f, 0.020f, -0.05f),
+                        new Vector3(0.09f, 0.04f, 1.30f), outline,
+                        Vector3.zero, false);
+            }
+            // Puce d'action sans texte au-dessus du bandeau : losange
+            // émissif couleur d'action (vert saut, orange glisse,
+            // rouge esquive), visible de loin, aucun texte hors tuto.
+            Color chipColor = action == ObstacleAction.Jump
+                ? DesignSystem.SuccessGreen
+                : action == ObstacleAction.Slide
+                    ? PrimitiveBuilder.Hex(0xF97316)
+                    : action == ObstacleAction.Dodge
+                        ? DesignSystem.CoralRed : DesignSystem.PremiumGold;
+            if (!longBlock)
+                PrimitiveBuilder.Box(t, "ActionChip",
+                    new Vector3(0f, 0.30f, frontZ - 0.05f),
+                    new Vector3(0.30f, 0.30f, 0.06f),
+                    MaterialLibrary.Get(chipColor, 1.7f),
+                    new Vector3(0f, 0f, 45f), false);
+        }
 
         // ---------- Kit train ARRIVANT : gyrophare, faisceau, garniture dorée ----------
         // Construit une fois par train poolé, groupes inactifs tant que le
@@ -583,7 +643,7 @@ namespace PereNoelDash
             else if (track == TrackId.FantasyMountains)
             {
                 // Rochers d'altitude + cristal.
-                Material rock = PrimitiveBuilder.MatHex(0x6E7A8A);
+                Material rock = PrimitiveBuilder.MatHex(0x35465E);
                 PrimitiveBuilder.Sphere(t, "RockMain", new Vector3(-0.32f, 0.42f, 0f),
                     new Vector3(1.25f, 0.92f, 0.85f), rock);
                 PrimitiveBuilder.Sphere(t, "RockSide", new Vector3(0.55f, 0.32f, 0.06f),
@@ -662,11 +722,11 @@ namespace PereNoelDash
             }
             else // Désert : rocher
             {
-                Material rock = PrimitiveBuilder.MatHex(0xB08968);
+                Material rock = PrimitiveBuilder.MatHex(0x7A4A26);
                 PrimitiveBuilder.Sphere(t, "RockMain", new Vector3(-0.25f, 0.42f, 0f),
                     new Vector3(1.25f, 0.92f, 0.80f), rock);
                 PrimitiveBuilder.Sphere(t, "RockSide", new Vector3(0.55f, 0.32f, 0.08f),
-                    new Vector3(0.85f, 0.68f, 0.70f), PrimitiveBuilder.MatHex(0x9C6644));
+                    new Vector3(0.85f, 0.68f, 0.70f), PrimitiveBuilder.MatHex(0x5E3A1E));
                 PrimitiveBuilder.Pyramid(t, "RockPeak", new Vector3(0.05f, 0.82f, -0.05f),
                     new Vector3(0.70f, 0.55f, 0.60f), rock, new Vector3(0f, 25f, 0f));
                 PrimitiveBuilder.Sphere(t, "SandTop", new Vector3(-0.25f, 0.86f, 0f),
@@ -1507,23 +1567,23 @@ namespace PereNoelDash
                 case TrackId.GoldenDesert:
                     return new ObstaclePalette
                     {
-                        Block = PrimitiveBuilder.MatHex(0xC9A86A),
-                        BlockSolid = PrimitiveBuilder.MatHex(0xA8843F),
-                        Cap = PrimitiveBuilder.MatHex(0xE7B958),
+                        Block = PrimitiveBuilder.MatHex(0x8A5A24),
+                        BlockSolid = PrimitiveBuilder.MatHex(0x6E4416),
+                        Cap = PrimitiveBuilder.MatHex(0xB45309),
                         Accent = DesignSystem.Hex(0x14B8A6), Snowy = false,
                     };
                 case TrackId.Jungle:
                     return new ObstaclePalette
                     {
-                        Block = PrimitiveBuilder.MatHex(0x9A8B6F),
-                        BlockSolid = PrimitiveBuilder.MatHex(0x77694F),
+                        Block = PrimitiveBuilder.MatHex(0x5E4A30),
+                        BlockSolid = PrimitiveBuilder.MatHex(0x453520),
                         Cap = PrimitiveBuilder.MatHex(0x2F9E44),
                         Accent = DesignSystem.PremiumGold, Snowy = false,
                     };
                 case TrackId.EnchantedForest:
                     return new ObstaclePalette
                     {
-                        Block = PrimitiveBuilder.MatHex(0x4E6B52),
+                        Block = PrimitiveBuilder.MatHex(0x24402E),
                         BlockSolid = MaterialLibrary.Get(DesignSystem.Hex(0x4FE3C1), 1.2f),
                         Cap = PrimitiveBuilder.MatHex(0x2F9E6B),
                         Accent = DesignSystem.Hex(0x7CF2C8), Snowy = false,
@@ -1531,9 +1591,9 @@ namespace PereNoelDash
                 case TrackId.TropicalIsland:
                     return new ObstaclePalette
                     {
-                        Block = MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0xB07A45)),
+                        Block = MaterialLibrary.GetWood(PrimitiveBuilder.Hex(0x7A4A22)),
                         BlockSolid = PrimitiveBuilder.MatHex(0xFF7A59),
-                        Cap = PrimitiveBuilder.MatHex(0xF0D9A0),
+                        Cap = PrimitiveBuilder.MatHex(0x147A4A),
                         Accent = DesignSystem.Hex(0x14B8A6), Snowy = false,
                     };
                 case TrackId.NeonCity:
@@ -1550,21 +1610,21 @@ namespace PereNoelDash
                         Block = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0xD8C49C)),
                         BlockSolid = MaterialLibrary.GetSurface(
                             PrimitiveBuilder.Hex(0x5A6B7E), 0.55f, 0.25f),
-                        Cap = PrimitiveBuilder.MatHex(0xC9A86A),
+                        Cap = PrimitiveBuilder.MatHex(0xA8323E),
                         Accent = DesignSystem.PremiumGold, Snowy = false,
                     };
                 case TrackId.NewYork: // béton d'avenue, jaune taxi
                     return new ObstaclePalette
                     {
-                        Block = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0x8A94A6)),
+                        Block = MaterialLibrary.GetStone(PrimitiveBuilder.Hex(0x3E4A5C)),
                         BlockSolid = PrimitiveBuilder.MatHex(0xFFC61A),
-                        Cap = PrimitiveBuilder.MatHex(0x5A6470),
+                        Cap = PrimitiveBuilder.MatHex(0xFFC61A),
                         Accent = DesignSystem.Hex(0xFFC61A), Snowy = false,
                     };
                 case TrackId.FantasyMountains:
                     return new ObstaclePalette
                     {
-                        Block = PrimitiveBuilder.MatHex(0x6E7A8A),
+                        Block = PrimitiveBuilder.MatHex(0x35465E),
                         BlockSolid = MaterialLibrary.GetTransparent(new Color(0.55f, 0.90f, 1f, 0.85f), 1f),
                         Cap = PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
                         Accent = DesignSystem.Hex(0x8FE3FF), Snowy = false,
@@ -1573,7 +1633,7 @@ namespace PereNoelDash
                     return new ObstaclePalette
                     {
                         Block = MaterialLibrary.GetIceTransparent(new Color(0.62f, 0.86f, 1f, 0.82f), 0.25f),
-                        BlockSolid = PrimitiveBuilder.MatHex(0x9FD8FF),
+                        BlockSolid = MaterialLibrary.Get(PrimitiveBuilder.Hex(0xBDEFFF), 0.55f),
                         Cap = PrimitiveBuilder.Mat(DesignSystem.SoftWhite),
                         Accent = DesignSystem.ElectricCyan, Snowy = true,
                     };
